@@ -1,6 +1,7 @@
 package io.github.claw4j.agent.observability;
 
 import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.handler.DefaultTracingObservationHandler;
 import io.micrometer.tracing.otel.bridge.OtelCurrentTraceContext;
 import io.micrometer.tracing.otel.bridge.OtelTracer;
@@ -13,8 +14,9 @@ import io.opentelemetry.sdk.trace.export.BatchSpanProcessor;
 import io.opentelemetry.sdk.trace.samplers.Sampler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.BeanFactory;
+import org.springframework.beans.factory.BeanFactoryAware;
+import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -39,8 +41,10 @@ import java.util.concurrent.TimeUnit;
  * <p>三个 bean 的边界：
  * <ul>
  *   <li>{@link SdkTracerProvider} 只在配了端点时存在。它是「导不导」唯一可断言的东西。</li>
- *   <li>{@code otelObservationSpans} 在单例建完之后把 handler 追加进 registry——早于它注册会写进
- *       一个随后被替换掉的对象。</li>
+ *   <li>{@code observationInstrumentation} 是个 {@link BeanPostProcessor}：**注册表一被创建就装上
+ *       handler**。早先挂在 {@code SmartInitializingSingleton} 上，代价是启动期那些 span 抓不到
+ *       （MCP 握手在 bean 构造里发生，早于「全部单例建完」）；晚于注册表创建又会写进一个随后被替换的
+ *       对象——BPP 这个位置两头都对。</li>
  *   <li>{@link FlushOnShutdown} 退出时先 flush 再 close，见它的注释。</li>
  * </ul>
  *
@@ -97,31 +101,66 @@ public class ObservabilityAutoConfiguration {
     }
 
     /**
-     * 把 Spring AI 那套 observation 变成 span：ChatClient、每个 advisor、ChatModel、工具各一条。
+     * 把 Micrometer 的 observation 接到 OTel 上：ChatClient、每个 advisor、ChatModel、工具各一条。
      *
-     * <p>注册点选 {@link SmartInitializingSingleton} 而不是普通 bean：Boot 的
-     * {@code ObservationRegistry} 要等 metrics 那一侧装配完才稳定，早于它就注册等于写进一个
-     * 随后被替换掉的对象。这个回调在全部单例建好之后执行，那时 registry 已经不会再变。
+     * <p><b>为什么是 BeanPostProcessor</b>：注册表（{@code ObservationRegistry}）由 Boot 建，任何拿它的
+     * 组件都可能在构造期就用它——MCP 的启动握手就是典型，那条 {@code mcp connect} 发生在
+     * {@code McpToolProvider} 的构造函数里。挂在 {@code SmartInitializingSingleton} 上等于等全部单例建完，
+     * 那时握手早就跑完了，span 一条都不剩。BPP 在注册表被创建的那一刻进场，之后拿到的都是同一份已装好
+     * handler 的对象——两头都不漏。
      *
-     * <p>两个 handler 的顺序有意义：官方那个在 {@code onStart} 里建 span 并 makeCurrent，内容 handler
-     * 才有「当前 span」可写；{@code onStop} 是逆序，所以内容在 span 结束前落完。
+     * <p>三个 handler 的顺序有意义：官方那个在 {@code onStart} 建 span、{@code onScopeOpened} 把它设为
+     * 当前，后面的内容 handler 与 MDC handler 才有东西可写；{@code onStop} 逆序，所以内容在 span 结束前
+     * 落完。
      *
-     * @param registries Boot 建的观测注册表
-     * @param provider 端点配了才有的 provider
-     * @return 单例建完后追加 handler
+     * <p>provider 不存在（{@code enabled=true} 但没配端点）时只记一条 WARN 就走：那时没有任何东西可导。
+     *
+     * @return 装 handler 的 BPP
      */
     @Bean
-    @Conditional(OtlpConfiguredCondition.class)
-    public SmartInitializingSingleton otelObservationSpans(ObjectProvider<ObservationRegistry> registries,
-                                                          SdkTracerProvider provider) {
-        return () -> {
-            ObservationRegistry registry = registries.getIfAvailable();
-            if (registry == null || registry.isNoop()) {
-                log.warn("没有可用的 ObservationRegistry：Spring AI 的 observation 不会变成 span");
+    public static BeanPostProcessor observationInstrumentation() {
+        return new Instrumentation();
+    }
+
+    /**
+     * 注册表一建出来就装上 handler。provider 从 bean 工厂里按需取——它在端点没配时压根不存在。
+     */
+    static final class Instrumentation implements BeanPostProcessor, BeanFactoryAware {
+
+        private BeanFactory beanFactory;
+
+        @Override
+        public void setBeanFactory(BeanFactory beanFactory) {
+            this.beanFactory = beanFactory;
+        }
+
+        @Override
+        public Object postProcessAfterInitialization(Object bean, String beanName) {
+            // 判据用「是不是 NOOP 那个单例」，不能用 isNoop()：注册表刚建出来时还没挂任何 handler
+            // 与 MeterRegistry，Micrometer 会把它算成 noop（实测 isNoop()=true），而它稍后就被
+            // Boot 配上 metrics handler——按 isNoop() 判会在这里整段跳过，且不报错。
+            if (bean instanceof ObservationRegistry registry && registry != ObservationRegistry.NOOP) {
+                install(registry);
+            }
+            return bean;
+        }
+
+        /**
+         * 装上三个 handler。
+         *
+         * <p>先看 bean 定义在不在再取：端点没配时 {@code sdkTracerProvider} 的条件不成立，直接
+         * {@code getBean} 会抛，而 {@code containsBean} 问的是「有没有这条定义」，不会去实例化。
+         *
+         * @param registry 刚建好的注册表
+         */
+        private void install(ObservationRegistry registry) {
+            if (!beanFactory.containsBean("sdkTracerProvider")) {
+                log.warn("观测已开但没有端点（claw4j.observability.endpoint）：这一轮不会导出任何 span");
                 return;
             }
+            SdkTracerProvider provider = beanFactory.getBean(SdkTracerProvider.class);
             // EventPublisher 给空实现：这一版不发 span 事件，而 null 会被内部直接调用。
-            io.micrometer.tracing.Tracer tracer = new OtelTracer(
+            Tracer tracer = new OtelTracer(
                     provider.get(INSTRUMENTATION), new OtelCurrentTraceContext(), event -> {
                     });
             registry.observationConfig()
@@ -132,7 +171,7 @@ public class ObservabilityAutoConfiguration {
             log.info("Spring AI 的 observation 已接到 OTel（bridge {}）：registry={}",
                     OtelTracer.class.getPackage().getImplementationVersion(),
                     registry.getClass().getSimpleName());
-        };
+        }
     }
 
     /**
