@@ -29,7 +29,7 @@
 | **I 审计** | 谁干的、成没成、为什么被拦、送到没有 | I1–I9 |
 | **J 会话读侧** | 列得出、看得到、别人的看不到 | J1–J3 |
 | **K 记忆** | 短期接得上、长期跨会话还在、索引不用先调工具 | K1–K6 |
-| **L 可观测** | 链路树、用户原话、完整提示词、披露了哪些工具、思维链、日志带 traceId、RAG 与历史、工具入参与 MCP、指标与资源属性 | L1–L10 |
+| **L 可观测** | 链路树、用户原话、完整提示词、披露了哪些工具、思维链、日志带 traceId、RAG 与历史、工具入参与 MCP、指标与资源属性、Langfuse 出口 | L1–L11 |
 
 - **题目怎么出**：装配/通道（A1 A2 E1）、权限（C2 C4）、技能脚本（B4）、流式与故障注入（H3 E2）**要点名工具**；工具选择/检索（B2 B8）**绝不点名**——点名等于替模型指路，测出来的只是"会不会照指令做"。判据随之变：装配类看"那个工具涨没涨"，选择类看"涨的是不是对的那一个"。实测产物写在本机 `docs/acceptance/<日期>/`，**不入库**——日志与样张是跑完就该丢的东西。
 - **出题的三条硬约束**（2026-11-27 复跑踩出来的，违反必红且红得没意义）：
@@ -1005,7 +1005,7 @@ docker run -d --name claw4j-jaeger -p 16686:16686 -p 4318:4318 \
   --claw4j.observability.enabled=true \
   --claw4j.observability.endpoint=http://localhost:4318
 ```
-两个都给才导：只写 `enabled` 而不给 `endpoint`，provider 根本不建，启动日志里连装配行都没有。
+两个都给才导：只写 `enabled` 而不给 `endpoint`，这条通用出口根本不建，启动日志里连装配行都没有（想只要 Langfuse 的话见 L11，那种部署是合法的）。
 
 查 trace 不必点 UI：
 
@@ -1103,6 +1103,51 @@ curl -s --noproxy '*' 'localhost:9090/actuator/metrics/gen_ai.client.token.usage
 - **坑**：`capture-content=false` 时内容属性（prompt / reasoning / tool arguments / result）全部为空，但**结构与统计仍在**（`prompt.chars`、`messages`、`outcome` 都还在）。验收时别把「空的」当成「坏了」，先看配置。
 - **坑**：`gen_ai.client.operation` 是 Spring AI 自己那个 timer 的名字，不是约定名 `gen_ai.client.operation.duration`；按后者去查会 404，别当成「没采到」。
 
+### L11 Langfuse：同一批 span 的第二条出口
+
+Jaeger 回答「链路长什么样」，Langfuse 回答「这一轮问了什么、答了什么、花了多少」。两个出口并列：
+**配了哪个用哪个**，都配就各送一份（各挂一个 batch，队列互不相干）。
+
+```bash
+npx -y langfuse-lite serve        # :3000，数据在 ./.langfuse/lite.db，不校验 key
+```
+
+实例参数追加四项（`endpoint` 是通用出口，可以同时留着）：
+
+```bash
+  --claw4j.observability.langfuse.enabled=true \
+  --claw4j.observability.langfuse.endpoint=http://localhost:3000 \
+  --claw4j.observability.langfuse.public-key=pk-lf-local \
+  --claw4j.observability.langfuse.secret-key=sk-lf-local
+```
+
+查 trace 不必点 UI，`langfuse-lite` 带 CLI：
+
+```bash
+npx -y langfuse-lite observations                      # 最近的一批，看 input/output/token
+npx -y langfuse-lite tree <trace_id>                   # 这一条的树
+npx -y langfuse-lite sql "SELECT name,type,input,output FROM observations"
+```
+
+- **判据（树）**：顶上是根 span，`user` 与 `session` 在标题行上；下面是 `GENERATION`（带模型名与
+  `输入→输出 tok`）；工具是 `TOOL`，RAG 检索是 `RETRIEVER`。类型不对或没有类型时，Langfuse 会把它们
+  一律当普通 span，看不出是一次模型调用还是一次检索。
+- **判据（内容）**：根 observation 的 `input` 是**用户原话**、`output` 是**最终答案**；generation 的
+  `input` 是拼完的提示词（人设 + 历史 + 注入资料）、`output` 是回答正文。
+- **坑①：trace 级 input/output 只读根 observation。** 我们的根是 Boot 的 `http post /api/chat`，它自己
+  不带业务语义，所以由 ChatClient 那一层在 `onStart` 存下父 span、`onStop` 把问与答写回去
+  （`LlmContentObservationHandler#tagRoot`）。**症状**：trace 列表里 input/output 两列空着，而
+  generation 下面明明有内容——那是写错了层级，不是没写到。
+- **坑②：不写 `langfuse.observation.input/output`，generation 的输入输出就是 null。** Spring AI 只把
+  内容放进 observation context，不会变成 span 属性；社区那个 `ObservationFilter` 就是在补这一步。我们
+  在同一个 handler 里写，值与 `claw4j.*` 同源。
+- **坑③：摄取路径是 `/api/public/otel/v1/traces`，不是 `/v1/traces`。** 拼错的表现是 404 加一条
+  「导出失败」日志，看着像 Langfuse 没起来。
+- **坑④：不带 `x-langfuse-ingestion-version: 4`，v4 的数据模型最多延迟 10 分钟才可见。** 查得早就以为
+  没导进去。这个头我们恒带。
+- **边界**：`langfuse-lite` 不校验 key、也没有 prompt 管理 / 评估 / 看板 / 指标 API；那些要自托管真
+  Langfuse（7 个容器、约 980MB 镜像，官方建议 4 核 / 16GiB）。
+
 ## 一页速查
 | 验什么 | 问什么 / 做什么 | 主要判据 | 最容易踩的坑 |
 | --- | --- | --- | --- |
@@ -1153,3 +1198,4 @@ curl -s --noproxy '*' 'localhost:9090/actuator/metrics/gen_ai.client.token.usage
 | RAG 与历史（L8） | 开 RAG 问知识库；同一 chat id 再问一句 | prompt 里有 `Source: Knowledge` + `[1] 文件 第 m 段`；`claw4j.rag.retrieve` 带 candidates/injected/top_score；`prompt.history_messages` 随轮次涨 | 历史条数是数出来的；截断只留头+尾 |
 | 工具与 MCP（L9） | 问成交额（本地工具）、问天气（MCP 工具）、读一个越界路径 | `execute_tool` 上有 `arguments`/`result`/`outcome`；失败那条 `status=ERROR` + `error.type`；MCP 下面有 `mcp <server>` | 文本型失败（`Error: …`）不抛异常，只按异常判会把失败记成成功 |
 | 指标与资源（L10） | 查 `gen_ai.client.token.usage`；点开任一 span 的 Process；跑一次 `/api/chat/stream` | 直方图有数；resource 三件套齐；`claw4j.stream.first_chunk_ms` 有值 | `capture-content=false` 时内容空但结构在；`gen_ai.client.operation` 不是约定名 |
+| Langfuse（L11） | 起 `langfuse-lite`，四项参数指过去，问一轮再 `langfuse-lite tree <trace_id>` | 树顶有 input/output + user/session；模型层是 GENERATION | trace 级 input 只读根；路径是 `/api/public/otel/v1/traces` |

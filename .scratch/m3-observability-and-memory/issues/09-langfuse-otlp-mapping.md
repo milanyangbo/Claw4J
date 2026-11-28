@@ -1,6 +1,6 @@
 # 09: 接 Langfuse —— OTLP 双出口 + `langfuse.*` 属性映射
 
-**Status:** open
+**Status:** resolved
 
 **What to build:** 让同一批 span 除了 Jaeger 之外再送一份给 Langfuse，并在 span 上补齐 Langfuse 认的属性
 （observation 类型、input/output、session/user）。**不新增埋点层**：span 仍全部由 Spring AI 的 observation 产出，
@@ -97,23 +97,55 @@ claw4j:
 
 ## 四、裁决来源
 
-**no ADR needed**（待评审确认）——这张票只新增一条**可选、默认关**的导出通道与一组属性映射，不改模块边界、
-不改公开契约、不引入新依赖。若评审认为「第二条上报通道」本身属于架构决定，则先补 ADR 再动手。
+**no ADR needed**（2026-11-29 评估结论）——这张票只新增一条**可选、默认关**的导出通道与一组属性映射：
+
+- 零新依赖（复用 `OtlpHttpSpanExporter`）；
+- 不改模块边界、不改公开契约、不动已有出口（Jaeger 那条一行没改）；
+- 可逆：关掉开关即等于没有这条出口，删掉一个 `@Bean` 也回不来别的东西；
+- 真正的裁决（用哪个观测平台）是部署决定，不是代码契约——换后端只改配置。
+
+结论写在这里而不是 `docs/adr/`：票面本身就是这次的裁决记录，ADR 留给不可逆或跨模块的取舍。
+
+**2026-11-29 对齐结论（人拍）**：① 先只验 `langfuse-lite`；② Jaeger 与 Langfuse 并存，**配了哪个用哪个**；
+③ ADR 由我评估——评估为不需要，理由如上。
 
 ## 五、TDD 用例清单
 
 **放哪**：`claw4j-agent/ObservabilityTest` 已 24 个 `@Test`（上限 26）→ 只加 2 条；
 `claw4j-app/TraceExportTest` 4 条 → 加 3 条。**不新增测试文件**（`claw4j-app` 已 14 个，到上限）。
 
-| 判什么行为 | 用例名 | 先红的样子 |
+| 判什么行为 | 用例名 | 结果 |
 | --- | --- | --- |
-| 关着时一个 `langfuse.*` 都不加；开着时 ChatModel span 有 `type=generation` 与 input/output | `ObservabilityTest#langfuseAttributesOnlyWhenEnabled` | ❌ 现在 span 上没有任何 `langfuse.*` 键 |
-| 用户原话与最终答案落在**根** span 上（坑①） | `ObservabilityTest#queryAndAnswerLandOnRootSpan` | ❌ 无根 span 引用，query 只在 chat_client 上 |
-| 端点拼成 `/api/public/otel/v1/traces`，写全的不重复拼 | `TraceExportTest#langfuseTracesPathIsNotDoubled` | ❌ `tracesEndpoint()` 拼的是 `/v1/traces` |
-| 两个 key 都在才带 Basic 头；缺一个不建出口 | `TraceExportTest#basicAuthOnlyWhenBothKeysPresent` | ❌ 无该配置项 |
-| 两个出口并存：同一条 span 两边都收到 | `TraceExportTest#bothSinksReceiveTheSameSpan` | ❌ provider 只有一个 processor |
+| 关着时一个 `langfuse.*` 都不加；开着时 ChatModel span 有 `type=generation` 与 input/output，Tool span 有 `type=tool` 与入参/返回 | `ObservabilityTest#langfuseAttributesOnlyWhenEnabled` | ✅ |
+| 用户原话与最终答案落在**根** span 上，session/user 也在根上（坑①） | `ObservabilityTest#queryAndAnswerLandOnRootSpan` | ✅ |
+| 端点拼成 `/api/public/otel/v1/traces`，写全的不重复拼 | `TraceExportTest#langfuseTracesPathIsNotDoubled` | ✅ |
+| 两个 key 都在才带 Basic 头；缺一个不建出口 | `TraceExportTest#basicAuthOnlyWhenBothKeysPresent` | ✅ |
+| 两个出口并存：同一条 span 两边都收到 | `TraceExportTest#bothSinksReceiveTheSameSpan` | ✅ |
 
-复核：（收票时填）`./mvnw -o clean verify`
+复核：2026-11-29 `./mvnw -o clean verify` 全绿（agent 250 / app 150 / eval 21，构建 11 个模块全 SUCCESS）。
+
+## 九、落地记录（2026-11-29）
+
+**实测（langfuse-lite 0.1.1 / 内核 4.83.0，双出口同时开着）**：
+
+- 树：`trace · user lf3 · session claw4j:user:lf3:http:http:lf3 · 18 observations · 22502 tokens`，
+  第 4 层起是那串 advisor，模型层 `GENERATION chat deepseek-flash 8874→293 tok`，工具有 `TOOL execute_tool …`。
+- 根 span：`input=用一句话说明你能做什么`、`output=` 那一整段回答——**trace 级输入输出通了**（坑①绕开）。
+- generation：`input` 3289–3310 字符（完整提示词，`[SYSTEM] # 你是谁…` 开头）、`output` 是回答。
+- tool：`execute_tool demo_now` 的 `input={"unit":"ms"}`、`output=子进程 16753 在 1795908560.022 报时`。
+- Jaeger 同执行（`claw4j.execution.id=355e9888…`）仍有 **25 个 span**——第二条出口没影响第一条。
+
+**第一版漏了一处，端到端才发现**：工具的 `langfuse.observation.input` 根本没写。单元测试只断言了
+generation 与根，工具那层没断言，而 Langfuse 树里的 `TOOL` 类型又是它自己从 `gen_ai.operation.name`
+推出来的——看起来「都对」，其实入参一格是空的。补了两处：handler 里显式写 `type=tool` + 入参；
+`chatUnderRoot` 里加一次工具观察，把这一行断言上。
+**教训**：映射表里每一行都得有一个断言跟着，否则「e2e 看着正常」会替它兜底——兜不住的时候没人知道。
+
+**顺带改名**：`OtlpConfiguredCondition` → `SinkConfiguredCondition`。原判据只看通用端点，只配 Langfuse
+的部署会因此不建 provider（一条也收不到，配置看着还对）。判据改成绑定一次配置问
+`exportingAny()`，不在这里重写「什么算配好」。
+
+**测试计数**：`ObservabilityTest` 24 → 26（到上限）、`TraceExportTest` 4 → 7，未新增测试文件。
 
 ## 六、缺口（不勾进验收）
 

@@ -24,16 +24,19 @@ M2 已经能在飞书里问答，但这条链路现在是**黑盒**：
 
 ## Solution
 
-六张票，顺序有依赖：
+九张票，顺序有依赖（07–09 是 01 落地后按实际排障需要补的）：
 
-| 票 | 事 | 依赖 |
-| --- | --- | --- |
-| 01 | 可观测：token 计量 + Micrometer + actuator 端点 | 无（后面两张都靠它看效果） |
-| 02 | 会话压缩：`TokenCountTrigger` + `RecursiveSummarizationCompactionStrategy` | 01（同一套 token 口径） |
-| 03 | 跨会话召回：`CrossSessionRecallTools` 注册成工具并登记权限 | 01（否则不知道召回花了多少） |
-| 04 | 会话 TTL 从框架默认值改成显式策略 | 02（压缩过的摘要不能比原文先过期） |
-| 05 | 语义缓存：同义问题直接命中，不打模型 | 01（命中率与省下的 token 都要看得见） |
-| 06 | 工具检索：工具多到一定数量时按需检索，不再全塞 | 01 |
+| 票 | 事 | 依赖 | 状态 |
+| --- | --- | --- | --- |
+| 01 | 可观测：token 计量 + Micrometer + actuator 端点 | 无（后面两张都靠它看效果） | resolved |
+| 02 | 会话压缩：`TokenCountTrigger` + `RecursiveSummarizationCompactionStrategy` | 01（同一套 token 口径） | resolved |
+| 03 | 跨会话召回：`CrossSessionRecallTools` 注册成工具并登记权限 | 01（否则不知道召回花了多少） | resolved |
+| 04 | 会话 TTL 从框架默认值改成显式策略 | 02（压缩过的摘要不能比原文先过期） | resolved |
+| 05 | 语义缓存：同义问题直接命中，不打模型 | 01（命中率与省下的 token 都要看得见） | resolved |
+| 06 | 工具检索：工具多到一定数量时按需检索，不再全塞 | 01 | resolved |
+| 07 | 链路补全：工具 / MCP / RAG / 会话都进 trace | 01 | resolved |
+| 08 | 追踪对齐 OTel GenAI：错误、成本、TTFT、资源属性 | 07 | resolved |
+| 09 | 接 Langfuse：OTLP 双出口 + `langfuse.*` 属性映射 | 08 | resolved |
 
 ## 边界与判据
 
