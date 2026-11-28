@@ -15,7 +15,6 @@ import io.github.claw4j.model.config.ModelProperties;
 import io.github.claw4j.agent.observability.MeteredToolCallback;
 import io.github.claw4j.agent.observability.MeteredToolIndex;
 import io.github.claw4j.capability.untrusted.UntrustedToolCallback;
-import io.github.claw4j.agent.observability.SpanTracer;
 import io.github.claw4j.agent.persona.AgentProperties;
 import io.github.claw4j.agent.persona.BuiltinPersona;
 import io.github.claw4j.agent.session.SessionScopeProperties;
@@ -144,7 +143,6 @@ public class AgentAutoConfiguration {
      * @param toolCallbackProviders 成组工具形态的来源
      * @param meterRegistry 指标注册表，可能不存在
      * @param audit 审计接缝，可能不存在
-     * @param tracer 埋点入口，可能不存在
      * @param observations 观测注册表，可能不存在；给它是因为工具回调要从当前观测里读这一次的
      *     调用编号（票 06）。取不到就是没有这个能力，不影响调用
      * @param tierRegistries 各模块声明的档位登记表
@@ -161,7 +159,6 @@ public class AgentAutoConfiguration {
                                    ObjectProvider<ToolCallbackProvider> toolCallbackProviders,
                                    ObjectProvider<MeterRegistry> meterRegistry,
                                    ObjectProvider<ToolCallAudit> audit,
-                                   ObjectProvider<SpanTracer> tracer,
                                    ObjectProvider<ObservationRegistry> observations,
                                    ObjectProvider<ToolTierRegistry> tierRegistries,
                                    ToolsProperties toolPolicy,
@@ -201,7 +198,6 @@ public class AgentAutoConfiguration {
                             profile.alsoAllow());
             List<ToolCallback> tools = collectToolCallbacks(toolCallbacks, toolCallbackProviders,
                     meterRegistry.getIfAvailable(), audit.getIfAvailable(),
-                    tracer.getIfAvailable(() -> SpanTracer.NONE),
                     observations.getIfAvailable(() -> ObservationRegistry.NOOP),
                     effective, registries,
                     new ToolPolicyPipeline(decision.layers()),
@@ -467,7 +463,7 @@ public class AgentAutoConfiguration {
      * 配置错误，该在清单断言上红，而不是被这里悄悄吞掉一个。
      *
      * <p>计量、审计（P07）、trace（P14）都在这一层包：这是所有工具的唯一入口，父 Agent 与子 Agent
-     * 都走它，包在这里就不会出现「某条路径上的工具调用没被记上」。tracer 必填而不是
+     * 都走它，包在这里就不会出现「某条路径上的工具调用没被记上」。观测注册表必填而不是
      * {@code ObjectProvider}：给它一个「没有就不画」的默认值，某条装配路径漏传参数时会静默少一段，
      * 而那种缺失在图上与「这个工具没被调」完全一样。
      *
@@ -475,7 +471,6 @@ public class AgentAutoConfiguration {
      * @param providers 成组工具形态的来源
      * @param registry 指标注册表，可以为 null
      * @param audit 审计接缝，可以为 null：没有装配持久化那一层时没有可写的落点，工具照常调用
-     * @param tracer 埋点入口。没开观测时传 {@link SpanTracer#NONE}，不要传 null 让它去猜
      * @param observations 观测注册表；工具回调从中读这一次的调用编号（票 06）。没有就传
      *     {@link ObservationRegistry#NOOP}
      * @param profile 这个部署的工具策略（P09），必填：给它一个「不过滤」的默认值，等于让某条装配
@@ -487,11 +482,10 @@ public class AgentAutoConfiguration {
                                                           ObjectProvider<ToolCallbackProvider> providers,
                                                           MeterRegistry registry,
                                                           ToolCallAudit audit,
-                                                          SpanTracer tracer,
                                                           ObservationRegistry observations,
                                                           ToolProfile profile,
                                                           List<ToolTierRegistry> tierRegistries) {
-        return collectToolCallbacks(callbacks, providers, registry, audit, tracer, observations, profile,
+        return collectToolCallbacks(callbacks, providers, registry, audit, observations, profile,
                 tierRegistries, ToolPolicyPipeline.none(), selection -> report(profile, selection));
     }
     /**
@@ -505,7 +499,6 @@ public class AgentAutoConfiguration {
      * @param providers 成组工具形态的来源
      * @param registry 指标注册表，可以为 null
      * @param audit 审计接缝，可以为 null
-     * @param tracer 埋点入口，没开观测时传 {@link SpanTracer#NONE}
      * @param observations 观测注册表；工具回调从中读这一次的调用编号（票 06）。没有就传
      *     {@link ObservationRegistry#NOOP}
      * @param profile 这个部署的工具策略（P09），必填
@@ -517,12 +510,11 @@ public class AgentAutoConfiguration {
                                                           ObjectProvider<ToolCallbackProvider> providers,
                                                           MeterRegistry registry,
                                                           ToolCallAudit audit,
-                                                          SpanTracer tracer,
                                                           ObservationRegistry observations,
                                                           ToolProfile profile,
                                                           List<ToolTierRegistry> tierRegistries,
                                                           Consumer<ToolProfile.Selection> onSelection) {
-        return collectToolCallbacks(callbacks, providers, registry, audit, tracer, observations, profile,
+        return collectToolCallbacks(callbacks, providers, registry, audit, observations, profile,
                 tierRegistries, ToolPolicyPipeline.none(), onSelection);
     }
 
@@ -537,7 +529,6 @@ public class AgentAutoConfiguration {
      * @param providers 成组工具形态的来源
      * @param registry 指标注册表，可以为 null
      * @param audit 审计接缝，可以为 null
-     * @param tracer 埋点入口
      * @param observations 观测注册表；工具回调从中读这一次的调用编号（票 06）
      * @param profile 画像与全局白/黑
      * @param tierRegistries 各模块声明的画像登记表
@@ -549,7 +540,6 @@ public class AgentAutoConfiguration {
                                                           ObjectProvider<ToolCallbackProvider> providers,
                                                           MeterRegistry registry,
                                                           ToolCallAudit audit,
-                                                          SpanTracer tracer,
                                                           ObservationRegistry observations,
                                                           ToolProfile profile,
                                                           List<ToolTierRegistry> tierRegistries,
@@ -597,8 +587,7 @@ public class AgentAutoConfiguration {
                 // 与返回类型 List<ToolCallback> 对不上（它不是泛型类，推断不出父类型）。
                 .map(callback -> alreadyMetered(callback)
                         ? callback
-                        : (ToolCallback) new MeteredToolCallback(callback, registry, audit, tracer,
-                                observations))
+                        : (ToolCallback) new MeteredToolCallback(callback, registry, audit, observations))
                 .toList();
     }
 
@@ -782,7 +771,6 @@ public class AgentAutoConfiguration {
      *
      * @param chatClient 对话客户端
      * @param delivery 结果投递，可能不存在
-     * @param tracer 埋点入口，没开观测时用 {@link SpanTracer#NONE}
      * @param scopes 键的分段规则，可能不存在
      * @param audit 审计接缝，可能不存在
      * @param properties agent 配置，取 lane 等待上限
@@ -792,7 +780,6 @@ public class AgentAutoConfiguration {
     @ConditionalOnMissingBean(AgentPort.class)
     public AgentPort agentPort(ChatClient chatClient,
                                ObjectProvider<ConversationDelivery> delivery,
-                               ObjectProvider<SpanTracer> tracer,
                                ObjectProvider<SessionScopeProperties> scopes,
                                ObjectProvider<ToolCallAudit> audit,
                                ObjectProvider<io.github.claw4j.agent.progress.ProgressCards> progressCards,
@@ -806,9 +793,8 @@ public class AgentAutoConfiguration {
         // 门照常住着，只是结果只从请求里回去（ADR-0027：没有一个可推的地址就不推）。
         // 额度不在这条链上了——它是目标的属性（ADR-0027 决定五）。
         //
-        // trace 也一样（P14）：没开观测时传空实现，埋点代码仍然逐字相同地跑一遍——
-        // 那不是浪费，是让"开着"与"关着"走同一条路，否则关着的那条路平时不执行，
-        // 等开了观测才第一次跑。
+        // trace 不再从这里传：span 由 Spring AI 的 observation 产出，观测开关落在
+        // claw4j.observability 上，门面这一层不需要知道它开没开。
         // 段（ADR-0026）也走 ObjectProvider，但它与 run 那一组不同进同出：
         // 段回答"这是哪一段对话"，而"这件事做完了没有"没有对应的存储。
         //
@@ -816,7 +802,6 @@ public class AgentAutoConfiguration {
         // 不装配它，并发两条消息就会各跑各的，而失败长相是"模型偶尔会忘事"。
         return ChatClientAgentPort.builder(chatClient)
                 .delivery(delivery.getIfAvailable())
-                .tracer(tracer.getIfAvailable(() -> SpanTracer.NONE))
                 .scopes(scopes.getIfAvailable())
                 .lane(new ConversationLane(properties.laneWait()))
                 .audit(audit.getIfAvailable())

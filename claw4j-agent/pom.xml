@@ -216,6 +216,20 @@
             <groupId>io.opentelemetry</groupId>
             <artifactId>opentelemetry-exporter-otlp</artifactId>
         </dependency>
+        <!--
+          tracing 那一层：Spring AI 的每条 observation 变成 span，走 bridge 的
+          `OtelTracingObservationHandler`，不再自己写一个 handler。它带进
+          `micrometer-tracing`（Tracer / Span 抽象），版本在根 pom 钉在 1.5.6——
+          那一版要 otel 1.49，与上面 opentelemetry-bom 一致。
+        -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing-bridge-otel</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>org.springframework.boot</groupId>

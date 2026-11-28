@@ -57,9 +57,14 @@
              删掉这一行就回到 BOM 管理。换版本时记得 2.x 改过包名
              （org.testcontainers.containers.* → org.testcontainers.<module>.*）。 -->
         <testcontainers.version>1.21.4</testcontainers.version>
-        <!-- OTel 的版本（P14）。Boot 4.1.2 的 BOM 指向 1.62.0，而本地仓库里那一份一个 jar 都没有，
-             离线门禁会红。这里换整份 BOM，理由写在 dependencyManagement 里那条注释上。 -->
-        <opentelemetry.version>1.35.0</opentelemetry.version>
+        <!-- OTel 的版本。Boot 4.1.2 的 BOM 指向 1.62.0，而本地仓库里那一份一个 jar 都没有，
+             离线门禁会红。这里换整份 BOM，理由写在 dependencyManagement 里那条注释上。
+             1.49.0：`micrometer-tracing-bridge-otel:1.5.6` 要这个版本（它的 pom 依赖
+             opentelemetry-api 1.49.0）；留 1.35 会在运行期 NoSuchMethodError。 -->
+        <opentelemetry.version>1.49.0</opentelemetry.version>
+        <!-- tracing 那一层。只引到 agent：模型/工具/advisor 的 observation 要变成 span，
+             靠 bridge 提供的 ObservationHandler，而不是自己写一个。 -->
+        <micrometer-tracing.version>1.5.6</micrometer-tracing.version>
         <lark-oapi.version>2.8.7</lark-oapi.version>
         <archunit.version>1.5.1</archunit.version>
         <maven-enforcer.version>3.6.3</maven-enforcer.version>
@@ -97,6 +102,21 @@
                 <version>${opentelemetry.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+            <!--
+              tracing 那一层。Boot 4.1.2 的 BOM 会给一个更高的 micrometer-tracing（与它自己的
+              otel 1.62 对齐），而这里必须钉在 1.5.6——它要的是 otel 1.49，与上面那份 BOM 一致。
+              显式条目压过任何 import，所以不用管声明顺序。
+            -->
+            <dependency>
+                <groupId>io.micrometer</groupId>
+                <artifactId>micrometer-tracing</artifactId>
+                <version>${micrometer-tracing.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.micrometer</groupId>
+                <artifactId>micrometer-tracing-bridge-otel</artifactId>
+                <version>${micrometer-tracing.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.springframework.boot</groupId>

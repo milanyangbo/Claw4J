@@ -7,8 +7,6 @@ import io.github.claw4j.agent.audit.ToolCallAudit;
 import io.github.claw4j.model.usage.MeteredChatModel;
 import io.github.claw4j.agent.observability.MeteredToolCallback;
 import io.github.claw4j.agent.observability.ObservabilityAutoConfiguration;
-import io.github.claw4j.agent.observability.OtelSpanTracer;
-import io.github.claw4j.agent.observability.SpanTracer;
 import io.github.claw4j.agent.turn.TaskLauncher;
 import io.github.claw4j.agent.approval.ApprovalRequiredTools;
 import io.github.claw4j.agent.schedule.ScheduleAuthorization;
@@ -200,77 +198,11 @@ class ObservabilityTest {
 
     // ---- trace：一条 run 连到它的每个 step（P14） ----
     //
-    // 这一组用的是真的 OtelSpanTracer 加 SimpleSpanProcessor（同步导出），不是替身：
+    // 这一组用的是真的 OTel provider 加 SimpleSpanProcessor（同步导出），不是替身：
     // 父子关系是 OTel 的 Context 给的，用替身验「我传了父 id」只能证明代码执行到那一行，
     // 证明不了层级真的成立。收 span 的 exporter 是几十行的假货，它只把 SpanData 收进列表。
 
     /** 收下来的 span。SimpleSpanProcessor 是同步的：end() 一返回，它就已经在这里了。 */
-    private final List<SpanData> spans = new CopyOnWriteArrayList<>();
-
-    @Test
-    @DisplayName("一轮一个 trace：tool 挂在它那一轮 model.turn 下，model.turn 挂在根下（P14）")
-    void oneTurnIsOneTraceWithActionsNestedUnderTheirTurn() {
-        SpanTracer tracer = tracer();
-        AtomicInteger round = new AtomicInteger();
-        ChatModel model = new FixedChatModel(prompt -> round.getAndIncrement() == 0
-                ? ChatPipelineTest.requestTool("querySales", "{}")
-                : withUsage(12, 34));
-
-        String executionId = tracedPort(model, tracer, new RecordingTool("querySales", "128400"))
-                .reply(new InboundMessage(new Principal("u-1"), "chat-1", "上周华东成交额"))
-                .executionId();
-
-        SpanData execution = spanOf("execution");
-        SpanData turn = spanOf("model.turn");
-        SpanData tool = spanOf("tool.querySales");
-
-        assertThat(turn.getParentSpanId()).isEqualTo(execution.getSpanId());
-        assertThat(tool.getParentSpanId())
-                .as("工具要挂在它那一轮下面，不是与它并列——只数个数的话，三个都挂根上也能绿")
-                .isEqualTo(turn.getSpanId());
-        assertThat(tool.getTraceId()).isEqualTo(turn.getTraceId()).isEqualTo(execution.getTraceId());
-        assertThat(execution.getAttributes().get(AttributeKey.stringKey("claw4j.execution.id")))
-                .as("属性名与工具上下文同一个词，值就是这一轮的 executionId")
-                .isEqualTo(executionId);
-        assertThat(tool.getAttributes().get(AttributeKey.stringKey("claw4j.tool"))).isEqualTo("querySales");
-        assertThat(registry.getMeters()).extracting(meter -> meter.getId().getName())
-                .as("trace 不新增计数器：同一次工具调用不该被 counter 与 span 各记一遍，两份口径迟早会漂")
-                .containsExactly("claw4j.tool.calls");
-    }
-
-    @Test
-    @DisplayName("失败也留痕：工具抛异常那段是 ERROR，模型抛异常时 run 那段也是（P14）")
-    void failuresEndTheirSpanAsErrors() {
-        SpanTracer tracer = tracer();
-        MeteredToolCallback failing = new MeteredToolCallback(new RecordingTool("querySales", "128400") {
-            @Override
-            public String call(String toolInput) {
-                throw new IllegalStateException("库挂了");
-            }
-        }, null, new ToolCallAudit(event -> { }), tracer);
-
-        assertThatThrownBy(() -> failing.call("{}",
-                new ToolContext(Map.of(ContextKeys.EXECUTION_ID, "run-1"))))
-                .isInstanceOf(IllegalStateException.class);
-
-        SpanData tool = spanOf("tool.querySales");
-        assertThat(tool.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
-        assertThat(tool.getEvents()).extracting(EventData::getName).contains("exception");
-        assertThat(tool.getAttributes().get(AttributeKey.stringKey("claw4j.outcome"))).isEqualTo("error");
-        assertThat(tool.getAttributes().get(AttributeKey.stringKey("claw4j.error.type")))
-                .isEqualTo("IllegalStateException");
-
-        ChatModel broken = new FixedChatModel(prompt -> {
-            throw new IllegalStateException("模型服务 503");
-        });
-        ChatClientAgentPort port = tracedPort(broken, tracer);
-        assertThatThrownBy(() -> port.reply(new InboundMessage(new Principal("u-1"), "chat-1", "问")))
-                .isInstanceOf(IllegalStateException.class);
-
-        assertThat(spanOf("execution").getStatus().getStatusCode())
-                .as("回答失败的那一轮，这件事本身要标失败；否则图上它是一次正常结束")
-                .isEqualTo(StatusCode.ERROR);
-    }
 
     @Test
     @DisplayName("工具事件带 agent 归属与通道：从工具上下文读，读不到落 unknown（ADR-0037 票 01）")
@@ -431,7 +363,6 @@ class ObservabilityTest {
                 .withConfiguration(AutoConfigurations.of(ObservabilityAutoConfiguration.class))
                 .run(context -> {
                     assertThat(context).doesNotHaveBean(SdkTracerProvider.class);
-                    assertThat(context).doesNotHaveBean(SpanTracer.class);
                 });
 
         new ApplicationContextRunner()
@@ -441,9 +372,6 @@ class ObservabilityTest {
                     assertThat(context)
                             .as("开着却没端点：不造 provider，于是也不会有出站请求")
                             .doesNotHaveBean(SdkTracerProvider.class);
-                    assertThat(context.getBean(SpanTracer.class))
-                            .as("但埋点得有个东西可调：三处 open 不能为此写判空")
-                            .isSameAs(SpanTracer.NONE);
                 });
 
         new ApplicationContextRunner()
@@ -452,65 +380,7 @@ class ObservabilityTest {
                         "claw4j.observability.endpoint=http://localhost:4318")
                 .run(context -> {
                     assertThat(context).hasSingleBean(SdkTracerProvider.class);
-                    assertThat(context.getBean(SpanTracer.class)).isNotSameAs(SpanTracer.NONE);
                 });
-    }
-
-    /** 一个只收 span 的 exporter。provider 用 alwaysOn：这一组验的是层级，不是采样。 */
-    private SpanTracer tracer() {
-        SpanExporter exporter = new SpanExporter() {
-
-            @Override
-            public CompletableResultCode export(Collection<SpanData> batch) {
-                spans.addAll(batch);
-                return CompletableResultCode.ofSuccess();
-            }
-
-            @Override
-            public CompletableResultCode flush() {
-                return CompletableResultCode.ofSuccess();
-            }
-
-            @Override
-            public CompletableResultCode shutdown() {
-                return CompletableResultCode.ofSuccess();
-            }
-        };
-        return new OtelSpanTracer(SdkTracerProvider.builder()
-                .setSampler(Sampler.alwaysOn())
-                .addSpanProcessor(SimpleSpanProcessor.create(exporter))
-                .build());
-    }
-
-    /**
-     * 一条真会画 span 的链路：门、工具包装、审计全用同一个 tracer。
-     *
-     * <p>同一个而不是各造一个：父子靠 Context 接得上，但两套 provider 的 span 会进两条
-     * 不同的导出链，断言时得按 provider 分开收——没有理由为省一行把它搞复杂。
-     */
-    private ChatClientAgentPort tracedPort(ChatModel model, SpanTracer tracer,
-                                           ToolCallback... tools) {
-        ToolCallAudit audit = new ToolCallAudit(event -> { });
-        List<ToolCallback> wrapped = new ArrayList<>();
-        for (ToolCallback tool : tools) {
-            wrapped.add(new MeteredToolCallback(tool, registry, audit, tracer));
-        }
-        ChatClient client = ChatPipelineTest.clientBuilder(model)
-                .defaultToolCallbacks(wrapped)
-                .build();
-        return ChatClientAgentPort.builder(client)
-                .tracer(tracer)
-                .audit(audit)
-                .build();
-    }
-
-    private SpanData spanOf(String name) {
-        List<SpanData> matched = spans.stream().filter(span -> span.getName().equals(name)).toList();
-        assertThat(matched)
-                .as("应该恰好有一段 %s，实际收到 %s", name,
-                        spans.stream().map(SpanData::getName).toList())
-                .hasSize(1);
-        return matched.getFirst();
     }
 
     // ---- 定时任务到点跑不跑（P04） ----
@@ -783,7 +653,7 @@ class ObservabilityTest {
                 return "128400";
             }
         };
-        ToolCallback wrapped = new MeteredToolCallback(tool, null, null, SpanTracer.NONE, observations);
+        ToolCallback wrapped = new MeteredToolCallback(tool, null, null, observations);
 
         // 模拟框架：建好带 toolCallId 的观测上下文，并在它的 scope 里调工具
         // （DefaultToolCallingManager 就是这么做的，2.0.2 `:313-328`）。

@@ -2,8 +2,8 @@ package io.github.claw4j.app;
 
 import com.sun.net.httpserver.HttpServer;
 import io.github.claw4j.agent.observability.ObservabilityProperties;
-import io.github.claw4j.agent.observability.OtelSpanTracer;
-import io.github.claw4j.agent.observability.SpanTracer;
+import io.github.claw4j.agent.observability.ObservabilityAutoConfiguration;
+import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -66,10 +66,16 @@ class TraceExportTest {
     @Test
     @DisplayName("导出真的发出：collector 在 /v1/traces 上收到一段 protobuf（P14）")
     void spansReachTheCollectorAsOtlpHttp() {
-        try (OtelSpanTracer tracer = OtelSpanTracer.start(properties(1.0))) {
-            try (SpanTracer.SpanScope span = tracer.open("execution", Map.of("claw4j.execution.id", "exec-1"))) {
-                span.attribute("claw4j.outcome", "ok");
-            }
+        SdkTracerProvider provider = new ObservabilityAutoConfiguration().sdkTracerProvider(properties(1.0));
+        try {
+            var span = provider.get("io.github.claw4j").spanBuilder("execution")
+                    .setAttribute("claw4j.execution.id", "exec-1")
+                    .startSpan();
+            span.setAttribute("claw4j.outcome", "ok");
+            span.end();
+        }
+        finally {
+            flushAndClose(provider);
         }
 
         assertThat(received).as("close() 里先 flush 再关，这一段不该还留在队列里").isNotEmpty();
@@ -84,13 +90,18 @@ class TraceExportTest {
     @DisplayName("关掉之前先 flush：还没到批次时间的 span 一条都不留在手里（P14）")
     void closingFlushesWhatIsStillInTheQueue() {
         // 默认的批次间隔是 5 秒，而这一段在毫秒内就结束了——不 flush 的话它们全丢。
-        try (OtelSpanTracer tracer = OtelSpanTracer.start(properties(1.0))) {
+        SdkTracerProvider provider = new ObservabilityAutoConfiguration().sdkTracerProvider(properties(1.0));
+        try {
             for (int i = 0; i < 3; i++) {
-                try (SpanTracer.SpanScope span = tracer.open("model.turn", Map.of("claw4j.execution.id",
-                        "run-" + (i + 1)))) {
-                    span.attribute("claw4j.tokens", "34");
-                }
+                var span = provider.get("io.github.claw4j").spanBuilder("model.turn")
+                        .setAttribute("claw4j.execution.id", "run-" + (i + 1))
+                        .startSpan();
+                span.setAttribute("claw4j.tokens", "34");
+                span.end();
             }
+        }
+        finally {
+            flushAndClose(provider);
         }
 
         int exported = received.stream().mapToInt(request -> occurrences(request.body(), "model.turn")).sum();
@@ -100,10 +111,14 @@ class TraceExportTest {
     @Test
     @DisplayName("采样比例 0：一条都不导，队列里也不留（P14）")
     void aZeroRatioExportsNothing() {
-        try (OtelSpanTracer tracer = OtelSpanTracer.start(properties(0.0))) {
-            try (SpanTracer.SpanScope span = tracer.open("execution", Map.of())) {
-                span.attribute("claw4j.outcome", "ok");
-            }
+        SdkTracerProvider provider = new ObservabilityAutoConfiguration().sdkTracerProvider(properties(0.0));
+        try {
+            var span = provider.get("io.github.claw4j").spanBuilder("execution").startSpan();
+            span.setAttribute("claw4j.outcome", "ok");
+            span.end();
+        }
+        finally {
+            flushAndClose(provider);
         }
 
         assertThat(received).as("没采的 span 连队列都不进，自然也就没有请求").isEmpty();
@@ -118,6 +133,12 @@ class TraceExportTest {
                 .as("结尾多一个斜杠是最常见的写法").isEqualTo("http://collector:4318/v1/traces");
         assertThat(propertiesOf("http://collector:4318/v1/traces").tracesEndpoint())
                 .as("已经写全的照原样用").isEqualTo("http://collector:4318/v1/traces");
+    }
+
+    /** 先 flush 再关：与生产那条收尾路径同一个顺序（{@code FlushOnShutdown}）。 */
+    private static void flushAndClose(SdkTracerProvider provider) {
+        provider.forceFlush().join(5, java.util.concurrent.TimeUnit.SECONDS);
+        provider.close();
     }
 
     /** 指向本地假 collector 的那一份配置。队列给小一点，不影响结论。 */

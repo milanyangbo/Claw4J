@@ -6,16 +6,12 @@ import io.github.claw4j.agent.audit.AuditStatus;
 import io.github.claw4j.agent.audit.ToolCallAudit;
 import io.github.claw4j.agent.channel.ConversationDelivery;
 import io.github.claw4j.agent.channel.DeliveryTarget;
-import io.github.claw4j.agent.observability.SpanTracer;
 import io.github.claw4j.domain.NotifyPolicy;
 import io.github.claw4j.domain.port.InboundMessage;
-import io.github.claw4j.domain.principal.Principal;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.chat.model.ChatResponse;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 /**
  * 一轮的记账与收尾：span 的属性、审计的两条事件、目标的额度、结果的投递。
@@ -29,51 +25,6 @@ import java.util.Map;
 final class TurnRecorder {
 
     private static final Logger log = LoggerFactory.getLogger(TurnRecorder.class);
-
-    /**
-     * 根 span 的名字：一轮的执行体（P14）。
-     *
-     * <p>不是「一次请求」：五个通道都把 {@code agent.reply} 丢进线程池，请求的 trace 在入池那一刻
-     * 就断了，而模型轮与工具调用都发生在入池之后。根放在这一轮上，trace 的边界才与审计里那两条
-     * {@code agent_run} 事件之间是同一段。
-     *
-     * <p>编号只活一轮（ADR-0027）：{@code executionId} 是这一轮的身份，不是能接上的把手，下一轮是新编号，
-     * 同一段对话靠 {@code sessionKey} 连起来。
-     */
-    static final String EXECUTION_SPAN = "execution";
-
-    /** 一轮动作的 span：包住 {@code call()} 与收尾。工具 span 都挂在它下面。 */
-    static final String TURN_SPAN = "model.turn";
-
-    /**
-     * 这一轮是哪一轮。trace 与审计之间只有这一把键：拿它去 {@code audit_event.execution_id} 查，
-     * 这一轮的全部事件都在。
-     *
-     * <p>名字与工具上下文里那把（{@link io.github.claw4j.domain.ContextKeys#EXECUTION_ID}）同一个词：
-     * 同一个编号在 trace、审计、工具参数三处出现时，不该有两个名字——读的人会以为它们指两件事。
-     */
-    private static final String ATTR_EXECUTION_ID = "claw4j.execution.id";
-
-    /**
-     * 谁的这件事——只放权限指纹，不放 {@code userId}。
-     *
-     * <p>trace 会进第三方后端，而「哪个员工问了什么」本身是内部信息。指纹能回答「这两个 span
-     * 是同一个人吗」（那正是排查时要问的），却反推不出是谁。与审计表里存 userId 的区别正是
-     * 「审计归自己、trace 可能出去」。
-     */
-    private static final String ATTR_OWNER = "claw4j.owner";
-
-    /** 这一轮花掉的 token。拿不到时不写——写 0 会被读成「没花钱」。 */
-    private static final String ATTR_TOKENS = "claw4j.tokens";
-
-    /** 这一轮是哪个模型答的。取响应里的 model id，不是配置里的路由名（路由在这一层看不到）。 */
-    private static final String ATTR_MODEL = "gen_ai.response.model";
-
-    /**
-     * trace（P14）。默认是空实现：没开观测时每次 {@code open} 都是一次会被内联掉的调用，埋点代码
-     * 与开着时逐字相同。关着不该是另一条代码路径，否则那条路径平时不跑，等开了观测才第一次执行。
-     */
-    private final SpanTracer tracer;
 
     /**
      * 审计规则层（ADR-0027）：这一轮开始与结束各一条事件。
@@ -90,19 +41,12 @@ final class TurnRecorder {
     private final ConversationDelivery delivery;
 
     /**
-     * @param tracer 埋点入口，为 null 时用 {@link SpanTracer#NONE}
      * @param audit 审计接缝，可以为 null
      * @param delivery 结果投递，可以为 null
      */
-    TurnRecorder(SpanTracer tracer, ToolCallAudit audit, ConversationDelivery delivery) {
-        this.tracer = tracer == null ? SpanTracer.NONE : tracer;
+    TurnRecorder(ToolCallAudit audit, ConversationDelivery delivery) {
         this.audit = audit;
         this.delivery = delivery;
-    }
-
-    /** 埋点入口，门面开 span 时用；关着时是空实现而不是 null。 */
-    SpanTracer tracer() {
-        return tracer;
     }
 
     /**
@@ -185,26 +129,7 @@ final class TurnRecorder {
         return new DeliveryTarget(channel, message.chatId(), message.direct());
     }
 
-    /**
-     * 把这一轮的结论写到 {@code model.turn} 上（P14）：花掉的 token、哪个模型答的。
-     *
-     * <p>两个值都「没有就不写」：token 拿不到时写 0 与「这轮没花钱」分不开，模型名同理。空属性是
-     * 诚实的，补一个看起来合理的默认值才是——后者的代价是某天有人按这个数字判断成本。
-     *
-     * @param turn 这一轮的 span
-     * @param response 模型响应，可为 null（流式那一侧拿不到汇总 usage）
-     */
-    static void stampTurn(SpanTracer.SpanScope turn, ChatResponse response) {
-        Long tokens = tokensOf(response);
-        if (tokens != null && tokens > 0) {
-            turn.attribute(ATTR_TOKENS, Long.toString(tokens));
-        }
-        String model = modelOf(response);
-        if (model != null && !model.isBlank()) {
-            turn.attribute(ATTR_MODEL, model);
-        }
-    }
-
+    
     /**
      * 这一轮花掉的 token。拿不到是 null，不是 0——不拿估算值冒充真实值（与
      * {@code MeteredChatModel} 同一个口径）。
@@ -222,36 +147,5 @@ final class TurnRecorder {
         }
         Integer total = response.getMetadata().getUsage().getTotalTokens();
         return total == null ? null : total.longValue();
-    }
-
-    /**
-     * 响应里报的模型名。不是配置里的路由名——路由在 {@code MeteredChatModel} 那一层，这里看不到。
-     *
-     * @param response 模型响应，可为 null
-     * @return 模型名；拿不到时为 null
-     */
-    private static String modelOf(ChatResponse response) {
-        return response == null || response.getMetadata() == null
-                ? null : response.getMetadata().getModel();
-    }
-
-    /**
-     * 根 span 的属性：哪一轮、谁的。
-     *
-     * <p>为空时不写这一格：写一个空串会让「有编号」与「没有」在图上长得一样。
-     *
-     * @param executionId 这一轮的编号，可为 null
-     * @param principal 这一轮的身份，可为 null
-     * @return 按插入顺序排列的属性表
-     */
-    static Map<String, String> runAttributes(String executionId, Principal principal) {
-        Map<String, String> attributes = new LinkedHashMap<>();
-        if (executionId != null) {
-            attributes.put(ATTR_EXECUTION_ID, executionId);
-        }
-        if (principal != null) {
-            attributes.put(ATTR_OWNER, principal.userId());
-        }
-        return attributes;
     }
 }

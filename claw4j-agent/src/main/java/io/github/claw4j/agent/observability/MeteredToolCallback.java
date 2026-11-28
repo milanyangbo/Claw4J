@@ -30,7 +30,7 @@ import java.util.Objects;
  * 耗时。
  *
  * <p>三件事放在一个类里，因为事实同源：计数的前提是「这次调用真的发生了」，审计要落的
- * （{@link ToolCallAudit}，P07）与 trace 要画的（{@link SpanTracer}，P14）也是同一件事。分成几个
+ * （{@link ToolCallAudit}，P07）也是同一件事。分成几个
  * 包装类会多几层对象，还会让「只包了计量那层」的路径悄悄漏掉另外几件——工具清单只收 provider、不收
  * 单个 callback，就是这样漏的。
  *
@@ -39,7 +39,6 @@ import java.util.Objects;
  * 执行。把成本控制与失控保护合成一个数，两者就只能由同一个人处理。
  *
  * <p>没有 registry 时照样包：计数与审计都与有没有装 actuator 无关，装不装只影响指标报不报得出去。
- * {@link SpanTracer#NONE} 是零开销的空实现，埋点代码只有一种写法。
  *
  * <p>这里看不到 {@code denied}：被拦下的调用根本没被执行，走不到这个 {@code call} 里——看不见的
  * 工具进不了清单，要人批的工具在触发前就被审批闸拦下（ADR-0030 之后，拒绝只剩审批那一处）。
@@ -73,12 +72,6 @@ public class MeteredToolCallback implements ToolCallback {
     private final ToolCallAudit audit;
 
     /**
-     * trace（P14）。默认是空实现：没开观测时埋点照样走同一条代码路径，只是 {@code open} 返回的是一段
-     * 什么都不做的 scope。
-     */
-    private final SpanTracer tracer;
-
-    /**
      * 观测注册表，只用来读「当前这次调用是哪个 {@code toolCallId}」（票 06）。
      *
      * <p>它必须是<b>框架那个</b>注册表：{@code DefaultToolCallingManager} 调工具之前会先建
@@ -94,7 +87,7 @@ public class MeteredToolCallback implements ToolCallback {
      * @param registry 指标注册表；为 null 表示调用方没装 actuator，照常记录调用，只是没有指标可报
      */
     public MeteredToolCallback(ToolCallback delegate, MeterRegistry registry) {
-        this(delegate, registry, null, SpanTracer.NONE, ObservationRegistry.NOOP);
+        this(delegate, registry, null, ObservationRegistry.NOOP);
     }
 
     /**
@@ -105,20 +98,7 @@ public class MeteredToolCallback implements ToolCallback {
      * @param audit 为 null 表示没装配审计：计量照常，只是这一次调用不会留下一行审计
      */
     public MeteredToolCallback(ToolCallback delegate, MeterRegistry registry, ToolCallAudit audit) {
-        this(delegate, registry, audit, SpanTracer.NONE, ObservationRegistry.NOOP);
-    }
-
-    /**
-     * 完整包装。
-     *
-     * @param delegate 被包装的工具，必填
-     * @param registry 指标注册表，可为 null
-     * @param audit 审计接缝，可为 null
-     * @param tracer 为 null 时按空实现处理：埋点不该因为少一个参数就把调用打断
-     */
-    public MeteredToolCallback(ToolCallback delegate, MeterRegistry registry,
-                               ToolCallAudit audit, SpanTracer tracer) {
-        this(delegate, registry, audit, tracer, ObservationRegistry.NOOP);
+        this(delegate, registry, audit, ObservationRegistry.NOOP);
     }
 
     /**
@@ -127,16 +107,14 @@ public class MeteredToolCallback implements ToolCallback {
      * @param delegate 被包装的工具，必填
      * @param registry 指标注册表，可为 null
      * @param audit 审计接缝，可为 null
-     * @param tracer 为 null 时按空实现处理
      * @param observations 框架那个观测注册表；为 null 按
      *     {@link ObservationRegistry#NOOP} 处理——少传一个参数不该让调用失败，只是拿不到编号
      */
     public MeteredToolCallback(ToolCallback delegate, MeterRegistry registry,
-                               ToolCallAudit audit, SpanTracer tracer, ObservationRegistry observations) {
+                               ToolCallAudit audit, ObservationRegistry observations) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         this.registry = registry;
         this.audit = audit;
-        this.tracer = tracer == null ? SpanTracer.NONE : tracer;
         this.observations = observations == null ? ObservationRegistry.NOOP : observations;
         this.toolName = delegate.getToolDefinition().name();
     }
@@ -152,28 +130,22 @@ public class MeteredToolCallback implements ToolCallback {
     }
 
     /**
-     * 单参重载：这一层拿不到 {@code executionId}，于是不会有审计行。span 照开——它记的是这个工具被调了多久，
-     * 与有没有 run 无关。
+     * 单参重载：这一层拿不到 {@code executionId}，于是不会有审计行。计量照记——它记的是这个工具被调了
+     * 多少次、成没成，与有没有 run 无关。
      *
      * @param toolInput 模型给出的工具参数
      * @return 工具的返回内容
      */
     @Override
     public String call(String toolInput) {
-        try (SpanTracer.SpanScope span = openSpan()) {
-            try {
-                String result = delegate.call(toolInput);
-                span.attribute(ATTR_OUTCOME, "ok");
-                count("ok");
-                return result;
-            }
-            catch (RuntimeException failure) {
-                span.attribute(ATTR_OUTCOME, "error");
-                span.attribute(ATTR_ERROR_TYPE, failure.getClass().getSimpleName());
-                span.failed(failure);
-                count("error");
-                throw failure;
-            }
+        try {
+            String result = delegate.call(toolInput);
+            count("ok");
+            return result;
+        }
+        catch (RuntimeException failure) {
+            count("error");
+            throw failure;
         }
     }
 
@@ -195,45 +167,29 @@ public class MeteredToolCallback implements ToolCallback {
      */
     @Override
     public String call(String toolInput, ToolContext toolContext) {
-        // 编号必须在 openSpan() 之前读：span 一开，当前观测就换成它自己了（见 toolCallId 的注释）。
+        // 编号要在开始那条审计之前读：它把「这次调用」与库里的两行审计串起来。
         String toolCallId = toolCallId();
         ToolContext context = withToolCallId(toolContext, toolCallId);
-        try (SpanTracer.SpanScope span = openSpan()) {
-            // 开始那一条先写，结束那一条在两条出口各写一次：只有结束的话，
-            // 「这个工具跑了多久」和「两个并发调用谁先开始」都只能靠时间戳猜。
-            AuditEvent.Scope scope = scopeOf(context);
-            toolStarted(scope, toolInput, toolCallId);
-            try {
-                String result = delegate.call(toolInput, context);
-                toolFinished(scope, toolInput, null, toolCallId);
-                span.attribute(ATTR_OUTCOME, "ok");
-                count("ok");
-                return result;
-            }
-            catch (RuntimeException failure) {
-                // 抛异常也是一次「发生过的调用」：审计里它是 finished + failed，
-                // 与被拒绝（根本没执行）是两件事——修法与改配置完全不同。
-                toolFinished(scope, toolInput, failure.getClass().getSimpleName(), toolCallId);
-                span.attribute(ATTR_OUTCOME, "error");
-                span.attribute(ATTR_ERROR_TYPE, failure.getClass().getSimpleName());
-                span.failed(failure);
-                count("error");
-                throw failure;
-            }
+        // 开始那一条先写，结束那一条在两条出口各写一次：只有结束的话，
+        // 「这个工具跑了多久」和「两个并发调用谁先开始」都只能靠时间戳猜。
+        AuditEvent.Scope scope = scopeOf(context);
+        toolStarted(scope, toolInput, toolCallId);
+        try {
+            String result = delegate.call(toolInput, context);
+            toolFinished(scope, toolInput, null, toolCallId);
+            count("ok");
+            return result;
+        }
+        catch (RuntimeException failure) {
+            // 抛异常也是一次「发生过的调用」：审计里它是 finished + failed，
+            // 与被拒绝（根本没执行）是两件事——修法与改配置完全不同。
+            toolFinished(scope, toolInput, failure.getClass().getSimpleName(), toolCallId);
+            count("error");
+            throw failure;
         }
     }
 
-    /**
-     * 一行 {@code tool.<工具名>} 的 span。属性在开始时就把工具名写死，后面只补结果。
-     *
-     * @return 这段调用的 span
-     */
-    private SpanTracer.SpanScope openSpan() {
-        Map<String, String> attributes = new LinkedHashMap<>();
-        attributes.put(ATTR_TOOL, toolName);
-        return tracer.open("tool." + toolName, attributes);
-    }
-
+    
     /**
      * 写开始那条审计事件。写不写得上与这次调用无关——审计缺一行不该把工具打成失败。
      *

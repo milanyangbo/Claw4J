@@ -12,7 +12,6 @@ import org.springframework.ai.vectorstore.VectorStore;
 import io.github.claw4j.agent.guard.GuardProperties;
 import io.github.claw4j.agent.guard.SensitiveWords;
 import io.github.claw4j.model.routing.ModelFallbackExhaustedException;
-import io.github.claw4j.agent.observability.SpanTracer;
 import io.micrometer.observation.ObservationRegistry;
 import io.github.claw4j.agent.persona.AgentProperties;
 import io.github.claw4j.agent.persona.BuiltinPersona;
@@ -598,7 +597,7 @@ class ApplicationAssemblyTest {
         List<ToolCallback> manifest = AgentAutoConfiguration.collectToolCallbacks(
                 providerOf(List.of(tool("toolSearchTool"), tool("querySales"), tool("run_script"))),
                 providerOf(List.of()),
-                null, null, SpanTracer.NONE, ObservationRegistry.NOOP,
+                null, null, ObservationRegistry.NOOP,
                 new ToolProfile(ToolTier.MESSAGING, Set.of(), Set.of()),
                 List.of(ToolTierRegistry.allProfilesFor(Set.of("toolSearchTool")),
                         ToolTierRegistry.external(Set.of("querySales"),
@@ -617,7 +616,7 @@ class ApplicationAssemblyTest {
         assertThatThrownBy(() -> AgentAutoConfiguration.collectToolCallbacks(
                 providerOf(List.of(tool("mystery"))),
                 providerOf(List.of()),
-                null, null, SpanTracer.NONE, ObservationRegistry.NOOP,
+                null, null, ObservationRegistry.NOOP,
                 ToolProfile.unrestricted(),
                 List.of()))
                 .as("默认出现正是这套机制要避免的事：没声明就起不来，full 是\"不筛\"不是\"不要求声明\"")

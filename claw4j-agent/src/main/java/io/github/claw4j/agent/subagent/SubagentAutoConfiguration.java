@@ -10,7 +10,6 @@ import io.github.claw4j.agent.approval.ApprovalRequiredTools;
 import io.github.claw4j.agent.audit.ToolCallAudit;
 import io.github.claw4j.agent.toolaccess.ToolSearchProperties;
 import io.github.claw4j.agent.toolaccess.ToolsProperties;
-import io.github.claw4j.agent.observability.SpanTracer;
 import io.github.claw4j.agent.persona.AgentProperties;
 import io.github.claw4j.domain.principal.ToolTier;
 import io.github.claw4j.domain.principal.ToolTierRegistry;
@@ -316,7 +315,7 @@ public class SubagentAutoConfiguration {
                 toolCallbacks, toolCallbackProviders,
                 // 子链也有账本可写了（票 08）：每一次委派都是自己的一轮，工具的 started/finished
                 // 落在那个 executionId 上。观测同时给真的，工具行才带得出这一次的调用编号。
-                meterRegistry, audit, SpanTracer.NONE,
+                meterRegistry, audit,
                 observations == null ? ObservationRegistry.NOOP : observations,
                 effective, tierRegistries,
                 new ToolPolicyPipeline(decision.layers()),

@@ -334,7 +334,19 @@ class ChatPipelineTest {
         properties.setProviders(Map.of("deepseek", deepseek));
         ChatModel model = new ModelConfiguration()
                 .providerChatModels(properties, keyInEnvironment(apiKey),
-                        io.github.claw4j.model.failover.RetryBudget.defaults())
+                        io.github.claw4j.model.failover.RetryBudget.defaults(),
+                        new org.springframework.beans.factory.ObjectProvider<>() {
+                            @Override
+                            public io.micrometer.observation.ObservationRegistry getObject() {
+                                return io.micrometer.observation.ObservationRegistry.NOOP;
+                            }
+
+                            @Override
+                            public java.util.Iterator<io.micrometer.observation.ObservationRegistry> iterator() {
+                                return java.util.List.of(
+                                        io.micrometer.observation.ObservationRegistry.NOOP).iterator();
+                            }
+                        })
                 .byRef().get(new io.github.claw4j.model.catalog.ModelRef("deepseek", "deepseek-chat"));
 
         List<String> executedSql = new CopyOnWriteArrayList<>();

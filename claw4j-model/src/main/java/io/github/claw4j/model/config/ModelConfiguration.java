@@ -6,8 +6,10 @@ import com.openai.core.ClientOptions;
 import com.openai.credential.BearerTokenCredential;
 import io.github.claw4j.secret.PropertySecretResolver;
 import io.github.claw4j.secret.SecretResolver;
+import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.deepseek.DeepSeekChatModel;
 import org.springframework.ai.deepseek.DeepSeekChatOptions;
@@ -75,21 +77,25 @@ public class ModelConfiguration {
      *
      * @param properties  模型配置（表里每一家都建）
      * @param environment 用来解析凭据句柄
+     * @param observationRegistries 观测注册表。有它模型层才会产出 observation（那段 span 才画得出来），
+     *     没有时退回 {@link ObservationRegistry#NOOP}，只是少一段，不影响调用
      * @return id → 模型
      * @throws IllegalStateException 某一家缺钥匙、缺端点或 {@code api} 不认识
      */
     @Bean
     public ProviderModels providerChatModels(ModelProperties properties, Environment environment,
-                                             io.github.claw4j.model.failover.RetryBudget retryBudget) {
+                                             io.github.claw4j.model.failover.RetryBudget retryBudget,
+                                             ObjectProvider<ObservationRegistry> observationRegistries) {
         SecretResolver secrets = PropertySecretResolver.of(environment::getProperty);
+        ObservationRegistry observations = observationRegistries.getIfAvailable(() -> ObservationRegistry.NOOP);
         Map<io.github.claw4j.model.catalog.ModelRef, ChatModel> built = new LinkedHashMap<>();
         for (String id : properties.names()) {
             ModelProperties.Provider config = properties.require(id);
             requireConfigured(config, secrets);
             for (io.github.claw4j.model.catalog.ModelRow row : config.getModels()) {
                 ChatModel model = switch (config.getApi()) {
-                    case ModelProperties.API_DEEPSEEK -> deepSeek(config, row, secrets, retryBudget);
-                    case ModelProperties.API_OPENAI_COMPLETIONS -> openAiCompatible(config, row, secrets, retryBudget);
+                    case ModelProperties.API_DEEPSEEK -> deepSeek(config, row, secrets, retryBudget, observations);
+                    case ModelProperties.API_OPENAI_COMPLETIONS -> openAiCompatible(config, row, secrets, retryBudget, observations);
                     // 绑定时的 validate() 已经拒过未知值，这里只是编译期的穷尽性兜底
                     default -> throw new IllegalStateException("claw4j.model.providers." + id + ".api="
                             + config.getApi() + " 没有对应的适配器，可选 " + ModelProperties.KNOWN_APIS);
@@ -160,12 +166,14 @@ public class ModelConfiguration {
      *
      * @param config  这一家的配置
      * @param secrets 密钥解析器
+     * @param observations 观测注册表
      * @return 同步与流式聊天模型
      */
     private static ChatModel deepSeek(ModelProperties.Provider config,
                                       io.github.claw4j.model.catalog.ModelRow row,
                                       SecretResolver secrets,
-                                      io.github.claw4j.model.failover.RetryBudget budget) {
+                                      io.github.claw4j.model.failover.RetryBudget budget,
+                                      ObservationRegistry observations) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(config.getConnectTimeout())
                 .build();
@@ -197,6 +205,9 @@ public class ModelConfiguration {
                 // 用统一预算，不用 RetryUtils 那两份（短重试 / 默认 180s 封顶）：
                 // 一次抖动打几次必须只有一个答案（票 08）。
                 .retryTemplate(budget.template())
+                // 模型层自己那段 observation（模型名、token、耗时）只有拿到注册表才会产出；
+                // 不给它就只剩 ChatClient 那一层，图上少了最贵的那一段。
+                .observationRegistry(observations)
                 .build();
     }
 
@@ -209,12 +220,14 @@ public class ModelConfiguration {
      *
      * @param config  这一家的配置
      * @param secrets 密钥解析器
+     * @param observations 观测注册表
      * @return 走 OpenAI 兼容端点的同步与异步聊天模型
      */
     private static ChatModel openAiCompatible(ModelProperties.Provider config,
                                               io.github.claw4j.model.catalog.ModelRow row,
                                               SecretResolver secrets,
-                                              io.github.claw4j.model.failover.RetryBudget budget) {
+                                              io.github.claw4j.model.failover.RetryBudget budget,
+                                              ObservationRegistry observations) {
         SpringAiOpenAiHttpClient httpClient = SpringAiOpenAiHttpClient.builder()
                 .timeout(config.getReadTimeout())
                 .build();
@@ -252,6 +265,7 @@ public class ModelConfiguration {
                         .model(row.getId())
                         .temperature(config.getTemperature())
                         .build())
+                .observationRegistry(observations)
                 .build();
     }
 

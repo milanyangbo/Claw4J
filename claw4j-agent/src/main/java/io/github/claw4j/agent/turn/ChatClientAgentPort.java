@@ -8,7 +8,6 @@ import io.github.claw4j.agent.audit.RunOutcome;
 import io.github.claw4j.agent.audit.ToolCallAudit;
 import io.github.claw4j.agent.channel.ConversationDelivery;
 import io.github.claw4j.agent.channel.DeliveryTarget;
-import io.github.claw4j.agent.observability.SpanTracer;
 import io.github.claw4j.agent.persona.AgentProperties;
 import io.github.claw4j.agent.session.SessionScopeProperties;
 import io.github.claw4j.agent.session.SessionKeys;
@@ -126,7 +125,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         this.composer = new PromptComposer(chatClient, builder.catalog, builder.providerKey,
                 builder.elevations, builder.progressCards, builder.intents,
                 builder.turnTimeout, builder.clock, builder.agentId);
-        this.recorder = new TurnRecorder(builder.tracer, builder.audit, builder.delivery);
+        this.recorder = new TurnRecorder(builder.audit, builder.delivery);
         this.lane = builder.lane;
         this.agentId = builder.agentId;
         this.messageAudit = builder.messageAudit == null ? MessageAudit.NONE : builder.messageAudit;
@@ -152,7 +151,6 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
 
         private final ChatClient chatClient;
         private ConversationDelivery delivery;
-        private SpanTracer tracer;
         private SessionScopeProperties scopes;
         private ConversationLane lane;
         private ToolCallAudit audit;
@@ -178,15 +176,6 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
          */
         public Builder delivery(ConversationDelivery value) {
             this.delivery = value;
-            return this;
-        }
-
-        /**
-         * @param value 埋点入口，可以为 null（用 {@link SpanTracer#NONE}）
-         * @return this
-         */
-        public Builder tracer(SpanTracer value) {
-            this.tracer = value;
             return this;
         }
 
@@ -432,40 +421,29 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         AuditEvent.Scope auditScope = AuditEvent.Scope.of(executionId, conversationKey, sessionId, agentId,
                 message.principal(), message.channel());
         recorder.runStarted(auditScope);
-        // 根 span 从"这一轮"开始，而不是从这次请求开始：模型轮与工具都发生在入池之后（见 EXECUTION_SPAN）。
-        try (SpanTracer.SpanScope execution = recorder.tracer().open(TurnRecorder.EXECUTION_SPAN,
-                TurnRecorder.runAttributes(executionId, message.principal()))) {
-            try {
+        try {
                 ChatResponse response;
                 String text;
-                // 一轮的 span 包住 call() 与收尾，所以它量的是"这一轮从开跑到答完"的整段时长，
-                // 含收尾那一次审计 INSERT（几十毫秒）。span 上不写账本行号：
-                // 与审计的关联键只有 claw4j.execution.id 一个。
-                try (SpanTracer.SpanScope turn = recorder.tracer().open(TurnRecorder.TURN_SPAN, Map.of())) {
-                    response = composer.compose(message, owner, sessionId, conversationKey,
-                                    parsed.text(), executionId)
-                            .call()
-                            .chatResponse();
-                    text = cappedText(response);
-                    // 日志敢打全文，是因为脱敏已经在 Advisor 链上做完；哪天有人在链路之外打日志，
-                    // 这里会立刻出现原始值。
-                    log.debug("出站回答 chatId={} executionId={} text={}", message.chatId(), executionId, text);
-                    recorder.closeTurn(auditScope, text,
-                            TurnRecorder.pushTargetOf(answeredAt, message), message.notifyPolicy());
-                    TurnRecorder.stampTurn(turn, response);
-                }
+                response = composer.compose(message, owner, sessionId, conversationKey,
+                                parsed.text(), executionId)
+                        .call()
+                        .chatResponse();
+                text = cappedText(response);
+                // 日志敢打全文，是因为脱敏已经在 Advisor 链上做完；哪天有人在链路之外打日志，
+                // 这里会立刻出现原始值。
+                log.debug("出站回答 chatId={} executionId={} text={}", message.chatId(), executionId, text);
+                recorder.closeTurn(auditScope, text,
+                        TurnRecorder.pushTargetOf(answeredAt, message), message.notifyPolicy());
                 auditInbound(message, executionId, MessageOutcome.COMPLETED, null, inboundAt);
                 return new Turn(executionId, text);
             } catch (RuntimeException | Error failure) {
                 auditInbound(message, executionId, MessageOutcome.FAILED, null, inboundAt);
-                execution.failed(failure);
                 // 取消 / 超时 / 客户端走了各记各的（ADR-0037 票 01）：一律记 failed 的话，
                 // 「这轮是被谁掐掉的」「是不是模型太慢」在审计里问不出来。
                 RunOutcome outcome = RunOutcome.of(failure);
                 recorder.runFinished(auditScope, outcome.status(), outcome.errorCode());
                 throw failure;
             }
-        }
     }
 
     /**
@@ -515,13 +493,10 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         AuditEvent.Scope auditScope = AuditEvent.Scope.of(executionId, conversationKey, sessionId, agentId,
                 message.principal(), message.channel());
         recorder.runStarted(auditScope);
-        try (SpanTracer.SpanScope execution = recorder.tracer().open(TurnRecorder.EXECUTION_SPAN,
-                TurnRecorder.runAttributes(executionId, message.principal()))) {
-            StringBuilder answer = new StringBuilder();
+        StringBuilder answer = new StringBuilder();
             // 流式的出站剥离必须有状态：标记可能被切在两片之间。三种收尾（正常/异常/超时）
             // 都要 flush，否则最后半句永远发不出去（票 02）。
             OutboundText.StreamStripper stripper = new OutboundText.StreamStripper();
-            try (SpanTracer.SpanScope turn = recorder.tracer().open(TurnRecorder.TURN_SPAN, Map.of())) {
                 try {
                     composer.compose(message, owner, sessionId, conversationKey, parsed.text(), executionId)
                             .stream()
@@ -563,15 +538,10 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                     } catch (RuntimeException ignored) {
                         log.debug("断流时暂存的那截没发出去：chatId={} executionId={}", message.chatId(), executionId);
                     }
-                    // 流断在这里：两段 span 都要标失败，否则图上它是一轮"正常结束"的回答。
-                    turn.failed(failure);
-                    execution.failed(failure);
                     RunOutcome outcome = RunOutcome.of(failure);
                     recorder.runFinished(auditScope, outcome.status(), outcome.errorCode());
                     throw failure;
                 }
-            }
-        }
     }
 
     /**
