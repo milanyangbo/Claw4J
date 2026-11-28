@@ -26,6 +26,11 @@ import java.time.Duration;
  *     可能被单独丢掉（见装配类里那段注释）
  * @param timeout 单次导出的超时。默认 10 秒：collector 不在同机时留出一次重试的余量
  * @param maxQueueSize batch 队列上限。满了会丢，丢的时候 OTel 自己打日志
+ * @param serviceVersion resource 上的 {@code service.version}。为空时取本包的实现版本
+ * @param environment resource 上的 {@code deployment.environment.name}（{@code prod} / {@code staging} /
+ *     本机不填）。多环境共用一个后端时，没有它就分不出这条 trace 来自哪
+ * @param captureContent 要不要把提示词、思维链、工具入参与返回写进 span。默认开——本项目的排障
+ *     完全依赖它们；生产上它们是业务数据，部署方应当按合规要求关掉
  */
 @ConfigurationProperties("claw4j.observability")
 public record ObservabilityProperties(Boolean enabled,
@@ -33,7 +38,10 @@ public record ObservabilityProperties(Boolean enabled,
                                       String serviceName,
                                       Double sampleRatio,
                                       Duration timeout,
-                                      Integer maxQueueSize) {
+                                      Integer maxQueueSize,
+                                      String serviceVersion,
+                                      String environment,
+                                      Boolean captureContent) {
 
     /** 默认服务名。与项目同名：后端里一眼能认出这一堆 span 是谁的。 */
     public static final String DEFAULT_SERVICE_NAME = "claw4j";
@@ -67,6 +75,10 @@ public record ObservabilityProperties(Boolean enabled,
                 ? DEFAULT_TIMEOUT : timeout;
         maxQueueSize = maxQueueSize == null || maxQueueSize < 1
                 ? DEFAULT_MAX_QUEUE_SIZE : maxQueueSize;
+        serviceVersion = serviceVersion == null ? "" : serviceVersion.strip();
+        environment = environment == null ? "" : environment.strip();
+        // 没写就是开：这一层是排障的眼睛，默认关掉的话第一次上生产就等于瞎了。
+        captureContent = captureContent == null || captureContent;
     }
 
     /**
@@ -75,7 +87,7 @@ public record ObservabilityProperties(Boolean enabled,
      * @return 全默认配置
      */
     public static ObservabilityProperties defaults() {
-        return new ObservabilityProperties(false, null, null, null, null, null);
+        return new ObservabilityProperties(false, null, null, null, null, null, null, null, null);
     }
 
     /**

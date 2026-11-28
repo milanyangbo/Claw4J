@@ -145,11 +145,13 @@ class TraceExportTest {
     private ObservabilityProperties properties(double sampleRatio) {
         return new ObservabilityProperties(true,
                 "http://127.0.0.1:" + collector.getAddress().getPort(),
-                "claw4j-test", sampleRatio, Duration.ofSeconds(5), 64);
+                "claw4j-test", sampleRatio, Duration.ofSeconds(5), 64,
+                "1.2.3", "test", true);
     }
 
     private static ObservabilityProperties propertiesOf(String endpoint) {
-        return new ObservabilityProperties(true, endpoint, "claw4j", 1.0, Duration.ofSeconds(5), 64);
+        return new ObservabilityProperties(true, endpoint, "claw4j", 1.0, Duration.ofSeconds(5), 64,
+                "", "", true);
     }
 
     /**

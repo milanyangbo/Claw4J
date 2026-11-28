@@ -788,13 +788,14 @@ public class AgentAutoConfiguration {
                                ToolCatalog catalog,
                                ModelProperties model,
                                Elevations elevations,
-                               ObjectProvider<io.github.claw4j.domain.port.MessageAudit> messageAudit) {
+                               ObjectProvider<io.github.claw4j.domain.port.MessageAudit> messageAudit,
+                               ObjectProvider<ObservationRegistry> observations) {
         // 投递走 ObjectProvider 而不是直接注入：没配推送实现时它是缺席而不是失败，
         // 门照常住着，只是结果只从请求里回去（ADR-0027：没有一个可推的地址就不推）。
         // 额度不在这条链上了——它是目标的属性（ADR-0027 决定五）。
         //
-        // trace 不再从这里传：span 由 Spring AI 的 observation 产出，观测开关落在
-        // claw4j.observability 上，门面这一层不需要知道它开没开。
+        // span 由 Spring AI 的 observation 产出，门面不参与；但**首字延迟**只有这里量得到——
+        // 流式的第一个字落在 SSE 写帧上，模型那段 span 量不到它。所以注册表还是要传。
         // 段（ADR-0026）也走 ObjectProvider，但它与 run 那一组不同进同出：
         // 段回答"这是哪一段对话"，而"这件事做完了没有"没有对应的存储。
         //
@@ -818,6 +819,8 @@ public class AgentAutoConfiguration {
                         ? properties.defaultName() : "builtin")
                 // 消息审计（ADR-0037 票 04）：没开这一层时是空实现，入口那两行调用照常走。
                 .messageAudit(messageAudit.getIfAvailable())
+                // 流式的首字延迟（claw4j.stream）：模型 span 量不到用户等到第一个字的那段时间。
+                .observations(observations.getIfAvailable(() -> ObservationRegistry.NOOP))
                 .clock(Clock.systemUTC())
                 .build();
     }

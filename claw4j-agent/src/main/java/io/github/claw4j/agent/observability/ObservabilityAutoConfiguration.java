@@ -1,5 +1,6 @@
 package io.github.claw4j.agent.observability;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.handler.DefaultTracingObservationHandler;
@@ -7,6 +8,7 @@ import io.micrometer.tracing.otel.bridge.OtelCurrentTraceContext;
 import io.micrometer.tracing.otel.bridge.OtelTracer;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
+import io.opentelemetry.api.common.AttributesBuilder;
 import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
 import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
@@ -62,6 +64,13 @@ public class ObservabilityAutoConfiguration {
     /** resource 上的服务名。常量而不是字面量，是因为它同时出现在配置的默认值里。 */
     private static final AttributeKey<String> SERVICE_NAME = AttributeKey.stringKey("service.name");
 
+    /** 版本。多版本同时在线时，没有它只能靠时间猜哪条 span 来自哪一版。 */
+    private static final AttributeKey<String> SERVICE_VERSION = AttributeKey.stringKey("service.version");
+
+    /** 环境（prod / staging / …）。多环境共用一个后端时，没有它分不出 trace 来自哪。 */
+    private static final AttributeKey<String> DEPLOYMENT_ENV =
+            AttributeKey.stringKey("deployment.environment.name");
+
     /** 退出时最多等这么久把队列吐完。 */
     private static final int FLUSH_TIMEOUT_SECONDS = 5;
 
@@ -91,8 +100,7 @@ public class ObservabilityAutoConfiguration {
                 .setTimeout(properties.timeout())
                 .build();
         return SdkTracerProvider.builder()
-                .setResource(Resource.getDefault().merge(
-                        Resource.create(Attributes.of(SERVICE_NAME, properties.serviceName()))))
+                .setResource(Resource.getDefault().merge(Resource.create(resourceAttributes(properties))))
                 .setSampler(Sampler.parentBased(Sampler.traceIdRatioBased(properties.sampleRatio())))
                 .addSpanProcessor(BatchSpanProcessor.builder(exporter)
                         .setMaxQueueSize(properties.maxQueueSize())
@@ -159,19 +167,48 @@ public class ObservabilityAutoConfiguration {
                 return;
             }
             SdkTracerProvider provider = beanFactory.getBean(SdkTracerProvider.class);
+            ObservabilityProperties properties = beanFactory.getBean(ObservabilityProperties.class);
             // EventPublisher 给空实现：这一版不发 span 事件，而 null 会被内部直接调用。
             Tracer tracer = new OtelTracer(
                     provider.get(INSTRUMENTATION), new OtelCurrentTraceContext(), event -> {
                     });
+            MeterRegistry meters = beanFactory.getBeanProvider(MeterRegistry.class).getIfAvailable();
             registry.observationConfig()
                     .observationHandler(new DefaultTracingObservationHandler(tracer))
-                    .observationHandler(new LlmContentObservationHandler(tracer))
+                    .observationHandler(new LlmContentObservationHandler(tracer, meters,
+                            properties.captureContent()))
                     // 日志侧：把 traceId / spanId 塞进 MDC，一行日志就能拿到去 Jaeger 查的钥匙。
                     .observationHandler(new TraceIdMdcHandler(tracer));
-            log.info("Spring AI 的 observation 已接到 OTel（bridge {}）：registry={}",
+            // 装了几个要说得出来：这一层出过「silently 没装上」的坑（判空用 isNoop 那次），
+            // 一句日志就是以后最快的自检。
+            log.info("Spring AI 的 observation 已接到 OTel（bridge {}）：registry={}，handler 3 个（内容捕获 {}）",
                     OtelTracer.class.getPackage().getImplementationVersion(),
-                    registry.getClass().getSimpleName());
+                    registry.getClass().getSimpleName(),
+                    properties.captureContent() ? "开" : "关");
         }
+    }
+
+    /**
+     * resource 上挂哪几样。
+     *
+     * <p>{@code service.name} 必给；{@code service.version} 没配就取本包的实现版本（打成 jar 才有值，
+     * 开发期跑 classes 时是 null，那就写 {@code dev}）；{@code deployment.environment.name} 没配就不写——
+     * 空串写上去等于告诉后端「这个环境叫空」，比没有更糟。
+     *
+     * @param properties 观测配置
+     * @return resource 属性
+     */
+    private static Attributes resourceAttributes(ObservabilityProperties properties) {
+        AttributesBuilder builder = Attributes.builder()
+                .put(SERVICE_NAME, properties.serviceName());
+        String version = properties.serviceVersion().isEmpty()
+                ? ObservabilityAutoConfiguration.class.getPackage().getImplementationVersion()
+                : properties.serviceVersion();
+        builder.put(SERVICE_VERSION, version == null || version.isBlank() ? "dev" : version);
+        if (!properties.environment().isEmpty()) {
+            builder.put(DEPLOYMENT_ENV, properties.environment());
+        }
+        return builder.build();
     }
 
     /**

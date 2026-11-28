@@ -649,6 +649,14 @@ claw4j:
     timeout: PT10S
     # 队列上限，满了会丢（丢的时候 OTel 自己打日志）。
     max-queue-size: 2048
+    # resource 上的 service.version。留空取打包时的实现版本（跑 classes 时是 dev）。
+    service-version: ${OTEL_SERVICE_VERSION:}
+    # resource 上的 deployment.environment.name（prod / staging / …）。留空就不写：
+    # 空串写上去等于告诉后端「这个环境叫空」，比没有更糟。
+    environment: ${OTEL_ENVIRONMENT:}
+    # 要不要把提示词、思维链、工具入参与返回写进 span。默认开——本项目的排障全靠它们；
+    # 生产上这些算业务数据，按合规要求可以关成 false（结构与耗时都还在，只是内容是空的）。
+    capture-content: ${CLAW4J_OBSERVABILITY_CAPTURE_CONTENT:true}
 
   # ---- 靠"配了目录"打开的几层，这里不写默认值 ----
   # 给了默认目录就等于默认打开，所以只在这里列名字，怎么开见 README-adding-capabilities.md：

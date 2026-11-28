@@ -1,7 +1,9 @@
 package io.github.claw4j.agent.observability;
 
 import io.github.claw4j.domain.ContextKeys;
+import io.github.claw4j.domain.principal.Principal;
 import io.github.claw4j.model.observation.ModelReasoning;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationHandler;
 import io.micrometer.tracing.Span;
@@ -9,12 +11,13 @@ import io.micrometer.tracing.Tracer;
 import org.springframework.ai.chat.client.observation.ChatClientObservationContext;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
+import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.observation.ChatModelObservationContext;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.tool.observation.ToolCallingObservationContext;
 
 /**
- * 把「这一轮到底问了什么、最后发给模型的是什么、模型想了什么」挂到 span 上。
+ * 把「这一轮问了什么、发给模型的是什么、模型想了什么、工具收到了什么」挂到 span 上，并记 token 用量。
  *
  * <p>为什么还要这一层：bridge 那个 handler 只负责开/关 span 与打标签（模型名、token 那些
  * {@code gen_ai.*}），**它不记内容**——语义约定里没有「prompt 全文」这一项。而排查「为什么没检索
@@ -27,8 +30,8 @@ import org.springframework.ai.tool.observation.ToolCallingObservationContext;
  * {@code call} 上，而且不报错，看起来像属性丢了一半。原长度、入参、原话都放这里；
  * 返回与思维链要等 {@code onStop}（那时才有结果），用的仍是这里存下的那段 span。
  *
- * <p>截断到 {@value #MAX_CHARS} 字符：一条提示词几万字符是常态，整份塞进 span 会把后端打爆，
- * 而排障看前四千字足够判断「某段上下文到底在不在」。
+ * <p>内容（提示词、思维链、工具入参与返回）受 {@code claw4j.observability.capture-content} 控制：
+ * 默认开，生产上它们算业务数据，可以关。关掉之后**结构全在、只有内容是空的**——判据仍然成立。
  */
 final class LlmContentObservationHandler implements ObservationHandler<Observation.Context> {
 
@@ -73,6 +76,15 @@ final class LlmContentObservationHandler implements ObservationHandler<Observati
     /** 工具这次返回的内容（截断）。空返回就是空串——那是证据，不要省。 */
     static final String ATTR_TOOL_RESULT = "claw4j.tool.result";
 
+    /** 工具这一档的结果：{@code ok} / {@code error}。与指标那个 outcome 标签同名同值。 */
+    static final String ATTR_TOOL_OUTCOME = "claw4j.tool.outcome";
+
+    /** 失败类型：异常类名。只回答「哪一类错」，不替代审计里的错误码。 */
+    static final String ATTR_ERROR_TYPE = "error.type";
+
+    /** 谁在问。用假名（{@code Principal.userId}），不是真实身份。 */
+    static final String ATTR_USER = "claw4j.user";
+
     /**
      * 这一轮的编号。它原来是自建 {@code execution} span 上的属性（那层 span 删掉了），
      * 现在挂在最外层的应用 span（{@code spring_ai chat_client}）上——按它去 {@code audit_event}
@@ -80,10 +92,35 @@ final class LlmContentObservationHandler implements ObservationHandler<Observati
      */
     static final String ATTR_EXECUTION_ID = "claw4j.execution.id";
 
+    /**
+     * 工具失败时由 {@code MeteredToolCallback} 写进 observation context 的键。
+     *
+     * <p>为什么绕这一下：工具的异常被框架的 {@code ToolExecutionExceptionProcessor} 吞成一条工具结果，
+     * 观察本身**不会出错**，span 于是显示 OK（实测过）。失败只发生在这条回调里，只有它知道，
+     * 所以由它记一笔、由这里在 span 结束前读出来。
+     */
+    static final String CONTEXT_TOOL_FAILURE = LlmContentObservationHandler.class.getName() + ".toolFailure";
+
+    /** 约定名：token 用量直方图。名字与标签按 OTel GenAI 语义约定，现成的看板能直接认。 */
+    private static final String METRIC_TOKEN_USAGE = "gen_ai.client.token.usage";
+
     private final Tracer tracer;
 
-    LlmContentObservationHandler(Tracer tracer) {
+    /** 指标注册表。没给时为 null——那就只上 span，不记指标。 */
+    private final MeterRegistry meters;
+
+    /** 要不要把内容写进 span。 */
+    private final boolean captureContent;
+
+    /**
+     * @param tracer         桥接出来的 tracer
+     * @param meters         指标注册表，可为 null
+     * @param captureContent 是否记录提示词 / 思维链 / 工具内容
+     */
+    LlmContentObservationHandler(Tracer tracer, MeterRegistry meters, boolean captureContent) {
         this.tracer = tracer;
+        this.meters = meters;
+        this.captureContent = captureContent;
     }
 
     @Override
@@ -101,17 +138,24 @@ final class LlmContentObservationHandler implements ObservationHandler<Observati
             if (executionId instanceof String id && !id.isBlank()) {
                 span.tag(ATTR_EXECUTION_ID, id);
             }
+            Object principal = client.getRequest().context().get(ContextKeys.PRINCIPAL);
+            if (principal instanceof Principal who && who.userId() != null && !who.userId().isBlank()) {
+                span.tag(ATTR_USER, who.userId());
+            }
         }
         if (context instanceof ChatModelObservationContext model) {
             // 这一层在 advisor 链最里面，是真正发出去的那份（已脱敏、已拼人设与口径）。
             Prompt prompt = model.getRequest();
             String full = fullTextOf(prompt);
-            span.tag(ATTR_PROMPT, truncate(full));
+            if (captureContent) {
+                span.tag(ATTR_PROMPT, truncate(full));
+            }
+            // 统计不受内容开关影响：条数与长度不是内容，它们是判断「历史进没进来」的证据。
             span.tag(ATTR_PROMPT_CHARS, (long) full.length());
             span.tag(ATTR_PROMPT_MESSAGES, (long) messageCountOf(prompt));
             span.tag(ATTR_PROMPT_HISTORY, (long) historyCountOf(prompt));
         }
-        if (context instanceof ToolCallingObservationContext toolCall) {
+        if (context instanceof ToolCallingObservationContext toolCall && captureContent) {
             // 入参这会儿就有了；返回要等 onStop（那时才执行完）。
             span.tag(ATTR_TOOL_ARGUMENTS, truncate(toolCall.getToolCallArguments()));
         }
@@ -125,13 +169,53 @@ final class LlmContentObservationHandler implements ObservationHandler<Observati
         }
         if (context instanceof ChatModelObservationContext model) {
             String reasoning = ModelReasoning.of(model.getResponse());
-            if (reasoning != null && !reasoning.isBlank()) {
+            if (captureContent && reasoning != null && !reasoning.isBlank()) {
                 span.tag(ATTR_REASONING, truncate(reasoning));
             }
+            recordTokenUsage(model);
         }
         if (context instanceof ToolCallingObservationContext toolCall) {
-            // 空返回也记：模型说"我查了"、工具其实回了个空，这两种情况必须分得开。
-            span.tag(ATTR_TOOL_RESULT, truncate(toolCall.getToolCallResult()));
+            String result = toolCall.getToolCallResult();
+            if (captureContent) {
+                span.tag(ATTR_TOOL_RESULT, truncate(result));
+            }
+            // 两条失败通道都要认：
+            //   ① 异常：被框架的 ToolExecutionExceptionProcessor 吞成一条工具结果，观察本身不出错，
+            //      所以 MeteredToolCallback 在 catch 里往 context 上记了一笔；
+            //   ② 文本：Spring AI 自带的工具（Read 等）不抛异常，直接返回 "Error: …" 字符串——
+            //      实测读一个越界路径就是这么回来的，只看异常会把失败记成成功。
+            Object failure = context.get(CONTEXT_TOOL_FAILURE);
+            String reportedError = reportedErrorType(result);
+            if (failure instanceof String type && !type.isBlank()) {
+                span.tag(ATTR_TOOL_OUTCOME, "error");
+                span.tag(ATTR_ERROR_TYPE, type);
+                span.error(new IllegalStateException(type));
+            }
+            else if (reportedError != null) {
+                span.tag(ATTR_TOOL_OUTCOME, "error");
+                span.tag(ATTR_ERROR_TYPE, reportedError);
+                span.error(new IllegalStateException(reportedError));
+            }
+            else {
+                span.tag(ATTR_TOOL_OUTCOME, "ok");
+            }
+        }
+    }
+
+    /**
+     * 模型调用抛出来时补一条错误类型。
+     *
+     * <p>框架的 span 只会被标成 error，不会说是哪一类错（限流 / 超时 / 模型不存在 / 鉴权）。
+     * 没有这个属性，失败 trace 只能按时间翻，没法按原因聚合。
+     *
+     * @param context 出错的观察上下文；异常本身挂在这个上下文上（{@code getError()}）
+     */
+    @Override
+    public void onError(Observation.Context context) {
+        Object stored = context.get(SPAN_KEY);
+        Throwable error = context.getError();
+        if (stored instanceof Span span && error != null) {
+            span.tag(ATTR_ERROR_TYPE, error.getClass().getSimpleName());
         }
     }
 
@@ -140,6 +224,65 @@ final class LlmContentObservationHandler implements ObservationHandler<Observati
         return context instanceof ChatClientObservationContext
                 || context instanceof ChatModelObservationContext
                 || context instanceof ToolCallingObservationContext;
+    }
+
+    /**
+     * 工具的返回算不算「它失败了」。
+     *
+     * <p>Spring AI 自带的工具不抛异常，失败以文本回来：{@code DefaultToolExecutionExceptionProcessor}
+     * 把异常渲染成 {@code Error: …}，自带的 {@code Read} 越界时也是这一形状（实测）。文本是这里唯一
+     * 拿得到的信号，所以按框架自己的前缀认——这是**约定**，不是猜词：前缀改了要在这一处跟着改。
+     *
+     * <p>值取 {@code ToolReportedError} 而不是异常类名：它不是抛出型失败，混用会让「哪类错」失真。
+     *
+     * @param result 工具返回内容，可为 null
+     * @return 失败类型；不是失败时返回 null
+     */
+    private static String reportedErrorType(String result) {
+        if (result == null || result.isEmpty()) {
+            return null;
+        }
+        // 结果可能是 JSON 串（带引号），两种形状都认。
+        String head = result.startsWith("\"") && result.length() > 1 ? result.substring(1) : result;
+        return head.startsWith("Error:") ? "ToolReportedError" : null;
+    }
+
+    /**
+     * 记一条 token 用量直方图：{@value #METRIC_TOKEN_USAGE}。
+     *
+     * <p>为什么要单独记：span 上的 {@code gen_ai.usage.*} 只能一条 trace 一条 trace 地看，
+     * 算不了「这个模型今天花了多少」「哪个用户最贵」——那是直方图的活。
+     *
+     * @param model 模型调用观察上下文
+     */
+    private void recordTokenUsage(ChatModelObservationContext model) {
+        if (meters == null || model.getResponse() == null || model.getResponse().getMetadata() == null) {
+            return;
+        }
+        Usage usage = model.getResponse().getMetadata().getUsage();
+        if (usage == null) {
+            return;
+        }
+        String modelName = model.getResponse().getMetadata().getModel();
+        recordTokens("input", usage.getPromptTokens(), modelName);
+        recordTokens("output", usage.getCompletionTokens(), modelName);
+    }
+
+    /**
+     * 记一档 token。
+     *
+     * @param kind   {@code input} 或 {@code output}
+     * @param tokens 数量，可为 null（这一轮没有数，不记 0——0 会被读成「没花钱」）
+     * @param model  模型名，可为 null
+     */
+    private void recordTokens(String kind, Integer tokens, String model) {
+        if (tokens == null || tokens <= 0) {
+            return;
+        }
+        meters.summary(METRIC_TOKEN_USAGE,
+                        "gen_ai.token.type", kind,
+                        "gen_ai.request.model", model == null || model.isBlank() ? "unknown" : model)
+                .record(tokens);
     }
 
     /**
@@ -180,7 +323,6 @@ final class LlmContentObservationHandler implements ObservationHandler<Observati
         return rendered.toString();
     }
 
-    
     /**
      * 截断到 {@value #MAX_CHARS} 字符：**留头也留尾**，中间标注省略了多少。
      *
@@ -218,7 +360,7 @@ final class LlmContentObservationHandler implements ObservationHandler<Observati
      * 上下文条数：不算 system，也不算最后那条 user——剩下的是历史。
      *
      * <p>「带了几条历史」这个问题只能这么数：历史与 system 都是 advisor 注入的普通消息，
-     * 消息对象上不带"我是历史"的标记。
+     * 消息对象上不带「我是历史」的标记。
      *
      * @param prompt 这一轮的提示词
      * @return 历史条数

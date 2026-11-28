@@ -1,5 +1,8 @@
 package io.github.claw4j.agent.turn;
 
+import java.util.concurrent.atomic.AtomicLong;
+import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.observation.Observation;
 import io.github.claw4j.agent.approval.Elevations;
 import io.github.claw4j.agent.audit.AuditErrorCode;
 import io.github.claw4j.agent.audit.AuditEvent;
@@ -106,6 +109,15 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     private final MessageAudit messageAudit;
 
     /**
+     * 观测注册表。只用来量一件事：流式的**首字延迟**。
+     *
+     * <p>为什么框架给不了：{@code chat <模型>} 那条 span 量的是模型 API 那一段（实测 800ms），
+     * 而用户等到第一个字是另一段时间（实测整轮 10.4 秒）。中间那截没有 span 覆盖，
+     * 于是「为什么回答这么久才出现」在 trace 上永远缺一块。
+     */
+    private final ObservationRegistry observations;
+
+    /**
      * 只连 ChatClient 的门：无压缩、无投递、无观测、无审计。
      *
      * <p>给测试与最小例子用。它等价于 {@code builder(chatClient).build()}，留着是因为「一个
@@ -129,6 +141,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         this.lane = builder.lane;
         this.agentId = builder.agentId;
         this.messageAudit = builder.messageAudit == null ? MessageAudit.NONE : builder.messageAudit;
+        this.observations = builder.observations;
     }
 
     /**
@@ -164,6 +177,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         private String agentId = AuditEvent.Scope.UNKNOWN_AGENT;
 
         private MessageAudit messageAudit = MessageAudit.NONE;
+        private ObservationRegistry observations = ObservationRegistry.NOOP;
         private Clock clock = Clock.systemUTC();
 
         private Builder(ChatClient chatClient) {
@@ -228,6 +242,15 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
          * @param value 工具清单，可以为 null（按"只有全局层"解析）
          * @return this
          */
+        /**
+         * @param value 观测注册表，可以为 null（按 {@link ObservationRegistry#NOOP} 处理）
+         * @return this
+         */
+        public Builder observations(ObservationRegistry value) {
+            this.observations = value == null ? ObservationRegistry.NOOP : value;
+            return this;
+        }
+
         public Builder catalog(ToolCatalog value) {
             this.catalog = value;
             return this;
@@ -498,11 +521,19 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
             // 都要 flush，否则最后半句永远发不出去（票 02）。
             OutboundText.StreamStripper stripper = new OutboundText.StreamStripper();
                 try {
+                    // 首字延迟：用户等的是第一个字，不是模型算完。这一段没有 span 覆盖的话，
+                    // 「为什么半天才出字」只能靠客户端计时去猜。
+                    Observation streamObservation = Observation.createNotStarted("claw4j.stream", observations)
+                            .start();
+                    long streamStartedAt = System.nanoTime();
+                    AtomicLong firstChunkAt = new AtomicLong(0L);
+                    try {
                     composer.compose(message, owner, sessionId, conversationKey, parsed.text(), executionId)
                             .stream()
                             .content()
                             // 每一块都带 executionId：调用方可能只收到最后一块，收到中间块的也要能认出同一批
                             .doOnNext(chunk -> {
+                                firstChunkAt.compareAndSet(0L, System.nanoTime());
                                 log.debug("出站分块 chatId={} executionId={} chunk={}", message.chatId(), executionId, chunk);
                                 answer.append(chunk == null ? "" : chunk);
                                 String out = stripper.feed(chunk);
@@ -518,6 +549,15 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                                 onChunk.accept(OutboundMessage.of(message.chatId(), "", executionId));
                             })
                             .blockLast();
+                    }
+                    finally {
+                        long first = firstChunkAt.get();
+                        if (first > 0L) {
+                            streamObservation.highCardinalityKeyValue("claw4j.stream.first_chunk_ms",
+                                    String.valueOf((first - streamStartedAt) / 1_000_000L));
+                        }
+                        streamObservation.stop();
+                    }
                     // 流式这一路手上没有 ChatResponse（汇总 usage 在最后一帧，未必到得了），
                     // 所以 token 传 null 而不是 0：0 会被读成「这一轮没花钱」，
                     // 而这是「没有数」。代价是流式的用量不计入目标预算（见票 04 的「没做」一节）。

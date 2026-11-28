@@ -53,12 +53,6 @@ public class MeteredToolCallback implements ToolCallback {
     /** span 上的工具名。与 {@code claw4j.tool.calls} 的 {@code tool} 标签同一个口径。 */
     public static final String ATTR_TOOL = "claw4j.tool";
 
-    /** 结果档位。取值与计数器那个 {@code outcome} 标签逐字一致——两处各说一套的话，对不上号。 */
-    public static final String ATTR_OUTCOME = "claw4j.outcome";
-
-    /** 失败时的异常类型名。只记类型不记 message（trace 会进第三方后端）。 */
-    public static final String ATTR_ERROR_TYPE = "claw4j.error.type";
-
     private final ToolCallback delegate;
     private final String toolName;
     private final MeterRegistry registry;
@@ -144,6 +138,7 @@ public class MeteredToolCallback implements ToolCallback {
             return result;
         }
         catch (RuntimeException failure) {
+            markFailure(failure);
             count("error");
             throw failure;
         }
@@ -184,6 +179,7 @@ public class MeteredToolCallback implements ToolCallback {
             // 抛异常也是一次「发生过的调用」：审计里它是 finished + failed，
             // 与被拒绝（根本没执行）是两件事——修法与改配置完全不同。
             toolFinished(scope, toolInput, failure.getClass().getSimpleName(), toolCallId);
+            markFailure(failure);
             count("error");
             throw failure;
         }
@@ -354,6 +350,25 @@ public class MeteredToolCallback implements ToolCallback {
                 toolContext == null ? Map.of() : toolContext.getContext());
         merged.put(ContextKeys.TOOL_CALL_ID, toolCallId);
         return new ToolContext(merged);
+    }
+
+    /**
+     * 把这次失败记到当前观测的上下文上。
+     *
+     * <p>为什么要绕这一下：异常被框架的 {@code ToolExecutionExceptionProcessor} 吞成一条工具结果，
+     * 那条 {@code execute_tool} 观察**不会出错**，span 于是在 trace 里显示 OK——实测过，一个"访问被拒"
+     * 的工具调用看起来跟成功一模一样。失败只有这里知道，记一笔让 span 结束前能读出来。
+     *
+     * <p>不抛、不打断：写不上就少一条属性，不该把工具的结果改掉。
+     *
+     * @param failure 工具抛出来的异常
+     */
+    private void markFailure(RuntimeException failure) {
+        Observation current = observations.getCurrentObservation();
+        if (current != null) {
+            current.getContext().put(LlmContentObservationHandler.CONTEXT_TOOL_FAILURE,
+                    failure.getClass().getSimpleName());
+        }
     }
 
     private void count(String outcome) {
