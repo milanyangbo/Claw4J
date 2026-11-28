@@ -126,7 +126,9 @@ public class ObservabilityAutoConfiguration {
                     });
             registry.observationConfig()
                     .observationHandler(new DefaultTracingObservationHandler(tracer))
-                    .observationHandler(new LlmContentObservationHandler(tracer));
+                    .observationHandler(new LlmContentObservationHandler(tracer))
+                    // 日志侧：把 traceId / spanId 塞进 MDC，一行日志就能拿到去 Jaeger 查的钥匙。
+                    .observationHandler(new TraceIdMdcHandler(tracer));
             log.info("Spring AI 的 observation 已接到 OTel（bridge {}）：registry={}",
                     OtelTracer.class.getPackage().getImplementationVersion(),
                     registry.getClass().getSimpleName());

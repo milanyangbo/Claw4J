@@ -1,19 +1,16 @@
 package io.github.claw4j.agent.observability;
 
+import io.github.claw4j.domain.ContextKeys;
+import io.github.claw4j.model.observation.ModelReasoning;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationHandler;
 import io.micrometer.tracing.Span;
-import io.github.claw4j.domain.ContextKeys;
 import io.micrometer.tracing.Tracer;
 import org.springframework.ai.chat.client.observation.ChatClientObservationContext;
-import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
-import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.observation.ChatModelObservationContext;
 import org.springframework.ai.chat.prompt.Prompt;
-
-import java.lang.reflect.Method;
 
 /**
  * 把「这一轮到底问了什么、最后发给模型的是什么、模型想了什么」挂到 span 上。
@@ -89,7 +86,7 @@ final class LlmContentObservationHandler implements ObservationHandler<Observati
             return;
         }
         if (context instanceof ChatModelObservationContext model) {
-            String reasoning = reasoningOf(model.getResponse());
+            String reasoning = ModelReasoning.of(model.getResponse());
             if (reasoning != null && !reasoning.isBlank()) {
                 span.tag(ATTR_REASONING, truncate(reasoning));
             }
@@ -140,32 +137,7 @@ final class LlmContentObservationHandler implements ObservationHandler<Observati
         return rendered.toString();
     }
 
-    /**
-     * 思维链。用反射取：{@code DeepSeekAssistantMessage} 在 {@code claw4j-model} 那侧，
-     * agent 模块不该依赖某个供应商的适配器。
-     *
-     * @param response 模型响应，可为 null
-     * @return 思维链；这家模型没有这一项时是 null
-     */
-    private static String reasoningOf(ChatResponse response) {
-        if (response == null || response.getResult() == null) {
-            return null;
-        }
-        AssistantMessage output = response.getResult().getOutput();
-        if (output == null) {
-            return null;
-        }
-        try {
-            Method getReasoning = output.getClass().getMethod("getReasoningContent");
-            Object value = getReasoning.invoke(output);
-            return value instanceof String text ? text : null;
-        }
-        catch (ReflectiveOperationException absent) {
-            // 不是 DeepSeek 那种带思考的响应：没有这项，属正常。
-            return null;
-        }
-    }
-
+    
     /**
      * 截断到 {@value #MAX_CHARS} 字符，并在末尾注明原长度——「被截了」这件事必须看得见，
      * 否则读的人会以为提示词就这么多。

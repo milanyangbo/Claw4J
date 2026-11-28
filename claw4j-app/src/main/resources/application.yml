@@ -666,6 +666,12 @@ claw4j:
 # ---- 运维面：指标单独一个端口 ----
 # 指标里有"谁被拒了几次""花了多少 token"，与业务端口混在一起，"能发消息"就等于"能看运营数据"。
 # 只绑本机；接 Prometheus 时再改地址，并同时加鉴权。
+# 日志格式：级别后面带上 traceId/spanId。占位符与 TraceIdMdcHandler 写的键同名。
+# 没开观测时这两格是空的（不是 "null"），grep 时不会误命中。
+logging:
+  pattern:
+    level: "%5p [%X{traceId:-},%X{spanId:-}]"
+
 management:
   server:
     port: 9090
