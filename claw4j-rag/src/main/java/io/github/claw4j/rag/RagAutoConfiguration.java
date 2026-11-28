@@ -19,6 +19,7 @@ import io.github.claw4j.rag.postprocess.SectionExpander;
 import io.github.claw4j.rag.rewrite.GuardedQueryRewriter;
 import io.github.claw4j.rag.rewrite.RewriteGuard;
 import io.github.claw4j.rag.rewrite.PatternGuard;
+import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
@@ -282,9 +283,11 @@ public class RagAutoConfiguration {
     public KnowledgeRetrievalPipeline knowledgeRetrievalPipeline(HybridDocumentRetriever retriever,
                                                                  RagProperties properties,
                                                                  JdbcTemplate jdbc,
-                                                                 ObjectProvider<RerankDocumentPostProcessor> reranker) {
+                                                                 ObjectProvider<RerankDocumentPostProcessor> reranker,
+                                                                 ObjectProvider<ObservationRegistry> observations) {
         return new KnowledgeRetrievalPipeline(retriever, new ConcatenationDocumentJoiner(),
-                reranker.getIfAvailable(), sectionExpander(properties, jdbc), properties.topK());
+                reranker.getIfAvailable(), sectionExpander(properties, jdbc), properties.topK(),
+                observations.getIfAvailable(() -> ObservationRegistry.NOOP));
     }
 
     /**

@@ -1,6 +1,7 @@
 package io.github.claw4j.capability.mcp;
 
 import io.github.claw4j.domain.principal.ToolTierRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -28,9 +29,11 @@ public class McpToolAutoConfiguration {
      */
     @Bean
     @ConditionalOnBean(McpServerEndpoint.class)
-    public McpToolProvider mcpToolProvider(ObjectProvider<McpServerEndpoint> endpoints) {
+    public McpToolProvider mcpToolProvider(ObjectProvider<McpServerEndpoint> endpoints,
+                                          ObjectProvider<ObservationRegistry> observations) {
         List<McpServerEndpoint> all = endpoints.orderedStream().toList();
-        return new McpToolProvider(all.stream().map(McpConnection::new).toList());
+        return new McpToolProvider(all.stream().map(McpConnection::new).toList(),
+                observations.getIfAvailable(() -> ObservationRegistry.NOOP));
     }
 
     /**

@@ -1,5 +1,7 @@
 package io.github.claw4j.capability.mcp;
 
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.TypeRef;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
@@ -46,15 +48,36 @@ public final class McpToolCallback implements ToolCallback {
     private final ToolDefinition definition;
 
     /**
+     * 观测注册表。没开观测时是 {@link ObservationRegistry#NOOP}，调用照常。
+     *
+     * <p>为什么 MCP 要自己起一条 span：框架那条 {@code execute_tool} 分不出这次调用走的是本地函数还是
+     * 远程 server，于是"慢在模型、慢在传输、还是慢在对端"只能靠猜。这一条把传输段的耗时与 server 名字
+     * 单独摆出来。
+     */
+    private final ObservationRegistry observations;
+
+    /**
      * 把一个 MCP 工具包成回调。工具定义从 {@code listTools()} 的结果直接生成。
      *
      * @param connection 这条工具所属的连接，调用时按名字向它要 client
      * @param tool server 导出的工具，名字与 inputSchema 原样透给模型
      */
     public McpToolCallback(McpConnection connection, Tool tool) {
+        this(connection, tool, ObservationRegistry.NOOP);
+    }
+
+    /**
+     * 带观测的包装。
+     *
+     * @param connection   这条工具所属的连接
+     * @param tool         server 导出的工具
+     * @param observations 观测注册表，可为 null（按 NOOP 处理）
+     */
+    public McpToolCallback(McpConnection connection, Tool tool, ObservationRegistry observations) {
         this.connection = Objects.requireNonNull(connection, "connection");
         Objects.requireNonNull(tool, "tool");
         this.definition = McpToolUtils.createToolDefinition(tool.name(), tool);
+        this.observations = observations == null ? ObservationRegistry.NOOP : observations;
     }
 
     @Override
@@ -70,14 +93,38 @@ public final class McpToolCallback implements ToolCallback {
     @Override
     public String call(String toolInput, ToolContext toolContext) {
         Map<String, Object> arguments = argumentsOf(toolInput);
-        CallToolResult result = connection.callTool(CallToolRequest.builder(definition.name())
-                .arguments(arguments)
-                .build());
-        if (Boolean.TRUE.equals(result.isError())) {
-            throw new ToolExecutionException(definition,
-                    new IllegalStateException("MCP 工具 " + definition.name() + " 返回了错误：" + render(result)));
+        // span 名带 server：一条 trace 里同时有几个 MCP server 时，光看工具名分不出来。
+        Observation observation = Observation.createNotStarted("mcp " + connection.name(), observations)
+                .lowCardinalityKeyValue("claw4j.mcp.server", connection.name())
+                .lowCardinalityKeyValue("claw4j.mcp.tool", definition.name())
+                .start();
+        try {
+            CallToolResult result = connection.callTool(CallToolRequest.builder(definition.name())
+                    .arguments(arguments)
+                    .build());
+            String rendered = render(result);
+            observation.highCardinalityKeyValue("claw4j.mcp.result_chars", String.valueOf(rendered.length()));
+            observation.lowCardinalityKeyValue("claw4j.mcp.outcome",
+                    Boolean.TRUE.equals(result.isError()) ? "error" : "ok");
+            if (Boolean.TRUE.equals(result.isError())) {
+                throw new ToolExecutionException(definition,
+                        new IllegalStateException("MCP 工具 " + definition.name() + " 返回了错误：" + rendered));
+            }
+            return rendered;
         }
-        return render(result);
+        catch (ToolExecutionException failure) {
+            observation.error(failure);
+            throw failure;
+        }
+        catch (RuntimeException failure) {
+            // 传输层失败（server 掉了、超时）在这里落地：它是一等公民的错误，不是"工具返回错误"。
+            observation.lowCardinalityKeyValue("claw4j.mcp.outcome", "transport_error");
+            observation.error(failure);
+            throw failure;
+        }
+        finally {
+            observation.stop();
+        }
     }
 
     /** 流式路径上模型给的参数可能是空的（分块送达），空参数按空对象处理而不是报错。 */

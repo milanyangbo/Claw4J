@@ -2,6 +2,8 @@ package io.github.claw4j.capability.mcp;
 
 import io.github.claw4j.capability.untrusted.UntrustedDescriptionCallback;
 import io.github.claw4j.domain.principal.ToolFilter;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -63,18 +65,37 @@ public final class McpToolProvider implements ToolCallbackProvider, AutoCloseabl
 
     private final ScheduledExecutorService scheduler;
 
+    /** 观测注册表。没开观测时是 {@link ObservationRegistry#NOOP}；工具调用与握手各起一条 span。 */
+    private final ObservationRegistry observations;
+
     /** 容器关闭之后不再排重试任务。读写都在本对象的锁里。 */
     private boolean closed;
 
     /** 用真实定时器建一层工具来源；构造期就与每个 server 接触一次。 */
     public McpToolProvider(List<McpConnection> connections) {
-        this(connections, newScheduler());
+        this(connections, newScheduler(), ObservationRegistry.NOOP);
+    }
+
+    /**
+     * 带观测的一层工具来源。
+     *
+     * @param connections  每个 server 一条连接
+     * @param observations 观测注册表，可为 null（按 NOOP 处理）
+     */
+    public McpToolProvider(List<McpConnection> connections, ObservationRegistry observations) {
+        this(connections, newScheduler(), observations);
     }
 
     /** 测试用：把定时器换成能记录、能同步驱动的替身，退避序列才验得出来。 */
     McpToolProvider(List<McpConnection> connections, ScheduledExecutorService scheduler) {
+        this(connections, scheduler, ObservationRegistry.NOOP);
+    }
+
+    McpToolProvider(List<McpConnection> connections, ScheduledExecutorService scheduler,
+                    ObservationRegistry observations) {
         Objects.requireNonNull(connections, "connections");
         this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
+        this.observations = observations == null ? ObservationRegistry.NOOP : observations;
         List<Server> built = new ArrayList<>();
         connections.forEach(connection -> built.add(new Server(connection)));
         this.servers = List.copyOf(built);
@@ -176,13 +197,26 @@ public final class McpToolProvider implements ToolCallbackProvider, AutoCloseabl
      */
     private void contact(Server server, int retry, boolean startup) {
         List<Tool> listed;
+        Observation observation = Observation.createNotStarted("mcp connect " + server.connection.name(),
+                        observations)
+                .lowCardinalityKeyValue("claw4j.mcp.server", server.connection.name())
+                .highCardinalityKeyValue("claw4j.mcp.retry", String.valueOf(retry))
+                .lowCardinalityKeyValue("claw4j.mcp.phase", startup ? "startup" : "retry")
+                .start();
         try {
             listed = server.connection.listTools();
         }
         catch (RuntimeException failure) {
+            // 连不上是这里最想看见的一种失败：它的耗时就是"卡了多久才放弃"。
+            observation.lowCardinalityKeyValue("claw4j.mcp.outcome", "unreachable");
+            observation.error(failure);
+            observation.stop();
             unavailable(server, reasonOf(failure));
             return;
         }
+        observation.lowCardinalityKeyValue("claw4j.mcp.outcome", listed.isEmpty() ? "empty" : "up");
+        observation.highCardinalityKeyValue("claw4j.mcp.tools", String.valueOf(listed.size()));
+        observation.stop();
         if (listed.isEmpty()) {
             unavailable(server, "连上了但没导出任何工具（工具还没注册完、命令写错或版本对不上）");
             return;
@@ -241,7 +275,7 @@ public final class McpToolProvider implements ToolCallbackProvider, AutoCloseabl
                             + "）。名字是模型与鉴权认领工具的唯一依据，悄悄留一个等于让这次调到谁取决于注册顺序，"
                             + "所以按配置错误失败。");
                 }
-                callbacks.add(new McpToolCallback(server.connection, tool));
+                callbacks.add(new McpToolCallback(server.connection, tool, observations));
                 names.add(tool.name());
             }
             server.tools = List.copyOf(kept);

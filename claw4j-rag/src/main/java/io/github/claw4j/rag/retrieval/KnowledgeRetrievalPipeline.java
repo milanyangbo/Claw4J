@@ -2,6 +2,8 @@ package io.github.claw4j.rag.retrieval;
 
 import io.github.claw4j.rag.postprocess.RerankDocumentPostProcessor;
 import io.github.claw4j.rag.postprocess.TopKDocumentPostProcessor;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.rag.Query;
 import org.springframework.ai.rag.postretrieval.document.DocumentPostProcessor;
@@ -56,6 +58,12 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
      */
     private final DocumentPostProcessor truncation;
 
+    /** 观测注册表。没开观测时是 {@link ObservationRegistry#NOOP}，这条链照常跑。 */
+    private final ObservationRegistry observations;
+
+    /** 最终留几段。只用于打在 span 上——读 trace 的人要能一眼看出"配的是 10 段"。 */
+    private final int topK;
+
     /**
      * 由四段部件拼出这条链。
      *
@@ -81,11 +89,33 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
     public KnowledgeRetrievalPipeline(HybridDocumentRetriever retriever, DocumentJoiner joiner,
                                       DocumentPostProcessor reranker, DocumentPostProcessor expander,
                                       int topK) {
+        this(retriever, joiner, reranker, expander, topK, ObservationRegistry.NOOP);
+    }
+
+    /**
+     * 带观测的完整链。
+     *
+     * <p>检索这一段原来在 trace 里是空白：外层只有 {@code retrieval_augmentation} 一个 advisor span，
+     * 召回了几段、分数多少、重排花了多久全靠拿相邻 span 相减倒推。这一层自己起一条
+     * {@code claw4j.rag.retrieve}，把过程里的数字挂上去。
+     *
+     * @param retriever    两路召回
+     * @param joiner       去重与按融合分排序
+     * @param reranker     重排，没装时传 null
+     * @param expander     章节父块回填，没装时传 null
+     * @param topK         最终留几段
+     * @param observations 观测注册表，可为 null（按 {@link ObservationRegistry#NOOP} 处理）
+     */
+    public KnowledgeRetrievalPipeline(HybridDocumentRetriever retriever, DocumentJoiner joiner,
+                                      DocumentPostProcessor reranker, DocumentPostProcessor expander,
+                                      int topK, ObservationRegistry observations) {
         this.retriever = Objects.requireNonNull(retriever, "retriever");
         this.joiner = Objects.requireNonNull(joiner, "joiner");
         this.reranker = reranker;
         this.expander = expander;
         this.truncation = new TopKDocumentPostProcessor(topK);
+        this.topK = topK;
+        this.observations = observations == null ? ObservationRegistry.NOOP : observations;
     }
 
     /**
@@ -96,7 +126,26 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
      */
     @Override
     public List<Document> retrieve(Query query) {
-        return truncation.process(query, candidates(query));
+        Observation observation = Observation.createNotStarted("claw4j.rag.retrieve", observations)
+                .lowCardinalityKeyValue("claw4j.rag.rerank", String.valueOf(reranker != null))
+                .highCardinalityKeyValue("claw4j.rag.top_k", String.valueOf(topK))
+                .start();
+        try {
+            List<Document> pool = candidates(query);
+            List<Document> injected = truncation.process(query, pool);
+            observation.highCardinalityKeyValue("claw4j.rag.candidates", String.valueOf(pool.size()));
+            observation.highCardinalityKeyValue("claw4j.rag.injected", String.valueOf(injected.size()));
+            if (!injected.isEmpty()) {
+                Double top = injected.get(0).getScore();
+                observation.highCardinalityKeyValue("claw4j.rag.top_score",
+                        top == null ? "n/a" : String.format(java.util.Locale.ROOT, "%.4f", top));
+                observation.highCardinalityKeyValue("claw4j.rag.injected_chars",
+                        String.valueOf(injected.stream().mapToInt(d -> d.getText() == null ? 0 : d.getText().length()).sum()));
+            }
+            return injected;
+        } finally {
+            observation.stop();
+        }
     }
 
     /**

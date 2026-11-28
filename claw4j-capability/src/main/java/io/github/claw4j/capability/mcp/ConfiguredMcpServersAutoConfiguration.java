@@ -1,8 +1,10 @@
 package io.github.claw4j.capability.mcp;
 
 import io.github.claw4j.secret.PropertySecretResolver;
+import io.micrometer.observation.ObservationRegistry;
 import io.github.claw4j.domain.principal.ToolTierRegistry;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.context.properties.bind.Bindable;
@@ -45,11 +47,12 @@ public class ConfiguredMcpServersAutoConfiguration {
      * 探的时候只问在不在，真值仍然在出口（起子进程 / 写 header）现取。
      */
     @Bean
-    public McpToolProvider configuredMcpToolProvider(McpServerProperties properties, Environment environment) {
+    public McpToolProvider configuredMcpToolProvider(McpServerProperties properties, Environment environment,
+                                                     ObjectProvider<ObservationRegistry> observations) {
         return new McpToolProvider(McpEndpoints.from(properties, PropertySecretResolver.of(environment::getProperty)).stream()
                 .map(endpoint -> new McpConnection(endpoint,
                         properties.getRequestTimeout(), properties.getInitializationTimeout()))
-                .toList());
+                .toList(), observations.getIfAvailable(() -> ObservationRegistry.NOOP));
     }
 
     /**
