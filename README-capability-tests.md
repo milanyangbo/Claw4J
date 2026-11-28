@@ -29,6 +29,7 @@
 | **I 审计** | 谁干的、成没成、为什么被拦、送到没有 | I1–I9 |
 | **J 会话读侧** | 列得出、看得到、别人的看不到 | J1–J3 |
 | **K 记忆** | 短期接得上、长期跨会话还在、索引不用先调工具 | K1–K6 |
+| **L 可观测** | 链路树、用户原话、完整提示词、披露了哪些工具、思维链、日志带 traceId | L1–L7 |
 
 - **题目怎么出**：装配/通道（A1 A2 E1）、权限（C2 C4）、技能脚本（B4）、流式与故障注入（H3 E2）**要点名工具**；工具选择/检索（B2 B8）**绝不点名**——点名等于替模型指路，测出来的只是"会不会照指令做"。判据随之变：装配类看"那个工具涨没涨"，选择类看"涨的是不是对的那一个"。实测产物写在本机 `docs/acceptance/<日期>/`，**不入库**——日志与样张是跑完就该丢的东西。
 - **出题的三条硬约束**（2026-11-27 复跑踩出来的，违反必红且红得没意义）：
@@ -987,6 +988,85 @@ PY
 - **判据**：上限是 **6000 字符**（`MAX_INDEX_CHARS`）。超了就只注入前 6000 字、末尾接一句 `（已截断：索引共 N 字符，这里只放了前 6000。全文用 MemoryView 读 MEMORY.md。）`——**这句在提示词里，不在日志里**，所以看两处：回答照常且不胡说（说明前半段进去了），以及问它"索引是不是没放全"时它说出被截断、要读全文。
 - **坑**：内容写成 `"长" * 7000` 这种 —— 注入了也等于没注入，模型只会答"索引里没有有用的条目"，看起来像"整段被丢掉"。字数是**字符**不是字节（7000 个汉字 ≈ 21 KB）。
 
+## L. 可观测：链路里看得到什么
+
+span 全部由 Spring AI 的 observation 产出（ChatClient、每个 advisor、ChatModel、Tool 各一条），**没有自建埋点**：`execution` / `model.turn` / `tool.*` 三类已在 2026-11-28 删掉，它们的作用由框架 span 加两条自定义属性取代。
+
+起后端（Docker Hub 直连超时，走镜像源）：
+
+```bash
+docker run -d --name claw4j-jaeger -p 16686:16686 -p 4318:4318 \
+  docker.m.daocloud.io/jaegertracing/all-in-one:latest
+```
+
+实例那条命令末尾追加两行（其余参数照「0. 共同前提」）：
+
+```bash
+  --claw4j.observability.enabled=true \
+  --claw4j.observability.endpoint=http://localhost:4318
+```
+两个都给才导：只写 `enabled` 而不给 `endpoint`，provider 根本不建，启动日志里连装配行都没有。
+
+查 trace 不必点 UI：
+
+```bash
+curl -s --noproxy '*' 'localhost:16686/api/traces?service=claw4j&limit=10' | python3 -c '
+import sys,json
+for t in json.load(sys.stdin)["data"]:
+    for s in t["spans"]:
+        tags={x["key"]:x["value"] for x in s.get("tags",[])}
+        if tags.get("claw4j.execution.id")=="换成你的 executionId":
+            print("trace",t["traceID"],"span",len(t["spans"]))
+            for s in sorted(t["spans"],key=lambda x:x["startTime"]):
+                print("  ",s["operationName"])
+'
+```
+
+### L1 链路形状：一轮问答就是一棵树
+
+- **判据**：实测 13 个 span，自上而下 `http post /api/chat → spring_ai chat_client → 七个 advisor（safe_guard / session_memory / agent_context / principal_memory / principal_dream / pii_redaction / disclosure_tool_calling）→ interrupt → simple_logger → call → chat deepseek-flash`。**advisor 自带名字**是要点：以前只有一个 `model.turn` 罩住整轮，看不出这一轮走过哪些环节。
+- **坑**：条数随开关变（关记忆、关 RAG 就少几条），判据是「那串 advisor 都在、模型在最里层」，不是死认 13。导出是批量的，发完等 5–8 秒再查，早了 trace 还没发出去。
+
+### L2 用户原话与这一轮的编号：挂在根 span 上
+
+- **判据**：`http post /api/chat` 上两个属性——`claw4j.query` 是用户原话（**进链路之前**那句，没被 advisor 改写过），`claw4j.execution.id` 与返回 JSON 的 `executionId` 逐字相同。
+- **用处**：`executionId` 是 trace 与 `audit_event` 之间**唯一的键**；原来挂在自建 `execution` span 上，删掉那层后挪到这里。
+- **坑**：想看你改写后的那句话，别看这里，看 `claw4j.prompt`（L3）。
+
+### L3 完整提示词：`call` 上那一条
+
+- **判据**：`call` span 有 `claw4j.prompt`，实测 3300 字符上下，开头就是人设 `# 你是谁…`，末尾能看见工具清单与「需要的工具不在清单里就自己再检索一次」那句。
+- **截断**：超过 4000 字符只留前 4000，并在末尾注明原长度。超长人设看不到全文，这是刻意的（一条属性几万字会把后端拖死）。
+- **用处**：之前反复绕圈的那类问题——「为什么模型没检索工具」——到这一步就是二选一：提示词里根本没写、还是写了模型没照做。
+
+### L4 这一轮披露了哪些工具 + token
+
+- **判据**：最内层 `chat <模型名>` 上 `spring.ai.model.request.tool.names`（实测十来个：`toolSearchTool` + 常驻 5 个 + 记忆 6 个）、`gen_ai.usage.input_tokens` / `output_tokens` / `total_tokens`、`gen_ai.request.model`。
+- **与 L3 对着看**：prompt 里的目录是「写给模型看的字」，`tool.names` 是「框架真发出去的函数清单」；两者不一致＝披露层与提示词脱节。
+- **坑**：`tool.names` 不是检索结果。要看「检索命中了谁」去 `claw4j.tool.search.calls` 和 `工具检索 hybrid` 那行（B8），别拿这个数组当候选数。
+
+### L5 思维链：`claw4j.reasoning`
+
+- **判据**：问一道**真需要想**的题（多步算术、要权衡的取舍），`call` span 上出现 `claw4j.reasoning`，内容是模型思考原文（实测 546 字符），同一段的 `claw4j.prompt` 也在。
+- **坑**：
+  - 这一轮没思考就没有这个属性。`deepseek-chat` 是**非思考别名**，用它永远没有；
+  - 简单题（「1+1」）思考常被跳过，属性缺失**不等于**通道坏——先确认这个模型这一轮产没产 `reasoning_content`，再判；
+  - 取法收在 `claw4j-model` 的 `ModelReasoning.of(response)`（一次 `instanceof`），agent 侧不认供应商类型，也没有反射。
+
+### L6 日志 ↔ trace 闭环
+
+```bash
+grep -oE "\[[0-9a-f]{32},[0-9a-f]{16}\]" /tmp/claw4j.log | tail -3
+```
+
+- **判据**：日志行是 `INFO [traceId,spanId]`（`logging.pattern.level` 里的 `%X{traceId:-}` / `%X{spanId:-}`），拿这个 traceId 去 Jaeger 能取回同一条 trace；同一条 trace 内不同 span 的第二格不同。
+- **坑**：**observation 之外的日志是 `[,]`**。收尾那几条（`出站回答`、审计收尾）发生在 span 结束之后，所以没有 traceId，只能靠消息里自带的 `executionId` 关联。这不是埋点漏了——MDC 只在 span 生命期内有效。
+
+### L7 关掉观测：一个 span 都不发
+
+- **判据**：去掉那两个参数再起，启动日志里没有 `Spring AI 的 observation 已接到 OTel`，所有日志行是 `[,]`，对话照常。
+- **用处**：这条验的是**开关**，不是链路。默认关，所以「trace 里什么都没有」第一件要确认的就是这两个参数给没给。
+
 ## 一页速查
 | 验什么 | 问什么 / 做什么 | 主要判据 | 最容易踩的坑 |
 | --- | --- | --- | --- |
@@ -1028,3 +1108,9 @@ PY
 | 长期记忆（K3/K4） | 说"以后金额一律用人民币"，换 chat id 再问 | 落盘了、下次说得出来，且**没调** `MemoryView` | "只在本轮"也是合格答案；"我记住了"却没落盘才是失败 |
 | 记忆工具回归（K5） | `grep 'No ToolCallback found' 日志` | 0 条 | 之前这句在每个会话第一个动作上就出现 |
 | 索引超预算（K6） | 把 `MEMORY.md` 写到 7000 字（要真实文字） | 照常回答 + 自己说得出被截断 | 写成一串占位字＝没注入；标记在提示词里，日志里没有 |
+| 链路树（L1） | 开 `observability.enabled` + `endpoint`，发一轮 | 13 个 span，七个 advisor 各有名字，模型在最里层 | 条数随开关变；batch 导出，等 5–8 秒再查 |
+| 原话与编号（L2） | 看根 span `http post /api/chat` 的 tags | `claw4j.query` 是原话，`execution.id` 与返回 JSON 逐字相同 | 这是 trace 与审计之间唯一的键 |
+| 提示词（L3） | 看 `call` 上的 `claw4j.prompt` | 3300 字符上下、开头是人设、末尾有工具清单 | 超 4000 截断并注明原长度 |
+| 披露清单（L4） | 看 `chat <模型>` 上的 `tool.names` 与 `gen_ai.usage.*` | 十来个工具名 + 三档 token | 它不是检索结果，别当候选数 |
+| 思维链（L5） | 问多步推理题 | `call` 上有 `claw4j.reasoning` 原文 | 非思考模型永远没有；简单题会跳过思考 |
+| 日志闭环（L6/L7） | grep `[traceId,spanId]` 再反查 Jaeger；去掉参数再起 | 查得回同一条 trace；关掉后全是 `[,]` | observation 之外的日志天生没有 traceId |
