@@ -29,7 +29,7 @@
 | **I 审计** | 谁干的、成没成、为什么被拦、送到没有 | I1–I9 |
 | **J 会话读侧** | 列得出、看得到、别人的看不到 | J1–J3 |
 | **K 记忆** | 短期接得上、长期跨会话还在、索引不用先调工具 | K1–K6 |
-| **L 可观测** | 链路树、用户原话、完整提示词、披露了哪些工具、思维链、日志带 traceId、RAG 与历史、工具入参与 MCP | L1–L9 |
+| **L 可观测** | 链路树、用户原话、完整提示词、披露了哪些工具、思维链、日志带 traceId、RAG 与历史、工具入参与 MCP、指标与资源属性 | L1–L10 |
 
 - **题目怎么出**：装配/通道（A1 A2 E1）、权限（C2 C4）、技能脚本（B4）、流式与故障注入（H3 E2）**要点名工具**；工具选择/检索（B2 B8）**绝不点名**——点名等于替模型指路，测出来的只是"会不会照指令做"。判据随之变：装配类看"那个工具涨没涨"，选择类看"涨的是不是对的那一个"。实测产物写在本机 `docs/acceptance/<日期>/`，**不入库**——日志与样张是跑完就该丢的东西。
 - **出题的三条硬约束**（2026-11-27 复跑踩出来的，违反必红且红得没意义）：
@@ -1079,13 +1079,29 @@ grep -oE "\[[0-9a-f]{32},[0-9a-f]{16}\]" /tmp/claw4j.log | tail -3
 
 ### L9 工具与 MCP：入参、返回、走的哪个 server
 
-- **判据（本地工具）**：`execute_tool query-sales` 上除了框架的 `spring.ai.tool.call.id` / `definition.name` / `definition.schema`，还有 `claw4j.tool.arguments`（模型给的那串 JSON，实测 385 字符）与 `claw4j.tool.result`（工具返回，实测 60 字符）。**这两种必须分开记**：模型说"我查了"、工具其实回了空——空返回也是一条证据（属性是空串，不是没有属性）。
+- **判据（本地工具）**：`execute_tool query-sales` 上除了框架的 `spring.ai.tool.call.id` / `definition.name` / `definition.schema`，还有 `claw4j.tool.arguments`（模型给的那串 JSON，实测 385 字符）、`claw4j.tool.result`（工具返回，实测 60 字符）与 `claw4j.tool.outcome`（`ok` / `error`）。**这几种必须分开记**：模型说"我查了"、工具其实回了空——空返回也是一条证据（属性是空串，不是没有属性）。
+- **判据（工具失败）**：失败必须让 span 变成 `status=ERROR` 且带 `error.type`，否则「按错误过滤」永远空。实测读一个越界路径：`execute_tool -read` 是 `status=ERROR`、`outcome=error`、`error.type=ToolReportedError`。
+  **两条失败通道都要认**：① 抛异常——被框架的 `ToolExecutionExceptionProcessor` 吞成一条工具结果，观察本身不出错，靠 `MeteredToolCallback` 往 context 记一笔；② 文本——Spring AI 自带的工具（`Read` 等）不抛异常，直接返回 `Error: …` 字符串。**只看异常会把这类失败记成成功**（这正是 2026-11-29 之前的状态）。
 - **判据（MCP 工具）**：`execute_tool weather_forecast` 下面多一条 `mcp <server>` 子 span（实测 `mcp weather`，5.9 秒），挂 `claw4j.mcp.server` / `claw4j.mcp.tool` / `claw4j.mcp.outcome`（`ok` / `error` / `transport_error`）/ `claw4j.mcp.result_chars`。它分的是「慢在模型、慢在传输、还是慢在对端」——外层 `execute_tool` 分不出来。
 - **判据（MCP 握手）**：**启动期就有**。起实例后每个 server 一条 `mcp connect <server>`（实测 12 个 server 各一条，`claw4j.mcp.phase=startup`、`claw4j.mcp.outcome=up`、`claw4j.mcp.tools=3`，耗时 46–203ms）；连不上时 `outcome=unreachable` 并把失败挂成 span 的 error，重连时 `phase=retry` 且 `claw4j.mcp.retry` 是第几次。**E1 的 DOWN→UP 现在不看日志也能看**。
 - **坑**：
   - 工具名在 span 名里是**烤串式**（`execute_tool query-sales`），与 `definition.name`（`querySales`）不同——按名字 grep span 时别拿驼峰去找。
   - `claw4j.tool.arguments` 只记参数，不记「模型为什么调它」；那是 `claw4j.reasoning` 的事（L5）。
   - 这些 span 能出现在启动期，是因为 handler 在**注册表创建时**就装上了（`BeanPostProcessor`）。别再退回「等所有单例建完再装」的写法——那样启动期一条都不剩，而且不报错。
+
+### L10 指标与资源属性：按约定名对得上
+
+span 只能一条一条看，算不了「今天花了多少」。三样东西要对：
+
+```bash
+curl -s --noproxy '*' 'localhost:9090/actuator/metrics/gen_ai.client.token.usage'
+```
+
+- **token 直方图**：`gen_ai.client.token.usage` 必须有数（实测一轮三次模型调用 → `COUNT=6`、`TOTAL=27055`、`MAX=8993`）。标签是 `gen_ai.token.type=input|output` 与 `gen_ai.request.model`，**名字按 OTel GenAI 约定**，现成的看板能直接认。自家那个 `claw4j.model.tokens` 仍在，两者不是替代关系：一个算钱、一个做熔断。
+- **resource 三件套**：Jaeger 里点开任一 span 的 Process，应看到 `service.name` + `service.version` + `deployment.environment.name`。实测跑 classes 时 version 是 `dev`，打包后是 pom 版本；`environment` 不配就不写（空串等于告诉后端「这个环境叫空」）。
+- **流式首字延迟**：`/api/chat/stream` 这一轮会多一条 `claw4j.stream` span，挂 `claw4j.stream.first_chunk_ms`。实测一轮 `claw4j.stream` 17920ms、首字 17578ms——**模型那段 `chat` span 只有 800ms**，两者差的这一大截以前在 trace 上是空白。
+- **坑**：`capture-content=false` 时内容属性（prompt / reasoning / tool arguments / result）全部为空，但**结构与统计仍在**（`prompt.chars`、`messages`、`outcome` 都还在）。验收时别把「空的」当成「坏了」，先看配置。
+- **坑**：`gen_ai.client.operation` 是 Spring AI 自己那个 timer 的名字，不是约定名 `gen_ai.client.operation.duration`；按后者去查会 404，别当成「没采到」。
 
 ## 一页速查
 | 验什么 | 问什么 / 做什么 | 主要判据 | 最容易踩的坑 |
@@ -1135,4 +1151,5 @@ grep -oE "\[[0-9a-f]{32},[0-9a-f]{16}\]" /tmp/claw4j.log | tail -3
 | 思维链（L5） | 问多步推理题 | `call` 上有 `claw4j.reasoning` 原文 | 非思考模型永远没有；简单题会跳过思考 |
 | 日志闭环（L6/L7） | grep `[traceId,spanId]` 再反查 Jaeger；去掉参数再起 | 查得回同一条 trace；关掉后全是 `[,]` | observation 之外的日志天生没有 traceId |
 | RAG 与历史（L8） | 开 RAG 问知识库；同一 chat id 再问一句 | prompt 里有 `Source: Knowledge` + `[1] 文件 第 m 段`；`claw4j.rag.retrieve` 带 candidates/injected/top_score；`prompt.history_messages` 随轮次涨 | 历史条数是数出来的；截断只留头+尾 |
-| 工具与 MCP（L9） | 问成交额（本地工具）、问天气（MCP 工具） | `execute_tool` 上有 `claw4j.tool.arguments`/`result`；MCP 下面有 `mcp <server>` 与 outcome | 启动期握手没有 span；span 名是烤串式 `query-sales` |
+| 工具与 MCP（L9） | 问成交额（本地工具）、问天气（MCP 工具）、读一个越界路径 | `execute_tool` 上有 `arguments`/`result`/`outcome`；失败那条 `status=ERROR` + `error.type`；MCP 下面有 `mcp <server>` | 文本型失败（`Error: …`）不抛异常，只按异常判会把失败记成成功 |
+| 指标与资源（L10） | 查 `gen_ai.client.token.usage`；点开任一 span 的 Process；跑一次 `/api/chat/stream` | 直方图有数；resource 三件套齐；`claw4j.stream.first_chunk_ms` 有值 | `capture-content=false` 时内容空但结构在；`gen_ai.client.operation` 不是约定名 |
