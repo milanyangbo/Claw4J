@@ -12,6 +12,7 @@ import io.opentelemetry.api.common.AttributesBuilder;
 import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
 import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.opentelemetry.sdk.trace.SdkTracerProviderBuilder;
 import io.opentelemetry.sdk.trace.export.BatchSpanProcessor;
 import io.opentelemetry.sdk.trace.samplers.Sampler;
 import org.slf4j.Logger;
@@ -42,7 +43,8 @@ import java.util.concurrent.TimeUnit;
  *
  * <p>三个 bean 的边界：
  * <ul>
- *   <li>{@link SdkTracerProvider} 只在配了端点时存在。它是「导不导」唯一可断言的东西。</li>
+ *   <li>{@link SdkTracerProvider} 只在**至少一个出口配好**时存在（通用 OTLP 或 Langfuse，配了哪个用哪个）。
+ *       它是「导不导」唯一可断言的东西。</li>
  *   <li>{@code observationInstrumentation} 是个 {@link BeanPostProcessor}：**注册表一被创建就装上
  *       handler**。早先挂在 {@code SmartInitializingSingleton} 上，代价是启动期那些 span 抓不到
  *       （MCP 握手在 bean 构造里发生，早于「全部单例建完」）；晚于注册表创建又会写进一个随后被替换的
@@ -77,7 +79,11 @@ public class ObservabilityAutoConfiguration {
     private static final Logger log = LoggerFactory.getLogger(ObservabilityAutoConfiguration.class);
 
     /**
-     * 真的往外导的那一半。端点为空时这个 bean 不存在。
+     * 真的往外导的那一半。一个出口都没配时这个 bean 不存在。
+     *
+     * <p><b>两个出口是并列的</b>：{@code endpoint} 配了就往通用 OTLP（Jaeger / Collector）送一份，
+     * {@code langfuse} 配齐了就往 Langfuse 再送一份。配哪个用哪个，都配就都送——各挂一个
+     * {@link BatchSpanProcessor}，两条队列互不相干，一条的后端挂了另一条照常发。
      *
      * <p>{@code destroyMethod = ""} 是刻意的：生命周期交给 {@link FlushOnShutdown}，由它保证先 flush
      * 再 close。让 Spring 按推断关掉 provider 的话，关闭顺序取决于 bean 的销毁次序，而「没来得及吐完」
@@ -90,21 +96,46 @@ public class ObservabilityAutoConfiguration {
      * gRPC 那一条编译得过、启动时找不到 sender。
      *
      * @param properties 观测配置
-     * @return 配好采样、batch 与 exporter 的 provider
+     * @return 配好采样、batch 与各出口 exporter 的 provider
      */
     @Bean(destroyMethod = "")
-    @Conditional(OtlpConfiguredCondition.class)
+    @Conditional(SinkConfiguredCondition.class)
     public SdkTracerProvider sdkTracerProvider(ObservabilityProperties properties) {
-        OtlpHttpSpanExporter exporter = OtlpHttpSpanExporter.builder()
-                .setEndpoint(properties.tracesEndpoint())
-                .setTimeout(properties.timeout())
-                .build();
-        return SdkTracerProvider.builder()
+        SdkTracerProviderBuilder builder = SdkTracerProvider.builder()
                 .setResource(Resource.getDefault().merge(Resource.create(resourceAttributes(properties))))
-                .setSampler(Sampler.parentBased(Sampler.traceIdRatioBased(properties.sampleRatio())))
-                .addSpanProcessor(BatchSpanProcessor.builder(exporter)
-                        .setMaxQueueSize(properties.maxQueueSize())
-                        .build())
+                .setSampler(Sampler.parentBased(Sampler.traceIdRatioBased(properties.sampleRatio())));
+        if (properties.exporting()) {
+            builder.addSpanProcessor(batch(properties, OtlpHttpSpanExporter.builder()
+                    .setEndpoint(properties.tracesEndpoint())
+                    .setTimeout(properties.timeout())
+                    .build()));
+        }
+        ObservabilityProperties.Langfuse langfuse = properties.langfuse();
+        if (langfuse.exporting()) {
+            builder.addSpanProcessor(batch(properties, OtlpHttpSpanExporter.builder()
+                    .setEndpoint(langfuse.tracesEndpoint())
+                    .setTimeout(properties.timeout())
+                    // Langfuse 只认 Basic。用它的路径而不复用通用出口，见 Langfuse#tracesEndpoint 的注释。
+                    .addHeader("Authorization", langfuse.authorization())
+                    // 不带这个头，v4 的数据模型最多延迟十分钟才可见；带了是实时。
+                    .addHeader("x-langfuse-ingestion-version", "4")
+                    .build()));
+        }
+        return builder.build();
+    }
+
+    /**
+     * 一个出口的批量队列。
+     *
+     * <p>抽出来是因为两条出口除 exporter 外完全一样：队列上限用同一个配置项，超了丢的策略也一致。
+     *
+     * @param properties 观测配置（取队列上限）
+     * @param exporter   这一条出口的 exporter
+     * @return 配好的批量处理器
+     */
+    private static BatchSpanProcessor batch(ObservabilityProperties properties, OtlpHttpSpanExporter exporter) {
+        return BatchSpanProcessor.builder(exporter)
+                .setMaxQueueSize(properties.maxQueueSize())
                 .build();
     }
 
@@ -162,12 +193,22 @@ public class ObservabilityAutoConfiguration {
          * @param registry 刚建好的注册表
          */
         private void install(ObservationRegistry registry) {
+            ObservabilityProperties properties = beanFactory.getBean(ObservabilityProperties.class);
             if (!beanFactory.containsBean("sdkTracerProvider")) {
-                log.warn("观测已开但没有端点（claw4j.observability.endpoint）：这一轮不会导出任何 span");
+                // 两种「没建」要说清是哪一种：Langfuse 开着却少了 key，是配置写了一半；
+                // 一个都不配，是本来就没打算导。混成一句「没有端点」，前一种会被当成后一种放过去。
+                ObservabilityProperties.Langfuse langfuse = properties.langfuse();
+                if (langfuse.enabled() && !langfuse.exporting()) {
+                    log.warn("Langfuse 出口开着但缺 {}：这一条不会建，span 一条都到不了 Langfuse。"
+                            + "补上它，或把 claw4j.observability.langfuse.enabled 关掉", langfuse.missing());
+                }
+                else {
+                    log.warn("观测已开但没有配出口（claw4j.observability.endpoint 或 langfuse 那一组）："
+                            + "这一轮不会导出任何 span");
+                }
                 return;
             }
             SdkTracerProvider provider = beanFactory.getBean(SdkTracerProvider.class);
-            ObservabilityProperties properties = beanFactory.getBean(ObservabilityProperties.class);
             // EventPublisher 给空实现：这一版不发 span 事件，而 null 会被内部直接调用。
             Tracer tracer = new OtelTracer(
                     provider.get(INSTRUMENTATION), new OtelCurrentTraceContext(), event -> {
@@ -176,15 +217,36 @@ public class ObservabilityAutoConfiguration {
             registry.observationConfig()
                     .observationHandler(new DefaultTracingObservationHandler(tracer))
                     .observationHandler(new LlmContentObservationHandler(tracer, meters,
-                            properties.captureContent()))
+                            properties.captureContent(), properties.langfuse().exporting()))
                     // 日志侧：把 traceId / spanId 塞进 MDC，一行日志就能拿到去 Jaeger 查的钥匙。
                     .observationHandler(new TraceIdMdcHandler(tracer));
-            // 装了几个要说得出来：这一层出过「silently 没装上」的坑（判空用 isNoop 那次），
+            // 装了几个、往哪儿导要说得出来：这一层出过「silently 没装上」的坑（判空用 isNoop 那次），
             // 一句日志就是以后最快的自检。
-            log.info("Spring AI 的 observation 已接到 OTel（bridge {}）：registry={}，handler 3 个（内容捕获 {}）",
+            log.info("Spring AI 的 observation 已接到 OTel（bridge {}）：registry={}，handler 3 个，"
+                            + "出口 {}（内容捕获 {}，Langfuse 属性映射 {}）",
                     OtelTracer.class.getPackage().getImplementationVersion(),
                     registry.getClass().getSimpleName(),
-                    properties.captureContent() ? "开" : "关");
+                    sinks(properties),
+                    properties.captureContent() ? "开" : "关",
+                    properties.langfuse().exporting() ? "开" : "关");
+        }
+
+        /**
+         * 这一趟有几个出口、分别是谁。只给数量没用——「配了 Langfuse 却只看到 1 个出口」是配置没生效
+         * 最直接的证据。
+         *
+         * @param properties 观测配置
+         * @return 出口的名字，逗号分隔
+         */
+        private static String sinks(ObservabilityProperties properties) {
+            StringBuilder sinks = new StringBuilder();
+            if (properties.exporting()) {
+                sinks.append("通用 OTLP");
+            }
+            if (properties.langfuse().exporting()) {
+                sinks.append(sinks.isEmpty() ? "" : " + ").append("Langfuse");
+            }
+            return sinks.toString();
         }
     }
 
@@ -224,7 +286,7 @@ public class ObservabilityAutoConfiguration {
      * @return 退出时的收尾钩子
      */
     @Bean(destroyMethod = "close")
-    @Conditional(OtlpConfiguredCondition.class)
+    @Conditional(SinkConfiguredCondition.class)
     public FlushOnShutdown flushOnShutdown(SdkTracerProvider provider) {
         return new FlushOnShutdown(provider);
     }

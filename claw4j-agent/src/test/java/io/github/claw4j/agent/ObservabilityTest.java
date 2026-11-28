@@ -5,6 +5,7 @@ import io.github.claw4j.agent.audit.AuditEvent;
 import io.github.claw4j.agent.turn.ChatClientAgentPort;
 import io.github.claw4j.agent.audit.ToolCallAudit;
 import io.github.claw4j.model.usage.MeteredChatModel;
+import io.github.claw4j.agent.observability.LlmContentObservationHandler;
 import io.github.claw4j.agent.observability.MeteredToolCallback;
 import io.github.claw4j.agent.observability.ObservabilityAutoConfiguration;
 import io.github.claw4j.agent.turn.TaskLauncher;
@@ -22,6 +23,9 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationHandler;
 import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.tracing.handler.DefaultTracingObservationHandler;
+import io.micrometer.tracing.otel.bridge.OtelCurrentTraceContext;
+import io.micrometer.tracing.otel.bridge.OtelTracer;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.sdk.common.CompletableResultCode;
@@ -42,6 +46,12 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.chat.client.ChatClientRequest;
+import org.springframework.ai.chat.client.ChatClientResponse;
+import org.springframework.ai.chat.client.observation.ChatClientObservationContext;
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.observation.ChatModelObservationContext;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springaicommunity.agent.tools.ToolCallListener;
 import org.springframework.ai.tool.ToolCallback;
@@ -381,6 +391,166 @@ class ObservabilityTest {
                 .run(context -> {
                     assertThat(context).hasSingleBean(SdkTracerProvider.class);
                 });
+    }
+
+    @Test
+    @DisplayName("Langfuse 属性：关着一个都不加；开着 generation 带类型与提示词（票 09）")
+    void langfuseAttributesOnlyWhenEnabled() {
+        SpanData off = spanNamed(chatUnderRoot(false), "chat deepseek-chat");
+        List<String> offKeys = off.getAttributes().asMap().keySet().stream()
+                .map(AttributeKey::getKey)
+                .toList();
+        assertThat(offKeys)
+                .as("关着 Langfuse 时不该出现任何 langfuse.* 键——那些是给另一套后端看的")
+                .noneMatch(key -> key.startsWith("langfuse."));
+
+        SpanData generation = spanNamed(chatUnderRoot(true), "chat deepseek-chat");
+        assertThat(stringAttribute(generation, "langfuse.observation.type"))
+                .as("不给类型，Langfuse 会把它当普通 span，不是一次模型调用")
+                .isEqualTo("generation");
+        assertThat(stringAttribute(generation, "langfuse.observation.input"))
+                .as("generation 的 input 是真正发出去的那份提示词")
+                .contains("[USER] 上周成交额多少");
+        assertThat(stringAttribute(generation, "langfuse.observation.output"))
+                .as("不给 output，Langfuse 里这一条就是空回答")
+                .isEqualTo("答");
+
+        SpanData tool = spanNamed(chatUnderRoot(true), "execute_tool demo_now");
+        assertThat(stringAttribute(tool, "langfuse.observation.type")).isEqualTo("tool");
+        assertThat(stringAttribute(tool, "langfuse.observation.input"))
+                .as("TOOL 的 input 是入参。第一版漏了这一行，端到端才看出来")
+                .isEqualTo("{\"unit\":\"ms\"}");
+        assertThat(stringAttribute(tool, "langfuse.observation.output")).isEqualTo("子进程 16753 报时");
+    }
+
+    @Test
+    @DisplayName("用户原话与答案落在根 span 上：Langfuse 的 trace 级 input/output 只读根（票 09）")
+    void queryAndAnswerLandOnRootSpan() {
+        SpanData root = spanNamed(chatUnderRoot(true), "http.server.requests");
+        assertThat(stringAttribute(root, "langfuse.observation.input"))
+                .as("根上是这一问，不是拼完的提示词")
+                .isEqualTo("上周成交额多少");
+        assertThat(stringAttribute(root, "langfuse.observation.output"))
+                .as("根上是最终答案")
+                .isEqualTo("答");
+        assertThat(stringAttribute(root, "langfuse.session.id"))
+                .as("会话键要落在根上，Langfuse 才串得成一条 session")
+                .isEqualTo("conv-1");
+        assertThat(stringAttribute(root, "langfuse.user.id")).isEqualTo("u-1");
+    }
+
+    /**
+     * 跑一遍「根 span → ChatClient → ChatModel」，把导出的 span 收回来。
+     *
+     * <p>层级是刻意的：根用 {@code http.server.requests}，因为生产里的根就是 Boot 的 HTTP span，
+     * 而 Langfuse 的 trace 级 input/output 只从根读——把 ChatClient 当根会把那个坑测没。
+     *
+     * @param langfuse 要不要按「Langfuse 出口开着」装配 handler
+     * @return 导出的 span，按结束顺序
+     */
+    private static List<SpanData> chatUnderRoot(boolean langfuse) {
+        List<SpanData> captured = new CopyOnWriteArrayList<>();
+        SdkTracerProvider provider = SdkTracerProvider.builder()
+                .setSampler(Sampler.alwaysOn())
+                .addSpanProcessor(SimpleSpanProcessor.create(new SpanExporter() {
+
+                    @Override
+                    public CompletableResultCode export(Collection<SpanData> spans) {
+                        captured.addAll(spans);
+                        return CompletableResultCode.ofSuccess();
+                    }
+
+                    @Override
+                    public CompletableResultCode flush() {
+                        return CompletableResultCode.ofSuccess();
+                    }
+
+                    @Override
+                    public CompletableResultCode shutdown() {
+                        return CompletableResultCode.ofSuccess();
+                    }
+                }))
+                .build();
+        io.micrometer.tracing.Tracer tracer = new OtelTracer(provider.get("io.github.claw4j"),
+                new OtelCurrentTraceContext(), event -> {
+                });
+        ObservationRegistry registry = ObservationRegistry.create();
+        registry.observationConfig()
+                .observationHandler(new DefaultTracingObservationHandler(tracer))
+                .observationHandler(new LlmContentObservationHandler(tracer, null, true, langfuse));
+
+        Prompt prompt = new Prompt(List.of(new UserMessage("上周成交额多少")));
+        ChatClientRequest request = new ChatClientRequest(prompt, Map.of(
+                ChatMemory.CONVERSATION_ID, "conv-1",
+                ContextKeys.PRINCIPAL, new Principal("u-1")));
+        ChatClientObservationContext client = ChatClientObservationContext.builder()
+                .request(request)
+                .advisors(List.of())
+                .build();
+        ChatModelObservationContext model = ChatModelObservationContext.builder()
+                .prompt(prompt)
+                .provider("deepseek")
+                .build();
+
+        Observation root = Observation.createNotStarted("http.server.requests", registry);
+        root.start();
+        try (Observation.Scope ignored = root.openScope()) {
+            Observation call = Observation.createNotStarted("chat_client",
+                    (Supplier<ChatClientObservationContext>) () -> client, registry);
+            call.start();
+            try (Observation.Scope clientScope = call.openScope()) {
+                Observation turn = Observation.createNotStarted("chat deepseek-chat",
+                        (Supplier<ChatModelObservationContext>) () -> model, registry);
+                turn.start();
+                try (Observation.Scope turnScope = turn.openScope()) {
+                    model.setResponse(withUsage(10, 5));
+                }
+                finally {
+                    turn.stop();
+                }
+                // 一次工具调用也走同一棵树：Langfuse 那边它该是 TOOL，入参与返回各占一格。
+                // 不加这一段，工具那层的映射就只有手工验收能发现漏——第一版确实漏了入参。
+                ToolCallingObservationContext toolContext = ToolCallingObservationContext.builder()
+                        .toolDefinition(ToolDefinition.builder()
+                                .name("demo_now")
+                                .description("报一次时间戳")
+                                .inputSchema("{\"type\":\"object\"}")
+                                .build())
+                        .toolCallId("call_lf")
+                        .toolCallArguments("{\"unit\":\"ms\"}")
+                        .toolCallResult("子进程 16753 报时")
+                        .build();
+                Observation tool = Observation.createNotStarted("execute_tool demo_now",
+                        (Supplier<ToolCallingObservationContext>) () -> toolContext, registry);
+                tool.start();
+                tool.openScope().close();
+                tool.stop();
+                client.setResponse(new ChatClientResponse(withUsage(10, 5), Map.of()));
+            }
+            finally {
+                call.stop();
+            }
+        }
+        finally {
+            root.stop();
+        }
+        provider.forceFlush().join(5, java.util.concurrent.TimeUnit.SECONDS);
+        provider.close();
+        return captured;
+    }
+
+    /** 按名字取一段 span。拿不到就是装配没生效，直接失败比空指针好读。 */
+    private static SpanData spanNamed(List<SpanData> spans, String name) {
+        return spans.stream()
+                .filter(span -> span.getName().equals(name))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("没有这名 span：" + name + "，实收 "
+                        + spans.stream().map(SpanData::getName).toList()));
+    }
+
+    /** span 上一个字符串属性；没有时返回 null。 */
+    private static String stringAttribute(SpanData span, String key) {
+        return span.getAttributes().get(AttributeKey.stringKey(key));
     }
 
     // ---- 定时任务到点跑不跑（P04） ----

@@ -2,24 +2,25 @@ package io.github.claw4j.agent.observability;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Base64;
 
 /**
- * trace 导出的配置（P14）：一个 OTLP HTTP 端点，加四个关于怎么导的旋钮。
+ * trace 导出的配置（P14）：通用的一个 OTLP HTTP 出口，加一组关于怎么导的旋钮，外加可选的 Langfuse 出口。
  *
  * <p>默认全关：{@link #enabled} 的默认值是 false。观测的成本不只是几条 span，而是一个连接池、一个
  * batch 线程、以及一条可能的跨网络出站——这三样都该由部署的人明确说「我要」。默认打开还会让「没配
  * 端点」变成本地的一堆重试。
  *
- * <p>{@code enabled=true} 但端点为空的处理写在这里，不留给装配去猜：{@link #exporting()} 是唯一
- * 的判据，装配只看它。空端点下 exporter 会去连一个默认入口，于是「开了但没配」表现为持续的连接失败
- * 日志，而运维会去查网络，真正缺的那一项没人说。这种「以为开了」是最坏的姿势，所以
- * {@link #exporting()} 为 false 时装配退回 {@link SpanTracer#NONE} 并打一条点名缺项的话。
+ * <p><b>两个出口是并列的，配了哪个用哪个</b>：{@link #endpoint} 是通用 OTLP（Jaeger / Collector），
+ * {@link #langfuse} 是 Langfuse。两个都配就两条出口同时收，只配一个就只有一条，一个都不配连 provider
+ * 都不建（见 {@code SinkConfiguredCondition}）。它们各有独立队列，一条挂掉不拖累另一条。
  *
  * <p>键名见 {@code application.yml} 的 {@code claw4j.observability} 段。
  *
  * @param enabled 总开关。关着时不建 provider、不建 exporter、不建线程
- * @param endpoint OTLP HTTP 的 base，例如 {@code http://localhost:4318}。带了 {@code /v1/traces}
+ * @param endpoint 通用 OTLP HTTP 的 base，例如 {@code http://localhost:4318}。带了 {@code /v1/traces}
  *     也认（不会拼成两遍）
  * @param serviceName resource 上的 {@code service.name}。后端按它分组，默认 {@code claw4j}
  * @param sampleRatio 采样比例，0..1。用 ParentBased(TraceIdRatioBased) 而不是裸 ratio，否则子 span
@@ -31,6 +32,7 @@ import java.time.Duration;
  *     本机不填）。多环境共用一个后端时，没有它就分不出这条 trace 来自哪
  * @param captureContent 要不要把提示词、思维链、工具入参与返回写进 span。默认开——本项目的排障
  *     完全依赖它们；生产上它们是业务数据，部署方应当按合规要求关掉
+ * @param langfuse Langfuse 出口。不给就是关，见 {@link Langfuse}
  */
 @ConfigurationProperties("claw4j.observability")
 public record ObservabilityProperties(Boolean enabled,
@@ -41,7 +43,8 @@ public record ObservabilityProperties(Boolean enabled,
                                       Integer maxQueueSize,
                                       String serviceVersion,
                                       String environment,
-                                      Boolean captureContent) {
+                                      Boolean captureContent,
+                                      Langfuse langfuse) {
 
     /** 默认服务名。与项目同名：后端里一眼能认出这一堆 span 是谁的。 */
     public static final String DEFAULT_SERVICE_NAME = "claw4j";
@@ -79,6 +82,7 @@ public record ObservabilityProperties(Boolean enabled,
         environment = environment == null ? "" : environment.strip();
         // 没写就是开：这一层是排障的眼睛，默认关掉的话第一次上生产就等于瞎了。
         captureContent = captureContent == null || captureContent;
+        langfuse = langfuse == null ? Langfuse.disabled() : langfuse;
     }
 
     /**
@@ -87,17 +91,27 @@ public record ObservabilityProperties(Boolean enabled,
      * @return 全默认配置
      */
     public static ObservabilityProperties defaults() {
-        return new ObservabilityProperties(false, null, null, null, null, null, null, null, null);
+        return new ObservabilityProperties(false, null, null, null, null, null, null, null, null, null);
     }
 
     /**
-     * 真的会往外导吗。装配只看这一个判据：开着却配不出端点的组合在这里归到「不导」，
+     * 通用出口真的会往外导吗。装配只看这一个判据：开着却配不出端点的组合在这里归到「不导」，
      * 而不是让 exporter 去连一个默认入口之后反复报连接失败。
      *
      * @return 开关打开且端点非空时为真
      */
     public boolean exporting() {
         return enabled && !endpoint.isEmpty();
+    }
+
+    /**
+     * 至少有一个出口要导吗。装配用它决定「要不要建 provider」——只配了 Langfuse 而不配通用端点时，
+     * provider 仍然要有，否则 Langfuse 那边一条都收不到。
+     *
+     * @return 任一出口可用时为真
+     */
+    public boolean exportingAny() {
+        return exporting() || langfuse.exporting();
     }
 
     /**
@@ -110,8 +124,124 @@ public record ObservabilityProperties(Boolean enabled,
         if (endpoint.isEmpty()) {
             return "";
         }
-        String base = endpoint.endsWith("/")
-                ? endpoint.substring(0, endpoint.length() - 1) : endpoint;
+        String base = stripTrailingSlash(endpoint);
         return base.endsWith(TRACES_PATH) ? base : base + TRACES_PATH;
+    }
+
+    private static String stripTrailingSlash(String value) {
+        return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
+    }
+
+    /**
+     * Langfuse 出口。
+     *
+     * <p>和通用出口不共用 {@link #tracesEndpoint()}：Langfuse 的摄取路径是
+     * {@code /api/public/otel/v1/traces}，不是 {@code /v1/traces}。当初想复用那一段，结果会打到
+     * {@code http://localhost:3000/v1/traces} 上——404，而且 exporter 只记一条「导出失败」，
+     * 看起来像 Langfuse 没起来。两种路径分开写死在各自的地方。
+     *
+     * @param enabled 这一条出口开不开
+     * @param endpoint Langfuse 的基地址，例如 {@code http://localhost:3000}（自托管）或
+     *     {@code https://cloud.langfuse.com}。写全的
+     *     {@code …/api/public/otel/v1/traces} 也认
+     * @param publicKey 项目公钥（{@code pk-lf-…}）。真 Langfuse 缺它必然 401
+     * @param secretKey 项目私钥（{@code sk-lf-…}）
+     */
+    public record Langfuse(Boolean enabled, String endpoint, String publicKey, String secretKey) {
+
+        /** 自托管的默认地址。langfuse-lite 也在这个端口上。 */
+        public static final String DEFAULT_ENDPOINT = "http://localhost:3000";
+
+        /** Langfuse 的 OTLP 摄取前缀。与通用出口的 {@code /v1/traces} 不是一回事。 */
+        private static final String OTLP_BASE_PATH = "/api/public/otel";
+
+        /** 信号专用路径。base 上拼它，拼完才是完整地址。 */
+        private static final String TRACES_PATH = "/v1/traces";
+
+        /**
+         * 归一：空串与没配一样。
+         *
+         * <p>端点没写就给默认值，但**不会**因此变成「要导」——{@link #exporting()} 还要看开关和两个
+         * key。给默认值只是为了让错误信息里能写出「它本来会去哪儿」，比写一个空串有用。
+         */
+        public Langfuse {
+            enabled = Boolean.TRUE.equals(enabled);
+            endpoint = endpoint == null || endpoint.isBlank()
+                    ? DEFAULT_ENDPOINT : endpoint.strip();
+            publicKey = publicKey == null ? "" : publicKey.strip();
+            secretKey = secretKey == null ? "" : secretKey.strip();
+        }
+
+        /**
+         * 没配这一条出口时的取值。
+         *
+         * @return 关着的 Langfuse 配置
+         */
+        public static Langfuse disabled() {
+            return new Langfuse(false, null, null, null);
+        }
+
+        /**
+         * 这一条出口真的能导吗：开关开、且两个 key 都在。
+         *
+         * <p>key 缺一个就不导，而不是照发：真 Langfuse 会回 401，而 exporter 的失败只留一条日志。
+         * 「以为接上了、其实一条没到」是这一层最坏的失败姿势，所以宁可在装配时就把话说清楚。
+         *
+         * @return 开关开且两个 key 都非空时为真
+         */
+        public boolean exporting() {
+            return enabled && !publicKey.isEmpty() && !secretKey.isEmpty();
+        }
+
+        /**
+         * 缺了哪一项。装配打日志时点名用——只说「没配好」等于让人自己翻四个配置项。
+         *
+         * @return 缺的配置项，逗号分隔；都齐时是空串
+         */
+        public String missing() {
+            if (!enabled) {
+                return "enabled";
+            }
+            StringBuilder missing = new StringBuilder();
+            if (publicKey.isEmpty()) {
+                missing.append(missing.isEmpty() ? "" : "、").append("public-key");
+            }
+            if (secretKey.isEmpty()) {
+                missing.append(missing.isEmpty() ? "" : "、").append("secret-key");
+            }
+            return missing.toString();
+        }
+
+        /**
+         * 完整的摄取地址：base + {@code /api/public/otel/v1/traces}。
+         *
+         * <p>三种写法都认：只给 host、给到 {@code /api/public/otel}、给到 {@code /v1/traces}。
+         * 已带的不重复拼——拼成 {@code …/v1/traces/v1/traces} 的结果是 404，且只在失败日志里出现。
+         *
+         * @return 带 {@code /v1/traces} 的地址
+         */
+        public String tracesEndpoint() {
+            String base = endpoint.endsWith("/") ? endpoint.substring(0, endpoint.length() - 1) : endpoint;
+            if (base.endsWith(TRACES_PATH)) {
+                return base;
+            }
+            return base.endsWith(OTLP_BASE_PATH)
+                    ? base + TRACES_PATH
+                    : base + OTLP_BASE_PATH + TRACES_PATH;
+        }
+
+        /**
+         * 认证头的值：{@code Basic base64(publicKey:secretKey)}。
+         *
+         * <p>Langfuse 只认 Basic，不认 Bearer。用 {@link StandardCharsets#UTF_8} 显式编码：默认字符集
+         * 在容器里可能是别的，而 key 是 ASCII，坏掉时表现为莫名其妙的 401。
+         *
+         * @return {@code Authorization} 头的值
+         */
+        public String authorization() {
+            String pair = publicKey + ":" + secretKey;
+            return "Basic " + Base64.getEncoder()
+                    .encodeToString(pair.getBytes(StandardCharsets.UTF_8));
+        }
     }
 }

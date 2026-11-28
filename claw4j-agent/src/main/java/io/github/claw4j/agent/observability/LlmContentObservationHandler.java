@@ -8,10 +8,14 @@ import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationHandler;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
+import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.observation.ChatClientObservationContext;
+import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.observation.ChatModelObservationContext;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.tool.observation.ToolCallingObservationContext;
@@ -32,8 +36,14 @@ import org.springframework.ai.tool.observation.ToolCallingObservationContext;
  *
  * <p>内容（提示词、思维链、工具入参与返回）受 {@code claw4j.observability.capture-content} 控制：
  * 默认开，生产上它们算业务数据，可以关。关掉之后**结构全在、只有内容是空的**——判据仍然成立。
+ *
+ * <p><b>Langfuse 那一半（票 09）</b>：Langfuse 不认我们的 {@code claw4j.*} 键，它认自己的一套
+ * （{@code langfuse.observation.type} / {@code .input} / {@code .output} / {@code langfuse.session.id} /
+ * {@code langfuse.user.id}）。开了 Langfuse 出口时这里就地再写一份，值与 {@code claw4j.*} 同源。
+ * 为什么写在同一个 handler 里而不是再挂一个：两套键必须同时出现在**同一段 span** 上，分成两个 handler
+ * 后寄存器顺序一变就会漂（顺序错了的表现是 Langfuse 那边 input 为空，不报错）。
  */
-final class LlmContentObservationHandler implements ObservationHandler<Observation.Context> {
+public final class LlmContentObservationHandler implements ObservationHandler<Observation.Context> {
 
     /** 单个属性的上限。超了截断并注明原长度。 */
     private static final int MAX_CHARS = 4000;
@@ -104,6 +114,36 @@ final class LlmContentObservationHandler implements ObservationHandler<Observati
     /** 约定名：token 用量直方图。名字与标签按 OTel GenAI 语义约定，现成的看板能直接认。 */
     private static final String METRIC_TOKEN_USAGE = "gen_ai.client.token.usage";
 
+    // ---- Langfuse（票 09）----
+    //
+    // 这一组键与上面 claw4j.* 的值同源、名字不同。Langfuse 只认它自己这套：不写的话 generation 的
+    // input/output 是 null，而 trace 级的 input/output 取自**根 observation**——根上没有就是空。
+
+    /** Langfuse 的 observation 类型。显式类型优先级最高，值只能是它那十来个之一。 */
+    static final String LF_TYPE = "langfuse.observation.type";
+
+    /** Langfuse 的 observation 输入。generation 上是提示词，tool 上是入参，根上是用户原话。 */
+    static final String LF_INPUT = "langfuse.observation.input";
+
+    /** Langfuse 的 observation 输出。 */
+    static final String LF_OUTPUT = "langfuse.observation.output";
+
+    /** 会话键。Langfuse 按它把多轮问答串成一条 session。 */
+    static final String LF_SESSION = "langfuse.session.id";
+
+    /** 用户。用假名，与 {@link #ATTR_USER} 同一个值。 */
+    static final String LF_USER = "langfuse.user.id";
+
+    /**
+     * 根 span 的引用，在 {@code onStart} 里存下来的那一段。
+     *
+     * <p>为什么需要它：Langfuse v4 的 trace 级 input/output 只从**根 observation** 读，而我们的根是
+     * Boot 的 {@code http post /api/chat}，不是 {@code spring_ai chat_client}。在 {@code onStart} 里
+     * {@code tracer.currentSpan()} 拿到的恰好是父（＝根）——这个时序在本类的类注释里写过（它当初是个坑），
+     * 这里正面用它。父 span 一定晚于子 span 结束，所以 {@code onStop} 时往上写是安全的。
+     */
+    private static final String ROOT_SPAN_KEY = LlmContentObservationHandler.class.getName() + ".rootSpan";
+
     private final Tracer tracer;
 
     /** 指标注册表。没给时为 null——那就只上 span，不记指标。 */
@@ -112,15 +152,40 @@ final class LlmContentObservationHandler implements ObservationHandler<Observati
     /** 要不要把内容写进 span。 */
     private final boolean captureContent;
 
+    /** 要不要额外写一份 {@code langfuse.*}。只在 Langfuse 出口真的会导时为真。 */
+    private final boolean langfuse;
+
     /**
      * @param tracer         桥接出来的 tracer
      * @param meters         指标注册表，可为 null
      * @param captureContent 是否记录提示词 / 思维链 / 工具内容
+     * @param langfuse       是否额外写 {@code langfuse.*} 那一套键
      */
-    LlmContentObservationHandler(Tracer tracer, MeterRegistry meters, boolean captureContent) {
+    public LlmContentObservationHandler(Tracer tracer, MeterRegistry meters, boolean captureContent,
+                                        boolean langfuse) {
         this.tracer = tracer;
         this.meters = meters;
         this.captureContent = captureContent;
+        this.langfuse = langfuse;
+    }
+
+    /**
+     * 记下这一轮的根 span。
+     *
+     * <p>只做这一件事：{@code onStart} 时 scope 还没开，{@code currentSpan()} 是父（根）；到了
+     * {@code onScopeOpened} 就换成自己了，那时再找父 span 没有 API 可用。
+     *
+     * @param context 刚要开始的观察上下文
+     */
+    @Override
+    public void onStart(Observation.Context context) {
+        if (!langfuse || !(context instanceof ChatClientObservationContext)) {
+            return;
+        }
+        Span root = tracer.currentSpan();
+        if (root != null) {
+            context.put(ROOT_SPAN_KEY, root);
+        }
     }
 
     @Override
@@ -131,8 +196,9 @@ final class LlmContentObservationHandler implements ObservationHandler<Observati
         }
         context.put(SPAN_KEY, span);
         if (context instanceof ChatClientObservationContext client) {
+            String query = userTextOf(client.getRequest().prompt());
             // 这一层在最外面，request 里是用户原话（还没被 advisor 改写）。
-            span.tag(ATTR_QUERY, truncate(userTextOf(client.getRequest().prompt())));
+            span.tag(ATTR_QUERY, truncate(query));
             // 编号由 PromptComposer 用 spec.param 塞进请求上下文，这里取回来落到根上。
             Object executionId = client.getRequest().context().get(ContextKeys.EXECUTION_ID);
             if (executionId instanceof String id && !id.isBlank()) {
@@ -141,6 +207,9 @@ final class LlmContentObservationHandler implements ObservationHandler<Observati
             Object principal = client.getRequest().context().get(ContextKeys.PRINCIPAL);
             if (principal instanceof Principal who && who.userId() != null && !who.userId().isBlank()) {
                 span.tag(ATTR_USER, who.userId());
+            }
+            if (langfuse) {
+                tagRoot(context, span, client, query);
             }
         }
         if (context instanceof ChatModelObservationContext model) {
@@ -154,10 +223,80 @@ final class LlmContentObservationHandler implements ObservationHandler<Observati
             span.tag(ATTR_PROMPT_CHARS, (long) full.length());
             span.tag(ATTR_PROMPT_MESSAGES, (long) messageCountOf(prompt));
             span.tag(ATTR_PROMPT_HISTORY, (long) historyCountOf(prompt));
+            if (langfuse) {
+                span.tag(LF_TYPE, "generation");
+                if (captureContent) {
+                    span.tag(LF_INPUT, truncate(full));
+                }
+            }
         }
-        if (context instanceof ToolCallingObservationContext toolCall && captureContent) {
+        if (context instanceof ToolCallingObservationContext toolCall) {
             // 入参这会儿就有了；返回要等 onStop（那时才执行完）。
-            span.tag(ATTR_TOOL_ARGUMENTS, truncate(toolCall.getToolCallArguments()));
+            String arguments = toolCall.getToolCallArguments();
+            if (captureContent) {
+                span.tag(ATTR_TOOL_ARGUMENTS, truncate(arguments));
+            }
+            if (langfuse) {
+                // 类型显式写一遍：Langfuse 现在能从 gen_ai.operation.name 推出 tool，但那属于「它高兴
+                // 才认」的兜底——实测定位时它在，换个版本就可能不在。入参不写的话 TOOL 那条输入是空的。
+                span.tag(LF_TYPE, "tool");
+                if (captureContent) {
+                    span.tag(LF_INPUT, truncate(arguments));
+                }
+            }
+        }
+        if (langfuse) {
+            tagTypeByName(context, span);
+        }
+    }
+
+    /**
+     * 把「这一轮问了什么、谁问的、哪一段对话」写到**根** span 上。
+     *
+     * <p>Langfuse 的 trace 级 input 只从根 observation 读（v4 起 {@code langfuse.trace.input} 已废弃）。
+     * 根是 Boot 的 {@code http post /api/chat}，它自己不带业务语义，所以由这一层把值送上去：
+     * {@link #ROOT_SPAN_KEY} 是 {@code onStart} 时存下的父 span，没有它就是没有 http 层（CLI、异步），
+     * 这时退回写自己——observation 级还能看见，trace 级空着。
+     *
+     * @param context 观察上下文（取 {@link #ROOT_SPAN_KEY}）
+     * @param self    当前 span
+     * @param client  ChatClient 的观察上下文（取会话键）
+     * @param query   用户原话
+     */
+    private void tagRoot(Observation.Context context, Span self, ChatClientObservationContext client,
+                         String query) {
+        Span root = context.get(ROOT_SPAN_KEY) instanceof Span stored ? stored : self;
+        root.tag(LF_INPUT, truncate(query));
+        Object sessionId = client.getRequest().context().get(ChatMemory.CONVERSATION_ID);
+        if (sessionId instanceof String id && !id.isBlank()) {
+            root.tag(LF_SESSION, id);
+        }
+        Object principal = client.getRequest().context().get(ContextKeys.PRINCIPAL);
+        if (principal instanceof Principal who && who.userId() != null && !who.userId().isBlank()) {
+            root.tag(LF_USER, who.userId());
+        }
+    }
+
+    /**
+     * 按 span 名补 Langfuse 类型：RAG 检索是 {@code retriever}，MCP 调用是 {@code tool}。
+     *
+     * <p>这两类不走 Spring AI 的 observation（是我们自己 `createNotStarted` 开的），类型只能按名字认。
+     * 只认前缀，因为名字后半段带实例名。不认的话它们在 Langfuse 里一律是普通 span，看不出是一次检索
+     * 还是一次工具调用。
+     *
+     * @param context 观察上下文
+     * @param span    当前 span
+     */
+    private static void tagTypeByName(Observation.Context context, Span span) {
+        String name = context.getName();
+        if (name == null) {
+            return;
+        }
+        if (name.startsWith("claw4j.rag")) {
+            span.tag(LF_TYPE, "retriever");
+        }
+        else if (name.startsWith("mcp ")) {
+            span.tag(LF_TYPE, "tool");
         }
     }
 
@@ -172,12 +311,26 @@ final class LlmContentObservationHandler implements ObservationHandler<Observati
             if (captureContent && reasoning != null && !reasoning.isBlank()) {
                 span.tag(ATTR_REASONING, truncate(reasoning));
             }
+            if (langfuse && captureContent) {
+                span.tag(LF_OUTPUT, truncate(completionTextOf(model.getResponse())));
+            }
             recordTokenUsage(model);
+        }
+        if (context instanceof ChatClientObservationContext client) {
+            if (langfuse && captureContent) {
+                // 根 span 上的 output 是**最终答案**（也可能是工具收口后的那句话），不是原始模型返回：
+                // Langfuse 的 trace 列表里那一列问的就是「这一轮最后回了什么」。
+                Span root = context.get(ROOT_SPAN_KEY) instanceof Span parent ? parent : span;
+                root.tag(LF_OUTPUT, truncate(answerTextOf(client)));
+            }
         }
         if (context instanceof ToolCallingObservationContext toolCall) {
             String result = toolCall.getToolCallResult();
             if (captureContent) {
                 span.tag(ATTR_TOOL_RESULT, truncate(result));
+                if (langfuse) {
+                    span.tag(LF_OUTPUT, truncate(result));
+                }
             }
             // 两条失败通道都要认：
             //   ① 异常：被框架的 ToolExecutionExceptionProcessor 吞成一条工具结果，观察本身不出错，
@@ -221,9 +374,58 @@ final class LlmContentObservationHandler implements ObservationHandler<Observati
 
     @Override
     public boolean supportsContext(Observation.Context context) {
-        return context instanceof ChatClientObservationContext
+        if (context instanceof ChatClientObservationContext
                 || context instanceof ChatModelObservationContext
-                || context instanceof ToolCallingObservationContext;
+                || context instanceof ToolCallingObservationContext) {
+            return true;
+        }
+        // RAG 检索与 MCP 调用是我们自己开的普通 Observation，只为了补 langfuse.observation.type。
+        // 关掉 Langfuse 时不接管它们：接管了也只是多存一个 Span 引用，白做。
+        return langfuse && namedForLangfuse(context);
+    }
+
+    /**
+     * 只按名字认的那几类（RAG 检索、MCP 调用）。
+     *
+     * @param context 观察上下文
+     * @return 是不是需要补类型的普通 span
+     */
+    private static boolean namedForLangfuse(Observation.Context context) {
+        String name = context.getName();
+        return name != null && (name.startsWith("claw4j.rag") || name.startsWith("mcp "));
+    }
+
+    /**
+     * 这一轮最终回给用户的那句话。
+     *
+     * <p>流式没有聚合结果（{@code getResponse()} 为 null）——那时不写，宁可空着也不要拿第一帧冒充答案。
+     *
+     * @param client ChatClient 的观察上下文
+     * @return 回答正文；拿不到时是空串
+     */
+    private static String answerTextOf(ChatClientObservationContext client) {
+        ChatClientResponse response = client.getResponse();
+        return response == null ? "" : completionTextOf(response.chatResponse());
+    }
+
+    /**
+     * 一次模型返回的正文。
+     *
+     * <p>先看 {@code getResults()} 是否为空再看 {@code getResult()}：后者在没有任何候选时直接对空列表
+     * 取下标，异常会被导出线程吞掉，表现为「这条 span 少个属性」。
+     *
+     * @param response 模型返回，可为 null
+     * @return 正文；没有时是空串
+     */
+    private static String completionTextOf(ChatResponse response) {
+        if (response == null || response.getResults() == null || response.getResults().isEmpty()) {
+            return "";
+        }
+        Generation result = response.getResult();
+        if (result == null || result.getOutput() == null || result.getOutput().getText() == null) {
+            return "";
+        }
+        return result.getOutput().getText();
     }
 
     /**

@@ -36,8 +36,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class TraceExportTest {
 
-    /** 一次上送：路径、Content-Type、原样的 body。 */
-    private record Received(String path, String contentType, byte[] body) {
+    /** 一次上送：路径、Content-Type、Authorization、原样的 body。 */
+    private record Received(String path, String contentType, String authorization, byte[] body) {
     }
 
     private final List<Received> received = new CopyOnWriteArrayList<>();
@@ -47,15 +47,22 @@ class TraceExportTest {
     @BeforeEach
     void startCollector() throws IOException {
         collector = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        collector.createContext("/v1/traces", exchange -> {
-            byte[] body = exchange.getRequestBody().readAllBytes();
-            received.add(new Received(exchange.getRequestURI().getPath(),
-                    exchange.getRequestHeaders().getFirst("Content-Type"), body));
-            // 204 就够：OTLP 只看状态码，正文内容它不读。
-            exchange.sendResponseHeaders(204, -1);
-            exchange.close();
-        });
+        // 两个出口的路径各挂一个：通用 OTLP 是 /v1/traces，Langfuse 是 /api/public/otel/v1/traces。
+        // 前缀匹配，所以挂在 /api/public/otel 上就能收全路径。
+        collector.createContext("/v1/traces", this::record);
+        collector.createContext("/api/public/otel", this::record);
         collector.start();
+    }
+
+    /** 收一次上送：路径、Content-Type、Authorization、原样的 body。 */
+    private void record(com.sun.net.httpserver.HttpExchange exchange) throws IOException {
+        byte[] body = exchange.getRequestBody().readAllBytes();
+        received.add(new Received(exchange.getRequestURI().getPath(),
+                exchange.getRequestHeaders().getFirst("Content-Type"),
+                exchange.getRequestHeaders().getFirst("Authorization"), body));
+        // 204 就够：OTLP 只看状态码，正文内容它不读。
+        exchange.sendResponseHeaders(204, -1);
+        exchange.close();
     }
 
     @AfterEach
@@ -135,6 +142,77 @@ class TraceExportTest {
                 .as("已经写全的照原样用").isEqualTo("http://collector:4318/v1/traces");
     }
 
+    @Test
+    @DisplayName("Langfuse 的摄取路径是 /api/public/otel/v1/traces：与通用出口的 /v1/traces 不是一回事（票 09）")
+    void langfuseTracesPathIsNotDoubled() {
+        assertThat(langfuse("http://localhost:3000").tracesEndpoint())
+                .as("只给 host 是最常见的写法")
+                .isEqualTo("http://localhost:3000/api/public/otel/v1/traces");
+        assertThat(langfuse("https://cloud.langfuse.com/").tracesEndpoint())
+                .as("结尾多一个斜杠要吃掉")
+                .isEqualTo("https://cloud.langfuse.com/api/public/otel/v1/traces");
+        assertThat(langfuse("http://localhost:3000/api/public/otel").tracesEndpoint())
+                .as("给到 otel 前缀也认")
+                .isEqualTo("http://localhost:3000/api/public/otel/v1/traces");
+        assertThat(langfuse("http://localhost:3000/api/public/otel/v1/traces").tracesEndpoint())
+                .as("已经写全的照原样用，不拼第二遍")
+                .isEqualTo("http://localhost:3000/api/public/otel/v1/traces");
+    }
+
+    @Test
+    @DisplayName("两个 key 都在才导：缺一个就不建出口，也不发一个必然 401 的请求（票 09）")
+    void basicAuthOnlyWhenBothKeysPresent() {
+        ObservabilityProperties.Langfuse ready = langfuse("http://localhost:3000");
+        assertThat(ready.exporting()).isTrue();
+        assertThat(ready.authorization())
+                .as("Langfuse 只认 Basic base64(pk:sk)")
+                .isEqualTo("Basic " + java.util.Base64.getEncoder()
+                        .encodeToString("pk-lf-a:sk-lf-b".getBytes(StandardCharsets.UTF_8)));
+
+        ObservabilityProperties.Langfuse noSecret =
+                new ObservabilityProperties.Langfuse(true, "http://localhost:3000", "pk-lf-a", "");
+        assertThat(noSecret.exporting()).as("缺 secret-key 时不导").isFalse();
+        assertThat(noSecret.missing()).as("要说清缺的是哪一项，不是「没配好」").isEqualTo("secret-key");
+
+        ObservabilityProperties.Langfuse off =
+                new ObservabilityProperties.Langfuse(false, "http://localhost:3000", "pk-lf-a", "sk-lf-b");
+        assertThat(off.exporting()).as("key 齐但开关关着也不导").isFalse();
+    }
+
+    @Test
+    @DisplayName("两个出口并存：同一条 span 两边都收到，Langfuse 那份带 Basic 头（票 09）")
+    void bothSinksReceiveTheSameSpan() {
+        String base = "http://127.0.0.1:" + collector.getAddress().getPort();
+        ObservabilityProperties properties = new ObservabilityProperties(true, base, "claw4j-test", 1.0,
+                Duration.ofSeconds(5), 64, "1.2.3", "test", true,
+                new ObservabilityProperties.Langfuse(true, base, "pk-lf-test", "sk-lf-test"));
+        SdkTracerProvider provider = new ObservabilityAutoConfiguration().sdkTracerProvider(properties);
+        try {
+            var span = provider.get("io.github.claw4j").spanBuilder("spring_ai chat_client").startSpan();
+            span.end();
+        }
+        finally {
+            flushAndClose(provider);
+        }
+
+        assertThat(received).extracting(Received::path)
+                .as("两个出口各收一份，路径各是各的")
+                .contains("/v1/traces", "/api/public/otel/v1/traces");
+        Received toLangfuse = received.stream()
+                .filter(request -> request.path().startsWith("/api/public/otel"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(toLangfuse.authorization()).as("Langfuse 那份必须带认证头").startsWith("Basic ");
+        assertThat(occurrences(toLangfuse.body(), "spring_ai chat_client"))
+                .as("同一条 span 真的进了 Langfuse 的载荷，不是只建了个 exporter")
+                .isEqualTo(1);
+    }
+
+    /** 配好 key 的那一份 Langfuse 配置。 */
+    private static ObservabilityProperties.Langfuse langfuse(String endpoint) {
+        return new ObservabilityProperties.Langfuse(true, endpoint, "pk-lf-a", "sk-lf-b");
+    }
+
     /** 先 flush 再关：与生产那条收尾路径同一个顺序（{@code FlushOnShutdown}）。 */
     private static void flushAndClose(SdkTracerProvider provider) {
         provider.forceFlush().join(5, java.util.concurrent.TimeUnit.SECONDS);
@@ -146,12 +224,12 @@ class TraceExportTest {
         return new ObservabilityProperties(true,
                 "http://127.0.0.1:" + collector.getAddress().getPort(),
                 "claw4j-test", sampleRatio, Duration.ofSeconds(5), 64,
-                "1.2.3", "test", true);
+                "1.2.3", "test", true, null);
     }
 
     private static ObservabilityProperties propertiesOf(String endpoint) {
         return new ObservabilityProperties(true, endpoint, "claw4j", 1.0, Duration.ofSeconds(5), 64,
-                "", "", true);
+                "", "", true, null);
     }
 
     /**

@@ -657,6 +657,17 @@ claw4j:
     # 要不要把提示词、思维链、工具入参与返回写进 span。默认开——本项目的排障全靠它们；
     # 生产上这些算业务数据，按合规要求可以关成 false（结构与耗时都还在，只是内容是空的）。
     capture-content: ${CLAW4J_OBSERVABILITY_CAPTURE_CONTENT:true}
+    # Langfuse 出口（票 09）。与上面的 endpoint 并列：配了哪个用哪个，两个都配就各送一份。
+    # 打开要三样齐全——开关 + 两个 key。缺 key 时不建这一条出口并打一条点名的 WARN：
+    # 真 Langfuse 会回 401，而 exporter 的失败只留一行日志，「以为接上了、其实一条没到」最难查。
+    # langfuse-lite（本地试跑用）不校验 key，随便填即可：npx -y langfuse-lite serve
+    langfuse:
+      enabled: ${LANGFUSE_ENABLED:false}
+      # 基地址。自托管与 langfuse-lite 都是 http://localhost:3000；云端是 https://cloud.langfuse.com。
+      # 摄取路径 /api/public/otel/v1/traces 由程序拼，不要在这里写（写全了也认）。
+      endpoint: ${LANGFUSE_HOST:http://localhost:3000}
+      public-key: ${LANGFUSE_PUBLIC_KEY:}
+      secret-key: ${LANGFUSE_SECRET_KEY:}
 
   # ---- 靠"配了目录"打开的几层，这里不写默认值 ----
   # 给了默认目录就等于默认打开，所以只在这里列名字，怎么开见 README-adding-capabilities.md：
