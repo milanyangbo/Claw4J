@@ -29,7 +29,7 @@
 | **I 审计** | 谁干的、成没成、为什么被拦、送到没有 | I1–I9 |
 | **J 会话读侧** | 列得出、看得到、别人的看不到 | J1–J3 |
 | **K 记忆** | 短期接得上、长期跨会话还在、索引不用先调工具 | K1–K6 |
-| **L 可观测** | 链路树、用户原话、完整提示词、披露了哪些工具、思维链、日志带 traceId、RAG 与历史注入了什么 | L1–L8 |
+| **L 可观测** | 链路树、用户原话、完整提示词、披露了哪些工具、思维链、日志带 traceId、RAG 与历史、工具入参与 MCP | L1–L9 |
 
 - **题目怎么出**：装配/通道（A1 A2 E1）、权限（C2 C4）、技能脚本（B4）、流式与故障注入（H3 E2）**要点名工具**；工具选择/检索（B2 B8）**绝不点名**——点名等于替模型指路，测出来的只是"会不会照指令做"。判据随之变：装配类看"那个工具涨没涨"，选择类看"涨的是不是对的那一个"。实测产物写在本机 `docs/acceptance/<日期>/`，**不入库**——日志与样张是跑完就该丢的东西。
 - **出题的三条硬约束**（2026-11-27 复跑踩出来的，违反必红且红得没意义）：
@@ -1024,19 +1024,20 @@ for t in json.load(sys.stdin)["data"]:
 
 ### L1 链路形状：一轮问答就是一棵树
 
-- **判据**：实测 13 个 span（开 RAG 时 14 个），自上而下 `http post /api/chat → spring_ai chat_client → 七个 advisor（safe_guard / session_memory / agent_context / principal_memory / principal_dream / pii_redaction / [retrieval_augmentation] / disclosure_tool_calling）→ interrupt → simple_logger → call → chat deepseek-flash`。**advisor 自带名字**是要点：以前只有一个 `model.turn` 罩住整轮，看不出这一轮走过哪些环节。
-- **坑**：条数随开关变（关记忆少几条、RAG 关掉少 `retrieval_augmentation`），判据是「那串 advisor 都在、模型在最里层」，不是死认 13。导出是批量的，发完等 5–8 秒再查，早了 trace 还没发出去。
+- **判据**：一轮纯问答是 13 个 span（开 RAG 14 个），带工具的一轮 25–32 个。骨架自上而下：
+  `http post /api/chat → spring_ai chat_client → 七个 advisor（safe_guard / session_memory / agent_context / principal_memory / principal_dream / pii_redaction / [retrieval_augmentation] / disclosure_tool_calling）→ 每调一次模型一组（interrupt → simple_logger → call → chat <模型>）→ 每次工具一条 execute_tool <工具>（MCP 的下面再挂 mcp <server>）`。**advisor 与工具各自有名字**是要点：以前只有一个 `model.turn` 罩住整轮，看不出这一轮调了几次模型、谁在什么时候被调。
+- **坑**：条数随开关与工具次数变（关记忆少几条、RAG 关掉少 `retrieval_augmentation` 与 `claw4j.rag.retrieve`、工具调三次就多三条 `execute_tool`），判据是「那串 advisor 都在、模型与工具在对应的位置」，不是死认条数。导出是批量的，发完等 5–8 秒再查，早了 trace 还没发出去。
 
-### L2 用户原话与这一轮的编号：挂在根 span 上
+### L2 用户原话与这一轮的编号：挂在应用侧最外层 span 上
 
-- **判据**：`http post /api/chat` 上两个属性——`claw4j.query` 是用户原话（**进链路之前**那句，没被 advisor 改写过），`claw4j.execution.id` 与返回 JSON 的 `executionId` 逐字相同。
+- **判据**：`spring_ai chat_client` 上两个属性——`claw4j.query` 是用户原话（**进链路之前**那句，没被 advisor 改写过），`claw4j.execution.id` 与返回 JSON 的 `executionId` 逐字相同。
 - **用处**：`executionId` 是 trace 与 `audit_event` 之间**唯一的键**；原来挂在自建 `execution` span 上，删掉那层后挪到这里。
-- **坑**：想看你改写后的那句话，别看这里，看 `claw4j.prompt`（L3）。
+- **坑**：① 想看你改写后的那句话，别看这里，看 `claw4j.prompt`（L3）；② 它落在 `chat_client` 而不是最外层的 `http post /api/chat`——`http` 那条是 Boot 的入口 span，从 observation 里够不到它，所以「根」按「应用自己最外层」算。
 
-### L3 完整提示词：`call` 上那一条
+### L3 完整提示词：`chat <模型>` 上那一条
 
-- **判据**：`call` span 有 `claw4j.prompt`，实测 3300 字符上下，开头就是人设 `# 你是谁…`，末尾能看见工具清单与「需要的工具不在清单里就自己再检索一次」那句。
-- **截断**：超过 4000 字符**只留前 4000**，并在末尾注明原长度。开了 RAG 或多轮对话时几乎必超：实测第二轮 + RAG 是 4017 字符，而**当前这一句提问在末尾、被切掉了**——想看「这次问了什么」用 `claw4j.query`（L2），想看完整提示词只能把 `top-k` 调小或换短题面。
+- **判据**：最内层 `chat <模型名>` 有 `claw4j.prompt`，开头就是人设 `# 你是谁…`，末尾能看见工具清单与「需要的工具不在清单里就自己再检索一次」那句。同一条还挂着 `claw4j.prompt.chars`（**截断前的真实字符数**）与 `claw4j.prompt.messages` / `claw4j.prompt.history_messages`（见 L8）。
+- **截断**：超 4000 字符时**留头 1200 + 尾 2600**，中间写「省略 N 字符」，结尾注明全文多长（实测截断后是 3832 字符、真实 7527–8602 字符）。只留头是个坑：RAG 片段与历史都排在提问之前，一超上限就先被切掉「这次问了什么」——**实测过这个坑，才改成头 + 尾**。
 - **用处**：之前反复绕圈的那类问题——「为什么模型没检索工具」——到这一步就是二选一：提示词里根本没写、还是写了模型没照做。
 
 ### L4 这一轮披露了哪些工具 + token
@@ -1047,7 +1048,7 @@ for t in json.load(sys.stdin)["data"]:
 
 ### L5 思维链：`claw4j.reasoning`
 
-- **判据**：问一道**真需要想**的题（多步算术、要权衡的取舍），`call` span 上出现 `claw4j.reasoning`，内容是模型思考原文（实测 546 字符），同一段的 `claw4j.prompt` 也在。
+- **判据**：问一道**真需要想**的题（多步算术、要权衡的取舍），`chat <模型>` span 上出现 `claw4j.reasoning`，内容是模型思考原文（实测 546 字符），同一段的 `claw4j.prompt` 也在。
 - **坑**：
   - 简单题（「1+1」）思考常被跳过，属性缺失**不等于**通道坏——先确认这一轮到底产没产 `reasoning_content`，再判；
   - 取法收在 `claw4j-model` 的 `ModelReasoning.of(response)`（一次 `instanceof`），agent 侧不认供应商类型，也没有反射。
@@ -1066,16 +1067,23 @@ grep -oE "\[[0-9a-f]{32},[0-9a-f]{16}\]" /tmp/claw4j.log | tail -3
 - **判据**：去掉那两个参数再起，启动日志里没有 `Spring AI 的 observation 已接到 OTel`，所有日志行是 `[,]`，对话照常。
 - **用处**：这条验的是**开关**，不是链路。默认关，所以「trace 里什么都没有」第一件要确认的就是这两个参数给没给。
 
-### L8 RAG 与 session：结果看得到，过程看不到
+### L8 RAG 与 session：注入了什么、带了几条
 
-两者在 trace 里都**只有结果、没有过程**，判据落在 `claw4j.prompt` 与 `chat_client` 的属性上（开 RAG 起实例：`--claw4j.rag.enabled=true --claw4j.rag.directory=examples/knowledge`）：
+开 RAG 起实例（`--claw4j.rag.enabled=true --claw4j.rag.directory=examples/knowledge`），一轮问答里：
 
-- **RAG 注入了什么**：`claw4j.prompt` 里能看到 `<EXTERNAL_UNTRUSTED_CONTENT id="…">` 包着 `Source: Knowledge`，下面逐条 `[1] refund-process.md 第 1 段`＋正文。文档名、段号、正文都在，**判据就是这几行在不在**；不在＝检索没命中或相似度下限挡掉了（这是 `min-similarity` 的事，不是链路的事）。
-- **历史带了什么**：同一段对话的第二轮，`claw4j.prompt` 里有 `[USER] 上一句原话` 与 `[ASSISTANT] 上一轮回答`，逐字对得上。`spring_ai chat_client` 上还有 `spring.ai.chat.client.conversation.id`（实测 `claw4j:user:rag1:http:http:rag-1`），用它把 trace 对回会话。
-- **已知缺口（别把没有当成坏了）**：
-  - **RAG 内部没有子 span**：外层只有 `retrieval_augmentation` 一个 advisor span，里面**没有** embedding 调用、向量检索、重排各自的 span——想量"检索花了多久"只能拿 `retrieval_augmentation` 与 `disclosure_tool_calling` 的起始差倒推（实测 ≈1.1 秒），召回了几段、分数多少、重排前后如何一概看不到；
-  - **`session_memory` 是个空壳 span**：只有 `advisor.name` / `advisor.order`，没有"带了几条历史、多少字符"的统计——历史内容得去 prompt 里看；
-  - **prompt 截断会切掉当前提问**（见 L3）：RAG 片段排在提问之前，所以超 4000 时丢的恰好是「这次问了什么」那半。
+- **RAG 注入的内容**：`claw4j.prompt` 里能看到 `<EXTERNAL_UNTRUSTED_CONTENT id="…">` 包着 `Source: Knowledge`，下面逐条 `[1] refund-process.md 第 1 段`＋正文。文档名、段号、正文都在，**判据就是这几行在不在**；不在＝检索没命中或被 `min-similarity` 挡了（那是配置的事，不是链路的事）。
+- **RAG 检索过程**：`retrieval_augmentation` 下面有一条 `claw4j.rag.retrieve`（实测 0.4–1.1 秒），挂着 `claw4j.rag.candidates`（候选池，实测 20）、`claw4j.rag.injected`（最终注入，10）、`claw4j.rag.top_score`（首段分数，0.30–0.46）、`claw4j.rag.injected_chars`、`claw4j.rag.top_k`、`claw4j.rag.rerank`。
+- **历史带了什么**：同一段对话的第二轮，`claw4j.prompt` 里有 `[USER] 上一句原话` 与 `[ASSISTANT] 上一轮回答`，逐字对得上；`chat <模型>` 上 `claw4j.prompt.messages` 与 `claw4j.prompt.history_messages` 给出条数（实测一轮里 3 → 5 → 7 条，历史 0 → 3 → 5）。`spring_ai chat_client` 上还有 `spring.ai.chat.client.conversation.id`（实测 `claw4j:user:rag1:http:http:rag-1`），用它把 trace 对回会话。
+- **坑**：`history_messages` 是**数出来的**（总数减掉 system 与最后那条 user），不是某个字段——历史与 system 都是普通消息，消息对象上没有「我是历史」的标记。
+
+### L9 工具与 MCP：入参、返回、走的哪个 server
+
+- **判据（本地工具）**：`execute_tool query-sales` 上除了框架的 `spring.ai.tool.call.id` / `definition.name` / `definition.schema`，还有 `claw4j.tool.arguments`（模型给的那串 JSON，实测 385 字符）与 `claw4j.tool.result`（工具返回，实测 60 字符）。**这两种必须分开记**：模型说"我查了"、工具其实回了空——空返回也是一条证据（属性是空串，不是没有属性）。
+- **判据（MCP 工具）**：`execute_tool weather_forecast` 下面多一条 `mcp <server>` 子 span（实测 `mcp weather`，5.9 秒），挂 `claw4j.mcp.server` / `claw4j.mcp.tool` / `claw4j.mcp.outcome`（`ok` / `error` / `transport_error`）/ `claw4j.mcp.result_chars`。它分的是「慢在模型、慢在传输、还是慢在对端」——外层 `execute_tool` 分不出来。
+- **坑**：
+  - **启动期的 MCP 握手没有 span**。`mcp connect <server>` 那条只在能看到「第 N 次重试后恢复」的运行期重连里出得来；启动期那次连接发生在 tracing handler 注册之前（handler 在全部单例建完才追加），所以 E1 的启动 DOWN→UP 目前仍只能看日志。
+  - 工具名在 span 名里是**烤串式**（`execute_tool query-sales`），与 `definition.name`（`querySales`）不同——按名字 grep span 时别拿驼峰去找。
+  - `claw4j.tool.arguments` 只记参数，不记「模型为什么调它」；那是 `claw4j.reasoning` 的事（L5）。
 
 ## 一页速查
 | 验什么 | 问什么 / 做什么 | 主要判据 | 最容易踩的坑 |
@@ -1124,4 +1132,5 @@ grep -oE "\[[0-9a-f]{32},[0-9a-f]{16}\]" /tmp/claw4j.log | tail -3
 | 披露清单（L4） | 看 `chat <模型>` 上的 `tool.names` 与 `gen_ai.usage.*` | 十来个工具名 + 三档 token | 它不是检索结果，别当候选数 |
 | 思维链（L5） | 问多步推理题 | `call` 上有 `claw4j.reasoning` 原文 | 非思考模型永远没有；简单题会跳过思考 |
 | 日志闭环（L6/L7） | grep `[traceId,spanId]` 再反查 Jaeger；去掉参数再起 | 查得回同一条 trace；关掉后全是 `[,]` | observation 之外的日志天生没有 traceId |
-| RAG 与历史（L8） | 开 RAG 问知识库；同一 chat id 再问一句 | prompt 里有 `Source: Knowledge` + `[1] 文件 第 m 段`；有 `[USER]/[ASSISTANT]` 上一轮 | 检索内部（embedding/向量/重排）无子 span；超 4000 截断会切掉当前提问 |
+| RAG 与历史（L8） | 开 RAG 问知识库；同一 chat id 再问一句 | prompt 里有 `Source: Knowledge` + `[1] 文件 第 m 段`；`claw4j.rag.retrieve` 带 candidates/injected/top_score；`prompt.history_messages` 随轮次涨 | 历史条数是数出来的；截断只留头+尾 |
+| 工具与 MCP（L9） | 问成交额（本地工具）、问天气（MCP 工具） | `execute_tool` 上有 `claw4j.tool.arguments`/`result`；MCP 下面有 `mcp <server>` 与 outcome | 启动期握手没有 span；span 名是烤串式 `query-sales` |
