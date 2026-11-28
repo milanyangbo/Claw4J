@@ -1066,6 +1066,7 @@ grep -oE "\[[0-9a-f]{32},[0-9a-f]{16}\]" /tmp/claw4j.log | tail -3
 
 - **判据**：去掉那两个参数再起，启动日志里没有 `Spring AI 的 observation 已接到 OTel`，所有日志行是 `[,]`，对话照常。
 - **用处**：这条验的是**开关**，不是链路。默认关，所以「trace 里什么都没有」第一件要确认的就是这两个参数给没给。
+- **怎么确认装上没装上**：启动日志里 `Spring AI 的 observation 已接到 OTel（bridge …）` 这一行，**必须出现在 `MCP server 状态：…` 之前**——反了就说明握手那几条 span 已经丢了（装上 handler 的时机在注册表创建时，见 L9 最后一条坑）。
 
 ### L8 RAG 与 session：注入了什么、带了几条
 
@@ -1080,10 +1081,11 @@ grep -oE "\[[0-9a-f]{32},[0-9a-f]{16}\]" /tmp/claw4j.log | tail -3
 
 - **判据（本地工具）**：`execute_tool query-sales` 上除了框架的 `spring.ai.tool.call.id` / `definition.name` / `definition.schema`，还有 `claw4j.tool.arguments`（模型给的那串 JSON，实测 385 字符）与 `claw4j.tool.result`（工具返回，实测 60 字符）。**这两种必须分开记**：模型说"我查了"、工具其实回了空——空返回也是一条证据（属性是空串，不是没有属性）。
 - **判据（MCP 工具）**：`execute_tool weather_forecast` 下面多一条 `mcp <server>` 子 span（实测 `mcp weather`，5.9 秒），挂 `claw4j.mcp.server` / `claw4j.mcp.tool` / `claw4j.mcp.outcome`（`ok` / `error` / `transport_error`）/ `claw4j.mcp.result_chars`。它分的是「慢在模型、慢在传输、还是慢在对端」——外层 `execute_tool` 分不出来。
+- **判据（MCP 握手）**：**启动期就有**。起实例后每个 server 一条 `mcp connect <server>`（实测 12 个 server 各一条，`claw4j.mcp.phase=startup`、`claw4j.mcp.outcome=up`、`claw4j.mcp.tools=3`，耗时 46–203ms）；连不上时 `outcome=unreachable` 并把失败挂成 span 的 error，重连时 `phase=retry` 且 `claw4j.mcp.retry` 是第几次。**E1 的 DOWN→UP 现在不看日志也能看**。
 - **坑**：
-  - **启动期的 MCP 握手没有 span**。`mcp connect <server>` 那条只在能看到「第 N 次重试后恢复」的运行期重连里出得来；启动期那次连接发生在 tracing handler 注册之前（handler 在全部单例建完才追加），所以 E1 的启动 DOWN→UP 目前仍只能看日志。
   - 工具名在 span 名里是**烤串式**（`execute_tool query-sales`），与 `definition.name`（`querySales`）不同——按名字 grep span 时别拿驼峰去找。
   - `claw4j.tool.arguments` 只记参数，不记「模型为什么调它」；那是 `claw4j.reasoning` 的事（L5）。
+  - 这些 span 能出现在启动期，是因为 handler 在**注册表创建时**就装上了（`BeanPostProcessor`）。别再退回「等所有单例建完再装」的写法——那样启动期一条都不剩，而且不报错。
 
 ## 一页速查
 | 验什么 | 问什么 / 做什么 | 主要判据 | 最容易踩的坑 |
