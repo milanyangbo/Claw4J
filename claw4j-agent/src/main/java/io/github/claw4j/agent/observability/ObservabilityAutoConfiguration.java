@@ -4,6 +4,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.handler.DefaultTracingObservationHandler;
+import io.micrometer.tracing.otel.bridge.OtelBaggageManager;
 import io.micrometer.tracing.otel.bridge.OtelCurrentTraceContext;
 import io.micrometer.tracing.otel.bridge.OtelTracer;
 import io.opentelemetry.api.common.AttributeKey;
@@ -26,6 +27,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -103,7 +105,10 @@ public class ObservabilityAutoConfiguration {
     public SdkTracerProvider sdkTracerProvider(ObservabilityProperties properties) {
         SdkTracerProviderBuilder builder = SdkTracerProvider.builder()
                 .setResource(Resource.getDefault().merge(Resource.create(resourceAttributes(properties))))
-                .setSampler(Sampler.parentBased(Sampler.traceIdRatioBased(properties.sampleRatio())));
+                .setSampler(Sampler.parentBased(Sampler.traceIdRatioBased(properties.sampleRatio())))
+                // 会话与用户逐 span 携带（票 10）：OTel 的 session 约定要求这对属性出现在该 session 内
+                // 产生的**所有** span 上，不只是根。恒挂——它对 Jaeger 同样有用，不随 Langfuse 开关变。
+                .addSpanProcessor(new SessionBaggageSpanProcessor());
         if (properties.exporting()) {
             builder.addSpanProcessor(batch(properties, OtlpHttpSpanExporter.builder()
                     .setEndpoint(properties.tracesEndpoint())
@@ -210,9 +215,13 @@ public class ObservabilityAutoConfiguration {
             }
             SdkTracerProvider provider = beanFactory.getBean(SdkTracerProvider.class);
             // EventPublisher 给空实现：这一版不发 span 事件，而 null 会被内部直接调用。
+            // 必须给 BaggageManager：三参构造底下是 NOOP，createBaggageInScope 一点效果都没有，
+            // 表现是「baggage 写了、子 span 上一条都收不到」且不报错（票 10 踩过）。
+            // remoteFields 留空：会话与用户只在本进程内传播，不随出站请求发给 MCP server。
+            OtelCurrentTraceContext traceContext = new OtelCurrentTraceContext();
             Tracer tracer = new OtelTracer(
-                    provider.get(INSTRUMENTATION), new OtelCurrentTraceContext(), event -> {
-                    });
+                    provider.get(INSTRUMENTATION), traceContext, event -> {
+                    }, new OtelBaggageManager(traceContext, List.of(), List.of()));
             MeterRegistry meters = beanFactory.getBeanProvider(MeterRegistry.class).getIfAvailable();
             registry.observationConfig()
                     .observationHandler(new DefaultTracingObservationHandler(tracer))

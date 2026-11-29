@@ -6,6 +6,7 @@ import io.github.claw4j.model.observation.ModelReasoning;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationHandler;
+import io.micrometer.tracing.BaggageInScope;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import org.springframework.ai.chat.client.ChatClientResponse;
@@ -19,6 +20,9 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.observation.ChatModelObservationContext;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.tool.observation.ToolCallingObservationContext;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 把「这一轮问了什么、发给模型的是什么、模型想了什么、工具收到了什么」挂到 span 上，并记 token 用量。
@@ -128,11 +132,11 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     /** Langfuse 的 observation 输出。 */
     static final String LF_OUTPUT = "langfuse.observation.output";
 
-    /** 会话键。Langfuse 按它把多轮问答串成一条 session。 */
-    static final String LF_SESSION = "langfuse.session.id";
+    /** 会话键。Langfuse 按它把多轮问答串成一条 session；用的是 OTel 标准名，不是它的私有键。 */
+    static final String ATTR_SESSION = SessionBaggageSpanProcessor.SESSION_ID;
 
-    /** 用户。用假名，与 {@link #ATTR_USER} 同一个值。 */
-    static final String LF_USER = "langfuse.user.id";
+    /** 用户。用假名，与 {@link #ATTR_USER} 同一个值；同样是 OTel 标准名。 */
+    static final String ATTR_USER_ID = SessionBaggageSpanProcessor.USER_ID;
 
     /**
      * 根 span 的引用，在 {@code onStart} 里存下来的那一段。
@@ -143,6 +147,14 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      * 这里正面用它。父 span 一定晚于子 span 结束，所以 {@code onStop} 时往上写是安全的。
      */
     private static final String ROOT_SPAN_KEY = LlmContentObservationHandler.class.getName() + ".rootSpan";
+
+    /**
+     * 这一轮放进去的 baggage scope，{@code onScopeClosed} 时关掉。
+     *
+     * <p>不关的代价不是「属性多一点」：baggage 是放在线程上下文里的，回复完不还原，这个线程下一个
+     * 请求会继承上一个人的会话与用户——串号，而且查不出来。
+     */
+    private static final String BAGGAGE_SCOPE_KEY = LlmContentObservationHandler.class.getName() + ".baggageScope";
 
     private final Tracer tracer;
 
@@ -175,11 +187,13 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      * <p>只做这一件事：{@code onStart} 时 scope 还没开，{@code currentSpan()} 是父（根）；到了
      * {@code onScopeOpened} 就换成自己了，那时再找父 span 没有 API 可用。
      *
+     * <p>不看 Langfuse 开关：会话与用户是标准属性，Jaeger 那边也要（票 10）。
+     *
      * @param context 刚要开始的观察上下文
      */
     @Override
     public void onStart(Observation.Context context) {
-        if (!langfuse || !(context instanceof ChatClientObservationContext)) {
+        if (!(context instanceof ChatClientObservationContext)) {
             return;
         }
         Span root = tracer.currentSpan();
@@ -208,8 +222,10 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
             if (principal instanceof Principal who && who.userId() != null && !who.userId().isBlank()) {
                 span.tag(ATTR_USER, who.userId());
             }
+            // 标准名，且要落到这一轮之后创建的每一条 span 上（见 SessionBaggageSpanProcessor）。
+            tagSession(context, span, client);
             if (langfuse) {
-                tagRoot(context, span, client, query);
+                tagTraceInput(context, span, query);
             }
         }
         if (context instanceof ChatModelObservationContext model) {
@@ -251,30 +267,92 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     }
 
     /**
-     * 把「这一轮问了什么、谁问的、哪一段对话」写到**根** span 上。
+     * 把「谁在问、哪一段对话」写成标准属性，并让这一轮之后创建的 span 都带上（票 10）。
      *
-     * <p>Langfuse 的 trace 级 input 只从根 observation 读（v4 起 {@code langfuse.trace.input} 已废弃）。
-     * 根是 Boot 的 {@code http post /api/chat}，它自己不带业务语义，所以由这一层把值送上去：
-     * {@link #ROOT_SPAN_KEY} 是 {@code onStart} 时存下的父 span，没有它就是没有 http 层（CLI、异步），
-     * 这时退回写自己——observation 级还能看见，trace 级空着。
+     * <p>两件事必须同时做，缺一样都是「只有一部分 span 有」：
+     * <ol>
+     *   <li>已经开始的这一段（{@code chat_client}）与根 span 显式写——它们早于 baggage 生效；</li>
+     *   <li>把两个值放进 baggage 并 {@code makeCurrent()}，之后由
+     *       {@link SessionBaggageSpanProcessor} 拷到每一条新 span 上。</li>
+     * </ol>
+     *
+     * <p>scope 存在 context 里、{@code onScopeClosed} 关掉：不还原则这个线程的下一个请求会继承
+     * 上一个人的会话与用户，串号且查不出来。
+     *
+     * <p>一个值都没有时不装 baggage：装一个空 scope 只是多一次 makeCurrent。
+     *
+     * @param context 观察上下文（存 scope 用）
+     * @param self    {@code chat_client} 自己的 span
+     * @param client  ChatClient 的观察上下文（会话键与身份在这里）
+     */
+    private void tagSession(Observation.Context context, Span self, ChatClientObservationContext client) {
+        Object sessionId = client.getRequest().context().get(ChatMemory.CONVERSATION_ID);
+        String session = sessionId instanceof String id && !id.isBlank() ? id : null;
+        Object principal = client.getRequest().context().get(ContextKeys.PRINCIPAL);
+        String user = principal instanceof Principal who && who.userId() != null && !who.userId().isBlank()
+                ? who.userId() : null;
+        if (session == null && user == null) {
+            return;
+        }
+        Span root = context.get(ROOT_SPAN_KEY) instanceof Span parent ? parent : null;
+        if (session != null) {
+            self.tag(ATTR_SESSION, session);
+            if (root != null) {
+                root.tag(ATTR_SESSION, session);
+            }
+        }
+        if (user != null) {
+            self.tag(ATTR_USER_ID, user);
+            if (root != null) {
+                root.tag(ATTR_USER_ID, user);
+            }
+        }
+        // 用 Micrometer 的 baggage 而不是直接往 OTel Context 里塞：桥接层给子 span 选父用的它自己那份
+        // context（OtelCurrentTraceContext），直接塞 OTel 的 current 进不去那份——实测子 span 上收不到。
+        List<BaggageInScope> scopes = new ArrayList<>(2);
+        if (session != null) {
+            scopes.add(tracer.createBaggageInScope(ATTR_SESSION, session));
+        }
+        if (user != null) {
+            scopes.add(tracer.createBaggageInScope(ATTR_USER_ID, user));
+        }
+        context.put(BAGGAGE_SCOPE_KEY, scopes);
+    }
+
+    /**
+     * 这一段结束时把 baggage 还原。
+     *
+     * <p>不在 {@code onStop} 里关：那时 scope 还开着（{@code onStop} 先于 {@code onScopeClosed}），
+     * 提前还原会让随后结束的父层读不到。
+     *
+     * @param context 观察上下文
+     */
+    @Override
+    public void onScopeClosed(Observation.Context context) {
+        if (!(context.get(BAGGAGE_SCOPE_KEY) instanceof List<?> scopes)) {
+            return;
+        }
+        // 逆序关：每个 scope 记的是「挂上之前」的那份 context，顺序反了会还原成半个。
+        for (int i = scopes.size() - 1; i >= 0; i--) {
+            if (scopes.get(i) instanceof BaggageInScope scope) {
+                scope.close();
+            }
+        }
+    }
+
+    /**
+     * 把这一问写到**根** span 上：Langfuse 的 trace 级 input 只从根 observation 读。
+     *
+     * <p>根是 Boot 的 {@code http post /api/chat}，它自己不带业务语义，所以由这一层把值送上去。
+     * {@link #ROOT_SPAN_KEY} 没有时（CLI、异步，没有 http 层）退回写自己。
      *
      * @param context 观察上下文（取 {@link #ROOT_SPAN_KEY}）
      * @param self    当前 span
-     * @param client  ChatClient 的观察上下文（取会话键）
      * @param query   用户原话
      */
-    private void tagRoot(Observation.Context context, Span self, ChatClientObservationContext client,
-                         String query) {
-        Span root = context.get(ROOT_SPAN_KEY) instanceof Span stored ? stored : self;
+    private static void tagTraceInput(Observation.Context context, Span self, String query) {
+        Span root = context.get(ROOT_SPAN_KEY) instanceof Span parent ? parent : self;
         root.tag(LF_INPUT, truncate(query));
-        Object sessionId = client.getRequest().context().get(ChatMemory.CONVERSATION_ID);
-        if (sessionId instanceof String id && !id.isBlank()) {
-            root.tag(LF_SESSION, id);
-        }
-        Object principal = client.getRequest().context().get(ContextKeys.PRINCIPAL);
-        if (principal instanceof Principal who && who.userId() != null && !who.userId().isBlank()) {
-            root.tag(LF_USER, who.userId());
-        }
     }
 
     /**

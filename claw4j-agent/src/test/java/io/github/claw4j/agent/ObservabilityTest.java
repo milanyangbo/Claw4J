@@ -7,6 +7,7 @@ import io.github.claw4j.agent.audit.ToolCallAudit;
 import io.github.claw4j.model.usage.MeteredChatModel;
 import io.github.claw4j.agent.observability.LlmContentObservationHandler;
 import io.github.claw4j.agent.observability.MeteredToolCallback;
+import io.github.claw4j.agent.observability.SessionBaggageSpanProcessor;
 import io.github.claw4j.agent.observability.ObservabilityAutoConfiguration;
 import io.github.claw4j.agent.turn.TaskLauncher;
 import io.github.claw4j.agent.approval.ApprovalRequiredTools;
@@ -24,6 +25,7 @@ import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationHandler;
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.tracing.handler.DefaultTracingObservationHandler;
+import io.micrometer.tracing.otel.bridge.OtelBaggageManager;
 import io.micrometer.tracing.otel.bridge.OtelCurrentTraceContext;
 import io.micrometer.tracing.otel.bridge.OtelTracer;
 import io.opentelemetry.api.common.AttributeKey;
@@ -421,10 +423,18 @@ class ObservabilityTest {
                 .as("TOOL 的 input 是入参。第一版漏了这一行，端到端才看出来")
                 .isEqualTo("{\"unit\":\"ms\"}");
         assertThat(stringAttribute(tool, "langfuse.observation.output")).isEqualTo("子进程 16753 报时");
+
+        List<SpanData> spans = chatUnderRoot(true);
+        assertThat(stringAttribute(spanNamed(spans, "execute_tool demo_now"), "session.id"))
+                .as("工具那一层也要带会话：靠 baggage 拷到每一条新 span，不是逐层手写（票 10）")
+                .isEqualTo("conv-1");
+        assertThat(stringAttribute(spanNamed(spans, "chat deepseek-chat"), "user.id"))
+                .as("模型调用那一层同样要带用户")
+                .isEqualTo("u-1");
     }
 
     @Test
-    @DisplayName("用户原话与答案落在根 span 上：Langfuse 的 trace 级 input/output 只读根（票 09）")
+    @DisplayName("用户原话与答案落在根 span 上；会话与用户用 OTel 标准名（票 09 / 票 10）")
     void queryAndAnswerLandOnRootSpan() {
         SpanData root = spanNamed(chatUnderRoot(true), "http.server.requests");
         assertThat(stringAttribute(root, "langfuse.observation.input"))
@@ -433,10 +443,10 @@ class ObservabilityTest {
         assertThat(stringAttribute(root, "langfuse.observation.output"))
                 .as("根上是最终答案")
                 .isEqualTo("答");
-        assertThat(stringAttribute(root, "langfuse.session.id"))
-                .as("会话键要落在根上，Langfuse 才串得成一条 session")
+        assertThat(stringAttribute(root, "session.id"))
+                .as("会话键用 OTel 标准名，不用后端的私有键；Langfuse 对两组都认（票 10）")
                 .isEqualTo("conv-1");
-        assertThat(stringAttribute(root, "langfuse.user.id")).isEqualTo("u-1");
+        assertThat(stringAttribute(root, "user.id")).isEqualTo("u-1");
     }
 
     /**
@@ -452,6 +462,8 @@ class ObservabilityTest {
         List<SpanData> captured = new CopyOnWriteArrayList<>();
         SdkTracerProvider provider = SdkTracerProvider.builder()
                 .setSampler(Sampler.alwaysOn())
+                // 每一条 span 的会话/用户靠它拷进来（票 10）；少了它，只有显式写的那两层有。
+                .addSpanProcessor(new SessionBaggageSpanProcessor())
                 .addSpanProcessor(SimpleSpanProcessor.create(new SpanExporter() {
 
                     @Override
@@ -471,9 +483,10 @@ class ObservabilityTest {
                     }
                 }))
                 .build();
+        OtelCurrentTraceContext traceContext = new OtelCurrentTraceContext();
         io.micrometer.tracing.Tracer tracer = new OtelTracer(provider.get("io.github.claw4j"),
-                new OtelCurrentTraceContext(), event -> {
-                });
+                traceContext, event -> {
+                }, new OtelBaggageManager(traceContext, List.of(), List.of()));
         ObservationRegistry registry = ObservationRegistry.create();
         registry.observationConfig()
                 .observationHandler(new DefaultTracingObservationHandler(tracer))
