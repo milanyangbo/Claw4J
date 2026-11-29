@@ -29,7 +29,7 @@
 | **I 审计** | 谁干的、成没成、为什么被拦、送到没有 | I1–I9 |
 | **J 会话读侧** | 列得出、看得到、别人的看不到 | J1–J3 |
 | **K 记忆** | 短期接得上、长期跨会话还在、索引不用先调工具 | K1–K6 |
-| **L 可观测** | 链路树、用户原话、完整提示词、披露了哪些工具、思维链、日志带 traceId、RAG 与历史、工具入参与 MCP、指标与资源属性、Langfuse 出口 | L1–L11 |
+| **L 可观测** | 链路树、用户原话、完整提示词、披露了哪些工具、思维链、日志带 traceId、RAG 与历史、工具入参与 MCP、指标与资源属性、Langfuse 出口、reactor 上下文传播 | L1–L12 |
 
 - **题目怎么出**：装配/通道（A1 A2 E1）、权限（C2 C4）、技能脚本（B4）、流式与故障注入（H3 E2）**要点名工具**；工具选择/检索（B2 B8）**绝不点名**——点名等于替模型指路，测出来的只是"会不会照指令做"。判据随之变：装配类看"那个工具涨没涨"，选择类看"涨的是不是对的那一个"。实测产物写在本机 `docs/acceptance/<日期>/`，**不入库**——日志与样张是跑完就该丢的东西。
 - **出题的三条硬约束**（2026-11-27 复跑踩出来的，违反必红且红得没意义）：
@@ -1157,6 +1157,34 @@ npx -y langfuse-lite sql "SELECT name,type,input,output FROM observations"
 - **边界**：`langfuse-lite` 不校验 key、也没有 prompt 管理 / 评估 / 看板 / 指标 API；那些要自托管真
   Langfuse（7 个容器、约 980MB 镜像，官方建议 4 核 / 16GiB）。
 
+### L12 reactor 链上的上下文传播
+
+流式与工具异步走的是 Reactor。`publishOn` / `subscribeOn` / `flatMap` 每跨一次线程，ThreadLocal 里的
+`Context` 就丢一次——表现是子 span 自成一个根，与这一轮断成两条 trace。
+
+用的是官方库，不是自己拼：
+
+```xml
+io.opentelemetry.instrumentation:opentelemetry-reactor-3.1:2.34.0-alpha
+```
+
+```java
+ContextPropagationOperator.create().registerOnEachOperator();   // 一行
+```
+
+装配在 `ObservabilityAutoConfiguration#reactorContextPropagation`，与容器同生共死（关闭时
+`resetOnEachOperator()`）。启动日志里有一行「reactor 上下文传播已开」。
+
+- **判据（单测）**：`ReactorPropagationTest#spanOnBoundedElasticKeepsParent`——`boundedElastic` 上新建的
+  span 与父同 trace、parent 指向父 span；`#resetRestoresBrokenPropagation`——注销后回到断开。
+- **判据（启动）**：日志里那行「reactor 上下文传播已开」出现；没出现就是没装上（provider 没建时它也不装）。
+- **不覆盖**：工具内部 `new Thread`、第三方客户端自己的线程池。官方库只 hook reactor 的 operator；
+  这两类要 `Context.wrap()` 或包装 Executor，另开票。
+- **代价**：该库整条 2.x 只有 alpha（稳定版停在 2021 年的 0.16.1，基线 api 0.16，不可用）；
+  OTel BOM 随之升到 1.68。理由与退场条件见 `docs/adr/0044-reactor-context-propagation.md`。
+- **别拿端到端当唯一证据**：现有路径里没有「链上再起线程」的场景，所以一轮流式的 span 数与修复前一样
+  （14 条），端到端只证明没有回归；真正证明传播生效的是上面那条单测与 ADR 里的探针结果。
+
 ## 一页速查
 | 验什么 | 问什么 / 做什么 | 主要判据 | 最容易踩的坑 |
 | --- | --- | --- | --- |
@@ -1208,3 +1236,4 @@ npx -y langfuse-lite sql "SELECT name,type,input,output FROM observations"
 | 工具与 MCP（L9） | 问成交额（本地工具）、问天气（MCP 工具）、读一个越界路径 | `execute_tool` 上有 `arguments`/`result`/`outcome`；失败那条 `status=ERROR` + `error.type`；MCP 下面有 `mcp <server>` | 文本型失败（`Error: …`）不抛异常，只按异常判会把失败记成成功 |
 | 指标与资源（L10） | 查 `gen_ai.client.token.usage`；点开任一 span 的 Process；跑一次 `/api/chat/stream` | 直方图有数；resource 三件套齐；`claw4j.stream.first_chunk_ms` 有值 | `capture-content=false` 时内容空但结构在；`gen_ai.client.operation` 不是约定名 |
 | Langfuse（L11） | 起 `langfuse-lite`，四项参数指过去，问一轮再 `langfuse-lite tree <trace_id>` | 树顶有 input/output + user/session；模型层是 GENERATION | trace 级 input 只读根；路径是 `/api/public/otel/v1/traces` |
+| reactor 传播（L12） | 跑 `ReactorPropagationTest`；看启动日志 | 单测两条绿；日志有「reactor 上下文传播已开」 | 裸线程与第三方池不覆盖；库只有 alpha |

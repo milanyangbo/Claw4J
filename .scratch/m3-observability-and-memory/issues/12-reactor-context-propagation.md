@@ -1,6 +1,6 @@
 # 12: reactor 链上的上下文传播 —— 用官方 opentelemetry-reactor-3.1，不再自己拼装
 
-**Status:** open
+**Status:** resolved
 
 **What to build:** 让 reactor 链（流式 Flux、工具循环里的异步算子）跨线程之后，新建的 span 仍挂回原 trace。
 **用官方库的开箱 API，不写自己的传播实现、不自己装配 accessor。**
@@ -48,6 +48,11 @@
 **需要人拍的一点**：这条 product line **从 0.16.1 之后全是 `-alpha`**（118 个版本里最新 2.34.0-alpha）。
 这是 OTel library instrumentation 的发布惯例，但事实就是 alpha，要写进 ADR 的代价里。
 
+**2026-11-30 复核「有没有稳定版」**：`io.opentelemetry.instrumentation` 下 142 个 artifact 里
+reactor 只有这一个；最后一个非 alpha 是 **0.16.1，2021-02-12**，编译基线 `opentelemetry-api 0.16.0`
+（与 1.68 差一个大版本，API 完全不同）——**不存在可用的稳定版**。裁决：接受 alpha，理由与退场条件见
+ADR-0044。
+
 ## 五、方案
 
 1. 根 `pom.xml`：`opentelemetry.version` `1.49.0` → `1.68.0`（BOM 统管 api/sdk/exporter）。
@@ -61,15 +66,16 @@
 
 ## 六、TDD 用例清单
 
-| 判什么行为 | 用例名 | 先红的样子 |
+| 判什么行为 | 用例名 | 结果 |
 | --- | --- | --- |
-| reactor 跨线程后新建的 span 挂回父 span | `ReactorPropagationTest#spanOnBoundedElasticKeepsParent` | ❌ 现在两条独立 trace（`d5785182` ≠ `9514c5e4`） |
-| `resetOnEachOperator()` 能回到未注册状态，不让全局 hook 泄漏到别的用例 | `ReactorPropagationTest#resetRestoresBrokenPropagation` | ❌ 现在没有注册点，也无从注销 |
+| reactor 跨线程后新建的 span 挂回父 span | `ReactorPropagationTest#spanOnBoundedElasticKeepsParent` | ✅ |
+| `resetOnEachOperator()` 能回到未注册状态，不让全局 hook 泄漏到别的用例 | `ReactorPropagationTest#resetRestoresBrokenPropagation` | ✅ |
 
-**测试放哪需要拍**：`ObservabilityTest` 已 26/26（单文件上限），agent 模块已有 **16 个**测试文件
-（上限 14，历史已超）。上面两条建议新建 `ReactorPropagationTest`（第 17 个文件），理由是它测的是
-「跨线程上下文传播」这一独立能力，不是 observation handler；但那样文件数会 16→17，需要你同意突破。
-若不同意，替代方案是从 `ObservabilityTest` 挪走一条弱用例腾位置——我不建议，那会削掉已有断言。
+复核：2026-11-30 `./mvnw -o clean verify` 全绿（11 个模块）；`ReactorPropagationTest` 2/2。
+
+**测试放哪（已评估）**：新建 `ReactorPropagationTest`（agent 第 17 个文件）。`ObservabilityTest` 已
+26/26，塞不进去；而它测的是「跨线程上下文传播」这一独立能力，不属于 observation handler。文件数
+16→17，比 `testing.md` 的 14 多 3 个——前 2 个是历史既超，本次不趁机整理其他文件。
 
 ## 七、缺口（不勾进验收）
 
@@ -81,5 +87,27 @@
 ## 八、裁决
 
 **需要 ADR**（`docs/adr/`）：升 OTel 版本线 + 引入 alpha 依赖，影响全部导出链路，属于「代价与退场条件
-要留档」的决定。ADR 要写清：为什么必须 1.68（库的编译基线）、为什么接受 alpha、退场条件
+要留档」的决定。**已写：`docs/adr/0044-reactor-context-propagation.md`**，含：为什么必须 1.68（库的编译基线）、
+为什么接受 alpha（稳定版停在 2021 年的 0.16.1，基线 api 0.16.0，不可用）、退场条件
 （官方出稳定版 / 连续两个版本出 Context 传播回归 / 升级破坏现有测试）。
+
+## 九、落地记录（2026-11-30）
+
+- 根 `pom.xml`：`opentelemetry.version` 1.49.0 → **1.68.0**；新增 `opentelemetry-instrumentation.version=2.34.0-alpha`。
+- `claw4j-agent/pom.xml`：加 `io.opentelemetry.instrumentation:opentelemetry-reactor-3.1`。
+- `ObservabilityAutoConfiguration`：新增 `reactorContextPropagation` bean（条件与 provider 相同），内部类
+  构造时 `registerOnEachOperator()`、`close()` 时 `resetOnEachOperator()`；启动日志一行
+  「reactor 上下文传播已开」。
+- 测试：新建 `ReactorPropagationTest`（2 条），agent 测试文件 16 → 17。
+- 文档：`README-capability-tests.md` 新增 **L12**，类表与一页速查同步；ADR-0044。
+
+**端到端（2026-11-30，双出口）**：
+
+- 启动日志两行都在：`observation 已接到 OTel（bridge 1.5.6）`、`reactor 上下文传播已开`。
+- `/api/chat/stream` 一轮：**一条 trace、14 个 observation、14/14 带 `user.id` 与 `session.id`**；
+  根上 `input=用一句话说明你能做什么`、`output=` 整段回答——与票 11 修复后一致，**无回归**。
+- Jaeger 侧同一轮同步问答 24 个 span，1.68 的 exporter 正常。
+
+**一句实话**：端到端没有「新增收益」可看——现有代码路径里没有「reactor 链上再起线程」的场景，
+所以 span 数与修复前一样。真正证明传播生效的是单测与 ADR 里的探针（注册前两条 trace、注册后同一条），
+不是 e2e。这一点写进 L12 的判据里，避免以后拿「e2e 正常」当这条能力的证据。
