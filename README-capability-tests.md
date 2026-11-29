@@ -1132,6 +1132,10 @@ npx -y langfuse-lite sql "SELECT name,type,input,output FROM observations"
 - **判据（树）**：顶上是根 span，`user` 与 `session` 在标题行上；下面是 `GENERATION`（带模型名与
   `输入→输出 tok`）；工具是 `TOOL`，RAG 检索是 `RETRIEVER`。类型不对或没有类型时，Langfuse 会把它们
   一律当普通 span，看不出是一次模型调用还是一次检索。
+- **流式也是一棵树**（票 11）：`/api/chat/stream` 一轮是**一条** trace——
+  `http post /api/chat/stream` 下面挂 `claw4j.stream` 与 `spring_ai chat_client` 两个兄弟，
+  后者再往下是那串 advisor。修复前三者曾各自成根（三段互不相干的 trace），判据就用这一条：
+  **一轮只能有一条 trace，根上要能看见这一问一答**。
 - **判据（内容）**：根 observation 的 `input` 是**用户原话**、`output` 是**最终答案**；generation 的
   `input` 是拼完的提示词（人设 + 历史 + 注入资料）、`output` 是回答正文。
 - **判据（会话与用户）**：`session.id` / `user.id` 是 OTel 语义约定的标准名（Development），
