@@ -9,6 +9,7 @@ import io.github.claw4j.agent.audit.AuditEvent;
 import io.github.claw4j.agent.audit.AuditStatus;
 import io.github.claw4j.agent.audit.RunOutcome;
 import io.github.claw4j.agent.audit.ToolCallAudit;
+import io.github.claw4j.agent.observability.SessionBaggageSpanProcessor;
 import io.github.claw4j.agent.channel.ConversationDelivery;
 import io.github.claw4j.agent.channel.DeliveryTarget;
 import io.github.claw4j.agent.persona.AgentProperties;
@@ -523,7 +524,16 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                 try {
                     // 首字延迟：用户等的是第一个字，不是模型算完。这一段没有 span 覆盖的话，
                     // 「为什么半天才出字」只能靠客户端计时去猜。
+                    // 会话与用户直接写上：这一条 span 建在 ChatClient 之前，那时还没人往 baggage 里放。
+                    // 名字用 OTel 标准名，与 SessionBaggageSpanProcessor 一致（票 10）。
+                    //
+                    // 刻意**不** openScope：开了它就会成为 chat_client 的父，而「把用户原话写到根上」
+                    // 那一手取的是「当前 span」——父变成它以后，trace 级 input 就落到了 stream 上、
+                    // 真正那条 HTTP 根反而是空的。两个都是根下的孩子，各自看各自的。
                     Observation streamObservation = Observation.createNotStarted("claw4j.stream", observations)
+                            .highCardinalityKeyValue(SessionBaggageSpanProcessor.SESSION_ID, sessionId)
+                            .highCardinalityKeyValue(SessionBaggageSpanProcessor.USER_ID,
+                                    message.principal().userId())
                             .start();
                     long streamStartedAt = System.nanoTime();
                     AtomicLong firstChunkAt = new AtomicLong(0L);

@@ -8,6 +8,9 @@ import io.github.claw4j.domain.principal.Principal;
 import io.github.claw4j.domain.port.AgentPort;
 import io.github.claw4j.domain.port.InboundMessage;
 import io.github.claw4j.domain.port.OutboundMessage;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationHandler;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -359,6 +362,52 @@ class HttpChatChannelTest {
                 new HttpPrincipalResolver(properties),
                 properties,
                 null);
+    }
+
+    @Test
+    @DisplayName("流式线程上要接住 HTTP 那条 span：不接的话一轮在 trace 里裂成三段独立的根（票 11）")
+    void theHttpObservationReachesTheStreamWorker() throws Exception {
+        ObservationRegistry observations = ObservationRegistry.create();
+        // 一个 handler 都不挂时 registry 整体退化成 noop，getCurrentObservation 永远 null，
+        // 那样这条用例会「绿得莫名其妙」——挂一个什么都不做的，才等于部署里开了观测。
+        observations.observationConfig().observationHandler(new ObservationHandler<Observation.Context>() {
+
+            @Override
+            public boolean supportsContext(Observation.Context context) {
+                return true;
+            }
+        });
+        List<String> seenOn = new CopyOnWriteArrayList<>();
+        AgentPort agent = new AgentPort() {
+
+            @Override
+            public OutboundMessage reply(InboundMessage message) {
+                return OutboundMessage.of(message.chatId(), "答复");
+            }
+
+            @Override
+            public void stream(InboundMessage message, Consumer<OutboundMessage> onChunk) {
+                Observation current = observations.getCurrentObservation();
+                seenOn.add(current == null ? "none" : current.getContext().getName());
+            }
+        };
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            HttpChatChannel channel = new HttpChatChannel(agent, executor, io.github.claw4j.domain.port.MessageAudit.NONE, observations);
+            Observation parent = Observation.createNotStarted("http.server.requests", observations);
+            parent.start();
+            CompletableFuture<Void> future;
+            try (Observation.Scope ignored = parent.openScope()) {
+                // 控制器就是这么调的：scope 还开着的时候把活交给线程池。
+                future = channel.stream(inbound("在吗"), chunk -> { });
+            }
+            future.get(5, SECONDS);
+            parent.stop();
+            assertEquals(List.of("http.server.requests"), seenOn);
+        }
+        finally {
+            executor.shutdownNow();
+        }
     }
 
     // ---------------------------------------------------------------- 边界外的替身

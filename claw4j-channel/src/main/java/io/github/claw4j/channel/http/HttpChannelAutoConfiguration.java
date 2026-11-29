@@ -6,6 +6,7 @@ import io.github.claw4j.domain.port.MessageAudit;
 import io.github.claw4j.domain.port.Approvals;
 import io.github.claw4j.domain.port.SessionQuery;
 import io.github.claw4j.domain.question.QuestionGate;
+import io.micrometer.observation.ObservationRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -64,10 +65,13 @@ public class HttpChannelAutoConfiguration {
     @ConditionalOnMissingBean
     public HttpChatChannel httpChatChannel(AgentPort agentPort,
                                            @Qualifier(STREAM_EXECUTOR) Executor streamExecutor,
-                                           ObjectProvider<MessageAudit> messageAudit) {
+                                           ObjectProvider<MessageAudit> messageAudit,
+                                           ObjectProvider<ObservationRegistry> observations) {
         // 消息审计（ADR-0037 票 04）：HTTP 是唯一"答案随响应回去"的通道，
         // 出站那一行只在这里写得出来（ConversationDelivery 那一侧不推就不写）。
-        return new HttpChatChannel(agentPort, streamExecutor, messageAudit.getIfAvailable());
+        // 观测注册表只为把 HTTP span 带进流式线程，关着观测时它不存在，用 NOOP 顶上。
+        return new HttpChatChannel(agentPort, streamExecutor, messageAudit.getIfAvailable(),
+                observations.getIfAvailable(() -> ObservationRegistry.NOOP));
     }
 
     /**

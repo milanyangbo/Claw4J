@@ -12,6 +12,9 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
+
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -38,11 +41,17 @@ public class HttpChatChannel implements ChatChannel {
 
     private final Executor streamExecutor;
 
+    /**
+     * 只为把 servlet 线程上那条 HTTP observation 带到业务线程（见 {@link #stream}）。
+     * 没有观测时是 {@code NOOP}，取到的当前 observation 恒为 null，于是什么都不做。
+     */
+    private final ObservationRegistry observations;
+
     /** 消息审计（ADR-0037 票 04）。默认空实现：没有审计设施时不写消息行。 */
     private final MessageAudit messageAudit;
 
     public HttpChatChannel(AgentPort agentPort, Executor streamExecutor) {
-        this(agentPort, streamExecutor, MessageAudit.NONE);
+        this(agentPort, streamExecutor, MessageAudit.NONE, ObservationRegistry.NOOP);
     }
 
     /**
@@ -56,8 +65,20 @@ public class HttpChatChannel implements ChatChannel {
      * @param messageAudit 消息审计，null 时按空实现
      */
     public HttpChatChannel(AgentPort agentPort, Executor streamExecutor, MessageAudit messageAudit) {
+        this(agentPort, streamExecutor, messageAudit, ObservationRegistry.NOOP);
+    }
+
+    /**
+     * @param agentPort     真正干活的 agent
+     * @param streamExecutor 流式专用线程池（阻塞调用，不能占 Tomcat 线程）
+     * @param messageAudit  消息审计，可为 {@link MessageAudit#NONE}
+     * @param observations  观测注册表；用来把 HTTP 那条 span 带进业务线程
+     */
+    public HttpChatChannel(AgentPort agentPort, Executor streamExecutor, MessageAudit messageAudit,
+                           ObservationRegistry observations) {
         this.agentPort = Objects.requireNonNull(agentPort, "agentPort");
         this.streamExecutor = Objects.requireNonNull(streamExecutor, "streamExecutor");
+        this.observations = Objects.requireNonNull(observations, "observations");
         this.messageAudit = messageAudit == null ? MessageAudit.NONE : messageAudit;
     }
 
@@ -177,12 +198,19 @@ public class HttpChatChannel implements ChatChannel {
             }
         });
 
+        // 在这一刻（还是 servlet 线程）把当前 observation 抓住：它就是这个请求的 HTTP span。
+        // 不带过去的后果实测过——一轮 /api/chat/stream 在 trace 里裂成三段互不相干的根
+        // （http / claw4j.stream / chat_client），点开哪一段都看不全这一轮。
+        Observation parent = observations.getCurrentObservation();
         try {
             streamExecutor.execute(() -> {
                 worker.set(Thread.currentThread());
                 if (future.isCancelled()) {
                     return; // 提交之后、开跑之前就被取消
                 }
+                // 在新线程上把父 span 设成当前：之后这条链上创建的 span 才挂得回去。
+                try (Observation.Scope ignored = parent == null
+                        ? Observation.Scope.NOOP : parent.openScope()) {
                 try {
                     agentPort.stream(message, deliveredThenCounted);
                     if (delivered.get() && sawText.get()) {
@@ -198,6 +226,7 @@ public class HttpChatChannel implements ChatChannel {
                     if (!future.isCancelled()) {
                         future.completeExceptionally(error);
                     }
+                }
                 }
             });
         } catch (RejectedExecutionException exception) {
