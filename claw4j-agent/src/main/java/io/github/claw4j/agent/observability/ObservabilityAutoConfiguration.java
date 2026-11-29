@@ -11,6 +11,7 @@ import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.common.AttributesBuilder;
 import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
+import io.opentelemetry.instrumentation.reactor.v3_1.ContextPropagationOperator;
 import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.SdkTracerProviderBuilder;
@@ -280,6 +281,53 @@ public class ObservabilityAutoConfiguration {
             builder.put(DEPLOYMENT_ENV, properties.environment());
         }
         return builder.build();
+    }
+
+    /**
+     * reactor 链上的上下文传播（ADR-0044）：用官方的 {@code opentelemetry-reactor-3.1}，
+     * 一行 {@code registerOnEachOperator()}，不自己装配 accessor。
+     *
+     * <p><b>为什么需要它</b>：票 11 只做到「进线程池时设一次当前 span」，链上再跨一次线程
+     * （{@code publishOn} / {@code subscribeOn} / {@code flatMap}）就断。官方库接管的是 Reactor 的
+     * {@code onEachOperator}，之后新建的 span 自动挂回发起方那条 trace。
+     *
+     * <p><b>为什么是独立 bean 而不是塞进 BPP</b>：它注册的是**全局 hook**（对所有 reactor 链生效），
+     * 必须与容器同生共死——bean 的生命周期正好表达这一点，{@code close()} 里 {@code resetOnEachOperator()}
+     * 保证容器关掉后不会把 hook 留给同一 JVM 里的其他东西。
+     *
+     * <p>只在**至少一个出口配好**时装：没有 provider 就没有 span，传播也就没有对象。
+     * 不跟 {@code claw4j.observability.enabled} 单独走，是因为「开了观测但没配端点」时这一层是空转。
+     *
+     * @return 注册/注销 reactor hook 的收尾 bean
+     */
+    @Bean(destroyMethod = "close")
+    @Conditional(SinkConfiguredCondition.class)
+    public ReactorContextPropagation reactorContextPropagation() {
+        return new ReactorContextPropagation();
+    }
+
+    /**
+     * 注册 reactor 的全局上下文传播，容器关闭时注销。
+     *
+     * <p>官方库是 {@code -alpha} 线（稳定版停在 2021 年的 0.16.1，基线 api 0.16，不可用），
+     * 我们只调 {@code create} / {@code registerOnEachOperator} / {@code resetOnEachOperator} 三个方法
+     * ——代价与退场条件见 ADR-0044。
+     */
+    static final class ReactorContextPropagation implements AutoCloseable {
+
+        private final ContextPropagationOperator operator = ContextPropagationOperator.create();
+
+        ReactorContextPropagation() {
+            operator.registerOnEachOperator();
+            log.info("reactor 上下文传播已开（官方 opentelemetry-reactor-3.1）："
+                    + "publishOn / subscribeOn / flatMap 上新建的 span 会挂回父 span");
+        }
+
+        /** 注销 hook：不撤的话，同一 JVM 里其他 reactor 链会继续被包一层。 */
+        @Override
+        public void close() {
+            operator.resetOnEachOperator();
+        }
     }
 
     /**

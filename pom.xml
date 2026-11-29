@@ -59,9 +59,14 @@
         <testcontainers.version>1.21.4</testcontainers.version>
         <!-- OTel 的版本。Boot 4.1.2 的 BOM 指向 1.62.0，而本地仓库里那一份一个 jar 都没有，
              离线门禁会红。这里换整份 BOM，理由写在 dependencyManagement 里那条注释上。
-             1.49.0：`micrometer-tracing-bridge-otel:1.5.6` 要这个版本（它的 pom 依赖
-             opentelemetry-api 1.49.0）；留 1.35 会在运行期 NoSuchMethodError。 -->
-        <opentelemetry.version>1.49.0</opentelemetry.version>
+             1.68.0：官方 `opentelemetry-reactor-3.1:2.34.0-alpha` 的编译基线就是 api 1.68.0
+             （ADR-0044）；它同时高于 `micrometer-tracing-bridge-otel:1.5.6` 要的 1.49.0，
+             1.68 下现有 26+7 条观测测试实测全绿。 -->
+        <opentelemetry.version>1.68.0</opentelemetry.version>
+        <!-- 官方 reactor library instrumentation 的版本。整条 2.x 只有 -alpha（稳定版停在
+             2021 年的 0.16.1，基线 api 0.16，用不了），代价与退场条件见 ADR-0044。
+             它的编译基线是 opentelemetry-api 1.68.0，与上面那条属性是绑在一起的。 -->
+        <opentelemetry-instrumentation.version>2.34.0-alpha</opentelemetry-instrumentation.version>
         <!-- tracing 那一层。只引到 agent：模型/工具/advisor 的 observation 要变成 span，
              靠 bridge 提供的 ObservationHandler，而不是自己写一个。 -->
         <micrometer-tracing.version>1.5.6</micrometer-tracing.version>

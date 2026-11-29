@@ -217,6 +217,17 @@
             <artifactId>opentelemetry-exporter-otlp</artifactId>
         </dependency>
         <!--
+          reactor 链的上下文传播：官方 library instrumentation，用起来只有一行
+          `ContextPropagationOperator.create().registerOnEachOperator()`（ADR-0044）。
+          它替我们覆盖 `publishOn` / `subscribeOn` / `flatMap` 这类跨线程，不再靠「进线程池
+          手抓一次当前 span」。整条 2.x 只有 -alpha，原因与退场条件写在 ADR 里。
+        -->
+        <dependency>
+            <groupId>io.opentelemetry.instrumentation</groupId>
+            <artifactId>opentelemetry-reactor-3.1</artifactId>
+            <version>${opentelemetry-instrumentation.version}</version>
+        </dependency>
+        <!--
           tracing 那一层：Spring AI 的每条 observation 变成 span，走 bridge 的
           `OtelTracingObservationHandler`，不再自己写一个 handler。它带进
           `micrometer-tracing`（Tracer / Span 抽象），版本在根 pom 钉在 1.5.6——
