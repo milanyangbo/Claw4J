@@ -1134,6 +1134,11 @@ npx -y langfuse-lite sql "SELECT name,type,input,output FROM observations"
   一律当普通 span，看不出是一次模型调用还是一次检索。
 - **判据（内容）**：根 observation 的 `input` 是**用户原话**、`output` 是**最终答案**；generation 的
   `input` 是拼完的提示词（人设 + 历史 + 注入资料）、`output` 是回答正文。
+- **判据（会话与用户）**：`session.id` / `user.id` 是 OTel 语义约定的标准名（Development），
+  而且**每一层 span 都带**——不是只写在根上。做法是 ChatClient 那一层把它们放进 baggage，
+  `SessionBaggageSpanProcessor` 在新 span 开始时拷成属性。OTel 的 session 约定原文本就要求
+  session id 出现在该 session 生命期内产生的**所有** span 上。`remoteFields` 留空，所以这两个键
+  只在本进程内传播，不会随出站请求发给 MCP server。
 - **坑①：trace 级 input/output 只读根 observation。** 我们的根是 Boot 的 `http post /api/chat`，它自己
   不带业务语义，所以由 ChatClient 那一层在 `onStart` 存下父 span、`onStop` 把问与答写回去
   （`LlmContentObservationHandler#tagRoot`）。**症状**：trace 列表里 input/output 两列空着，而

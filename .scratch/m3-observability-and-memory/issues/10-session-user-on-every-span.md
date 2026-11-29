@@ -1,6 +1,6 @@
 # 10: session/user 落到每一个 span —— 换成 OTel 标准名，并逐 span 传播
 
-**Status:** open
+**Status:** resolved
 
 **What to build:** 把 `session.id` 与 `user.id` 写到**每一条 span** 上（现在只有根 span 有），
 键名从 Langfuse 私有键换成 OTel 语义约定名。不改埋点来源，不新增配置项。
@@ -56,12 +56,16 @@
 
 复核：2026-11-30 `./mvnw -o clean verify` 全绿。
 
+端到端（langfuse-lite，双出口）：一轮带工具的同步问答 **24 个 observation，24 个带 user、24 个带 session**
+（改造前同规模是 1/25）。
+
 ## 五、缺口（不勾进验收）
 
 - **异步/流式路径的 baggage 传播没有单独验**：端到端跑过同步路径与工具循环；流式要另跑
   `/api/chat/stream` 并确认 `claw4j.stream` 那条 span 上也带。归本票的后续动作。
-- **baggage 会跨进程传播**：对 MCP server 的 HTTP 调用会带 `baggage` 头。值都是假名与会话键，
-  但接外部 MCP 之前要按合规口径重新评估；需要时改成只在本进程内传播（自定义 context key）。
+- ~~baggage 会跨进程传播~~ **已解决**：`OtelBaggageManager` 的 `remoteFields` 传空列表，
+  这两个键只在本进程内传播，出站请求不带 `baggage` 头。接外部 MCP 时若要反过来（需要跨服务关联），
+  再把键注册进 `remoteFields`，并按合规口径评估。
 
 ## 六、落地记录（2026-11-30）
 
@@ -70,3 +74,11 @@
 - 新增 `SessionBaggageSpanProcessor`：`onStart` 读 `Baggage.fromContext(parentContext)`，
   两个键有值就写成 span 属性；`onEnd` 什么都不做。
 - 装配：`sdkTracerProvider` 里恒挂这个处理器（不随 Langfuse 开关变——标准属性对 Jaeger 同样有用）。
+
+**第一版没生效，根因不在以为的地方**：`OtelTracer` 用的是三参构造，底下 `BaggageManager` 是 NOOP，
+于是 `createBaggageInScope` 一点效果都没有，也不报错。症状很迷惑——根与 `chat_client` 上有值
+（那两处是显式写的），再往下一层全空。判据是把 baggage 的两个来源都打出来：`parentContext` 里
+空（`dbg.parent.empty=true`）、`Baggage.current()` 也空，才指向构造方式而不是传播。
+换成四参 `(tracer, context, eventPublisher, baggageManager)` 后 26 条全绿。
+**教训**：`Baggage.NOOP` 与 `ObservationRegistry.NOOP` 是同一种坑——空实现不报错，
+只能靠「哪一层开始不对」倒推。
