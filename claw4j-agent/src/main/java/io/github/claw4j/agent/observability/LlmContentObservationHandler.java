@@ -7,6 +7,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationView;
 import io.micrometer.observation.ObservationHandler;
 import io.micrometer.tracing.BaggageInScope;
 import io.micrometer.tracing.Span;
@@ -23,6 +24,7 @@ import org.springframework.ai.chat.observation.ChatModelObservationContext;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.tool.observation.ToolCallingObservationContext;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalDouble;
@@ -173,6 +175,14 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     /** Langfuse 的 observation 输出。 */
     static final String LF_OUTPUT = "langfuse.observation.output";
 
+    /**
+     * 首块到达的时刻。Langfuse 用它算 TTFT（流式）。
+     *
+     * <p>OTel 标准里没有这个属性——标准只有 {@code gen_ai.client.inference.time_to_first_chunk}
+     * 这个**指标**。所以这是 Langfuse 的映射，不是标准，别拿标准去核它。
+     */
+    static final String LF_COMPLETION_START = "langfuse.observation.completion_start_time";
+
     /** 会话键。Langfuse 按它把多轮问答串成一条 session；用的是 OTel 标准名，不是它的私有键。 */
     static final String ATTR_SESSION = SessionBaggageSpanProcessor.SESSION_ID;
 
@@ -196,6 +206,14 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      * 请求会继承上一个人的会话与用户——串号，而且查不出来。
      */
     private static final String BAGGAGE_SCOPE_KEY = LlmContentObservationHandler.class.getName() + ".baggageScope";
+
+    /**
+     * 这一轮的编号，挂在 observation context 上，供 {@code onStop} 找首块时间。
+     *
+     * <p>ChatClient 那一层从请求上下文里直接取；ChatModel 那一层取不到（它的 request 是 Prompt，
+     * 没有 context map），只能靠父 span 的 spanId 从 {@link #executionByClientSpan} 反查。
+     */
+    private static final String EXECUTION_KEY = LlmContentObservationHandler.class.getName() + ".executionId";
 
     private final Tracer tracer;
 
@@ -242,6 +260,12 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
         // 标准指标 gen_ai.client.inference.duration 要用真实耗时，而 Context 自己不带起止时间。
         if (context instanceof ChatModelObservationContext) {
             context.put(START_NANOS_KEY, System.nanoTime());
+            // 这一层是 generation，首块时间要写到它身上；而首块只有 ChatClientAgentPort 看得见。
+            // onStart 时 currentSpan() 还是父（chat_client）——这个时序在票 09 踩过，这里正面用。
+            String executionId = executionIdOf(context);
+            if (executionId != null) {
+                context.put(EXECUTION_KEY, executionId);
+            }
         }
         if (!(context instanceof ChatClientObservationContext)) {
             return;
@@ -267,6 +291,9 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
             Object executionId = client.getRequest().context().get(ContextKeys.EXECUTION_ID);
             if (executionId instanceof String id && !id.isBlank()) {
                 span.tag(ATTR_EXECUTION_ID, id);
+                // 两处都记：context 给这一层 onStop 收尾用，spanId 索引给下面 ChatModel 那一层查。
+                // 这一层 onStop 收尾时要清首块时间，所以自己也留一份。
+                context.put(EXECUTION_KEY, id);
             }
             Object principal = client.getRequest().context().get(ContextKeys.PRINCIPAL);
             if (principal instanceof Principal who && who.userId() != null && !who.userId().isBlank()) {
@@ -445,6 +472,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
             recordTokenUsage(model);
             recordDuration(context, model);
             recordCost(model, span);
+            tagCompletionStart(context, span);
         }
         if (context instanceof ChatClientObservationContext client) {
             if (langfuse && captureContent) {
@@ -453,6 +481,9 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
                 Span root = context.get(ROOT_SPAN_KEY) instanceof Span parent ? parent : span;
                 root.tag(LF_OUTPUT, truncate(answerTextOf(client)));
             }
+            // 这里**不**清首块时间：流式下这一层的 onStop 早于 ChatModel 的 onStop，
+            // 清了那一层就读到 null（实测）。过期由 FirstChunkTimes 自己按时间扫。
+
         }
         if (context instanceof ToolCallingObservationContext toolCall) {
             String result = toolCall.getToolCallResult();
@@ -637,6 +668,51 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
                 .tags(tags(modelNameOf(model), false))
                 .register(meters)
                 .record(seconds);
+    }
+
+    /**
+     * 顺着父链找到 ChatClient 那一层的请求上下文，取出 executionId。
+     *
+     * <p>为什么不能直接用 {@code tracer.currentSpan()}：流式时 ChatClient 的 scope 在它返回 Flux 时
+     * 就关了，ChatModel 订阅时当前 span 是一个中间层（实测叫 {@code stream}），不是 chat_client。
+     * 而 {@code parentObservation} 是显式挂上去的，与 scope 开没开无关——所以这条链在同步与流式下都一样。
+     *
+     * @param context 模型调用的上下文
+     * @return 这一轮的编号；不是从 ChatClient 进来的（测试、离线跑）为 null
+     */
+    private static String executionIdOf(Observation.Context context) {
+        ObservationView parent = context.getParentObservation();
+        // 上限只是防环：实测 advisor 链一层就能有 8 个以上，正常要走到 chat_client 得再多几层。
+        for (int depth = 0; depth < 64 && parent != null; depth++) {
+            Observation.ContextView view = parent.getContextView();
+            if (view instanceof ChatClientObservationContext client) {
+                Object id = client.getRequest().context().get(ContextKeys.EXECUTION_ID);
+                return id instanceof String value && !value.isBlank() ? value : null;
+            }
+            parent = view.getParentObservation();
+        }
+        return null;
+    }
+
+    /**
+     * 首块到达的时刻，落到 generation 上（Langfuse 用它算 TTFT）。
+     *
+     * <p>值来自 {@link FirstChunkTimes}：首块只有流式那一层看得见，而这一层在 {@code onStart}
+     * 已经按父 span 把 executionId 接过来了。没收到任何分块就不写——Langfuse 会把空值当「不是流式」，
+     * 而写一个编出来的时刻比空着更坏。
+     *
+     * @param context 观察上下文（取 {@link #EXECUTION_KEY}）
+     * @param span    这一条 generation 的 span
+     */
+    private void tagCompletionStart(Observation.Context context, Span span) {
+        if (!langfuse || !(context.get(EXECUTION_KEY) instanceof String executionId)) {
+            return;
+        }
+        Instant first = FirstChunkTimes.of(executionId);
+        if (first != null) {
+            // Instant.toString() 就是 ISO 8601（2026-11-30T00:34:38.123Z），Langfuse 要的正是这个。
+            span.tag(LF_COMPLETION_START, first.toString());
+        }
     }
 
     /**

@@ -11,6 +11,7 @@ import io.github.claw4j.agent.audit.AuditEvent;
 import io.github.claw4j.agent.audit.AuditStatus;
 import io.github.claw4j.agent.audit.RunOutcome;
 import io.github.claw4j.agent.audit.ToolCallAudit;
+import io.github.claw4j.agent.observability.FirstChunkTimes;
 import io.github.claw4j.agent.observability.ObservabilityProperties;
 import io.github.claw4j.agent.observability.SessionBaggageSpanProcessor;
 import io.github.claw4j.agent.channel.ConversationDelivery;
@@ -590,7 +591,11 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                             .content()
                             // 每一块都带 executionId：调用方可能只收到最后一块，收到中间块的也要能认出同一批
                             .doOnNext(chunk -> {
-                                firstChunkAt.compareAndSet(0L, System.nanoTime());
+                                if (firstChunkAt.compareAndSet(0L, System.nanoTime())) {
+                                    // 首块时刻要写到 generation 上（Langfuse 的 completion_start_time 用它算
+                                    // TTFT），而那条 span 在这一层拿不到，只能靠 executionId 接力。
+                                    FirstChunkTimes.mark(executionId);
+                                }
                                 log.debug("出站分块 chatId={} executionId={} chunk={}", message.chatId(), executionId, chunk);
                                 answer.append(chunk == null ? "" : chunk);
                                 String out = stripper.feed(chunk);
