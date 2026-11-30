@@ -24,7 +24,7 @@ M2 已经能在飞书里问答，但这条链路现在是**黑盒**：
 
 ## Solution
 
-十四张票，顺序有依赖（07–14 是 01 落地后按实际排障需要补的）：
+十六张票，顺序有依赖（07–16 是 01 落地后按实际排障需要补的）：
 
 | 票 | 事 | 依赖 | 状态 |
 | --- | --- | --- | --- |
@@ -42,6 +42,8 @@ M2 已经能在飞书里问答，但这条链路现在是**黑盒**：
 | 12 | reactor 上下文传播：用官方 opentelemetry-reactor-3.1 | 11 | resolved |
 | 13 | LLM 指标按 OTel GenAI 标准：token、时长、TTFT、成本 | 12 | resolved |
 | 14 | Langfuse 首字时刻：completion_start_time 写到 generation | 13 | resolved |
+| 15 | 确定性质量信号做成指标（检索命中、空答） | 14 | resolved |
+| 16 | 1% 采样的相关性评估：Langfuse Scores + OTel 事件 | 15 | open |
 
 ## 边界与判据
 

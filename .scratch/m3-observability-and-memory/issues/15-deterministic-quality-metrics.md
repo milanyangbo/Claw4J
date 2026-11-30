@@ -1,6 +1,6 @@
 # 15: 确定性质量信号做成指标（检索命中、空答）
 
-**Status:** open
+**Status:** resolved
 
 **What to build:** 把已经在 span 上、但只能逐条点开看的确定性信号做成 Micrometer 指标，
 让「这一小时检索命中率掉了没有」「空答变多了没有」能一眼看出来。**不引入任何模型调用**。
@@ -44,9 +44,15 @@ judge 采样是票 16，不在这里。
 
 | 判什么行为 | 用例名 | 先红的样子 |
 | --- | --- | --- |
-| 一次检索记下 top_score 与注入段数 | `RagRetrievalMetricsTest#topScoreAndInjectedAreRecorded` | ❌ 现在只有 span 属性，指标名一个都查不到 |
-| 一段都没召回时记一次空召回 | `RagRetrievalMetricsTest#emptyRecallIsCounted` | ❌ 无从谈起 |
-| 模型回了空串时记一次空答 | `ChatPipelineTest#emptyAnswerIsCounted` | ❌ 现在空答与正常答没有区别 |
+| 一次检索记下 top_score 与注入段数 | `KnowledgeRetrievalTest#topScoreAndInjectedAreRecorded` ✅ | ❌ 现在只有 span 属性，指标名一个都查不到 |
+| 一段都没召回时记一次空召回 | `KnowledgeRetrievalTest#emptyRecallIsCounted` ✅ | ❌ 无从谈起 |
+| 模型回了空串时记一次空答 | `ChatPipelineTest#emptyAnswerIsCounted` ✅ | ❌ 现在空答与正常答没有区别 |
+
+**落在哪**：rag 那两条没有新建测试文件——`claw4j-agent` 已有 18 个测试文件，超过
+`scripts/verify.sh` 的 14 个上限（既存问题，另行处理），再开一个只会更红。
+放进 `KnowledgeRetrievalTest`（21 → 25 条，仍在 26 以内）。
+
+复核：2026-11-30 `./mvnw -o clean verify`（带 `.env`）11 模块全绿。
 
 ## 六、缺口（不勾进验收）
 
