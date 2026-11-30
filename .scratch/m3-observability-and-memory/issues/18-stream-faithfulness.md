@@ -52,9 +52,10 @@
    但首帧常常也只有 role）。不补的话每轮多发一条空消息。
 3. **TTFT 只在「第一帧有文字」打点**（保持现在的口径）：`firstChunkAt.compareAndSet` 挪到
    取到非空文本之后，否则首帧空 content 会报出一个假的 1ms。
-4. 用一个 `AtomicReference<List<Document>>` 攒下原文（初值空列表）：每帧取一次
-   `documentsOfContext(response)`，取到就填上，收尾时整个传给 `evaluateQuality`。
-   存列表而不是存响应：真要的还是那几条文档，多留一个框架对象只会让「谁负责释放」变模糊。
+4. 用一个 `AtomicReference<List<Document>>` 攒下原文（初值空列表）：每帧看一眼，为空才去
+   `documentsFromContext(response)` 取——**第一个非空帧胜出**，之后不再覆盖；收尾时整个传给
+   `evaluateQuality`。存列表而不是存响应：真要的还是那几条文档，多留一个框架对象只会让
+   「谁负责释放」变模糊。
 5. `documentsOf`（非流式，读 metadata）与 `documentsOfContext`（流式，读 context）共用
    `documentsOfValue(Object)` 做「是不是 `List<Document>`」这一步判断。
 
@@ -76,7 +77,7 @@
 
 复核：2026-11-30 `./mvnw -o -pl claw4j-agent -am test -Dtest=ObservabilityTest,ChatPipelineTest`
 （先 `source .env`）全绿：49 run / 0 failure / 0 error；`./scripts/verify.sh` 也全绿
-（失败 0 / 错误 0 / 跳过 0，agent 20 文件 / 26 方法 / 67.4%）。
+（失败 0 / 错误 0 / 跳过 0，agent 20 文件 / 26 方法 / 67.5%）。
 
 反例验过一条，而且是本票最想钉的那条：把 `documentsOfContext(response)` 换回
 `documentsOf(response.chatResponse())`（即改读 metadata），**断流那个场景红**——带 finishReason
@@ -87,6 +88,10 @@
 `nonStreamingTurnHandsRetrievedDocumentsToEvaluation`，并把断流那个场景从 `hasSize(1)`
 改成比对正文（只数条数证明不了是那条原文）。反例：把 `documentsOf` 改成恒返回空列表，新用例红。
 同轮按评审清掉四处注释问题（变更史、过期 `@param`、Javadoc 里的 Markdown 加粗）。
+
+**第三次复评（同一天）**：指出测试文件里还留着上一轮被推翻的结论（生产注释改了、测试注释没改），
+以及「断流也不丢」这个 `@DisplayName` 名不副实——那条流是正常完成、只是没有 finishReason 帧，
+真断流（异常终止）根本走不到评估。注释与名字都改准了，后半条记进「缺口」。
 
 **第二次复评（同一天）**：上一轮我在「事实」里写下「metadata 被聚合器丢掉」，这次被要求就地验证——
 变异后只有断流那条红，说明带 finishReason 的帧 metadata 里**有**原文，我当初是被
@@ -107,5 +112,9 @@
     0.16s——说明空文本帧**到不了**这一层（被 `ToolCallingAdvisor` 那层处理掉了），
     首帧空 content 的场景在这条链上不成立。
   两条都是"改坏了也不红"的假覆盖，删掉；守卫本身留着，注释写成防御性，理由写在这里。
+- **真·断流不评估**：`evaluateQuality` 在 try 里、`blockLast()` 之后，异常终止的流走 catch 直接
+  重新抛出，评估一次都不跑。用例里那个「没有 finishReason 帧」的场景是**正常完成**的流，
+  不是异常终止——两者在票里被混着叫过「断流」，措辞已改准。要不要给半截答案判忠实度是产品问题
+  （半截答案本身就不完整，判出来的低分未必是模型的问题），本票不做。
 - **`no_context` 仍未计数**：断流+无检索两件事叠在一起时只能靠「忠实度没出现」推断。
   要不要加 `claw4j.quality.skipped{reason=no_context}` 另说，不在本票。

@@ -10,14 +10,15 @@ import io.opentelemetry.sdk.common.CompletableResultCode;
  * <p>为什么需要它：{@code Batch*Processor} 在队列满或导出失败时只往自己的日志里说一句，
  * 没有任何一个数——后端挂一小时，看板上是「这段时间没有请求」，真相是「数据全丢了」。
  *
- * <p>规则照 OTel SDK 自监控语义约定：按条数计而不是批次（一批 512 条失败，丢的是 512 条），
- * 重试由 exporter 内部完成所以只在最终结果上计一次，失败带 {@code error.type=rejected}
+ * <p>规则照 OTel semconv 的 SDK 自监控条目（{@code otel.sdk.exporter.*}，
+ * semantic-conventions 的 {@code otel/sdk} 一节）：按条数计而不是批次（一批 512 条失败，丢的是
+ * 512 条），重试由 exporter 内部完成所以只在最终结果上计一次，失败带 {@code error.type=rejected}
  * 而成功不许带。每条 signal 的名字与单位见 {@link Signal}。
  */
 final class ExportHealth {
 
     /**
-     * 一条自监控指标的固定四件套。两个 signal 各一份，改名只改这里。
+     * 一条自监控指标的固定四件套：名字、单位、组件类型、说明。改名只改这里。
      */
     enum Signal {
 

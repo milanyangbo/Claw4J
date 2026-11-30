@@ -136,15 +136,14 @@ class ObservabilityTest {
      *
      * <p>钉的是「原文从哪来」：{@code RetrievalAugmentationAdvisor.before()} 把
      * {@code rag_document_context} 放进 request context，{@code ChatModelStreamAdvisor} 再把这份
-     * context 复制到**每一帧**的 {@code ChatClientResponse} 上。所以流式读 {@code context()} 就有，
-     * 不必等带 finishReason 的帧——那种帧的 {@code ChatResponse.metadata} 里也拿不到：
-     * {@code after()} 写进去之后又被聚合器重建 ChatResponse 时丢掉了（2026-11-30 打印验过）。
+     * context 复制到每一帧的 {@code ChatClientResponse} 上，所以流式读 {@code context()} 就有。
      *
-     * <p>两种流写在一条用例里：正常收尾（末帧带 finishReason）与上游直接断（没有 finishReason）。
-     * 后者是这条读法存在的理由——改读 metadata 时它必红。
+     * <p>两种流写在一条用例里：正常收尾（末帧带 finishReason）与上游正常结束但一个 finishReason
+     * 帧都没给。后者是读 context 的理由——那种流里 {@code after()} 不跑，metadata 上没有原文，
+     * 改读 metadata 时正是它红（前一个场景不会红：那一帧的 metadata 里确实有）。
      */
     @Test
-    @DisplayName("流式这一轮把检索原文交给评估，断流也不丢（票 18）")
+    @DisplayName("流式这一轮把检索原文交给评估，没有 finishReason 帧时也不丢（票 18）")
     void streamingTurnHandsRetrievedDocumentsToEvaluation() {
         Document policy = new Document("退款政策第 3 条：七天无理由退货");
 
@@ -172,9 +171,9 @@ class ObservabilityTest {
     /**
      * 非流式那一轮走的是另一条读法：{@code ChatResponse.metadata}。
      *
-     * <p>它之所以成立，是因为这条路上没有 {@code ChatClientMessageAggregator} 重建响应——
-     * 流式那条才会被它把 metadata 丢掉。这条用例就是那个前提的守门人：哪天非流式也接上聚合器，
-     * 忠实度会静默不跑，只有这里会红。
+     * <p>它成立的前提是这条路上一定有 {@code after()}（非流式必然跑到），而流式只在带 finishReason
+     * 的帧上才有。这条用例是这个前提的守门人：哪天非流式那头不再跑 after，忠实度会静默不跑，
+     * 只有这里会红。
      */
     @Test
     @DisplayName("非流式这一轮也从 metadata 把检索原文交给评估（票 18）")

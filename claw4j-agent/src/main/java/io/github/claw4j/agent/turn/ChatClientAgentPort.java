@@ -505,7 +505,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                         .chatResponse();
                 text = cappedText(response);
                 recordEmptyAnswer(text, message.channel());
-                evaluateQuality(parsed.text(), text, executionId, documentsOf(response));
+                evaluateQuality(parsed.text(), text, executionId, documentsFromMetadata(response));
                 // 日志敢打全文，是因为脱敏已经在 Advisor 链上做完；哪天有人在链路之外打日志，
                 // 这里会立刻出现原始值。
                 log.debug("出站回答 chatId={} executionId={} text={}", message.chatId(), executionId, text);
@@ -618,11 +618,11 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
      * @param response 模型响应，可为 null
      * @return 检索段落；没有时为空列表
      */
-    private static List<Document> documentsOf(ChatResponse response) {
+    private static List<Document> documentsFromMetadata(ChatResponse response) {
         if (response == null || response.getMetadata() == null) {
             return List.of();
         }
-        return documentsOfValue(response.getMetadata().get(RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT));
+        return asDocuments(response.getMetadata().get(RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT));
     }
 
     /**
@@ -635,11 +635,11 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
      * @param response 流里的一帧，可为 null
      * @return 检索段落；没有时为空列表（对调用方，「没这个键」与「有键但空」都是没有原文）
      */
-    private static List<Document> documentsOfContext(ChatClientResponse response) {
+    private static List<Document> documentsFromContext(ChatClientResponse response) {
         if (response == null) {
             return List.of();
         }
-        return documentsOfValue(response.context().get(RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT));
+        return asDocuments(response.context().get(RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT));
     }
 
     /**
@@ -648,7 +648,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
      * @param value 存进去的那个对象，可能是任何东西（键是字符串约定的，没有类型保证）
      * @return 文档列表；不是列表时为空列表
      */
-    private static List<Document> documentsOfValue(Object value) {
+    private static List<Document> asDocuments(Object value) {
         if (!(value instanceof List<?> items)) {
             return List.of();
         }
@@ -698,8 +698,8 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                     long streamStartedAt = System.nanoTime();
                     AtomicLong firstChunkAt = new AtomicLong(0L);
                     // 检索原文在这一轮里的落脚点：doOnNext 里写、收尾时读，所以建在 try 外面。
-                    // 初值给空列表而不是 null：调用方只需要知道「有没有可判的原文」，多一种空值约定
-                    // 只会让收尾那一行再写一次三元。
+                    // 初值空列表，收尾只看「有没有」——所以「还没见到」与「见到了但没有原文」在这里
+                    // 是同一个结果；写入规则是**第一个非空帧胜出**，之后不再覆盖。
                     AtomicReference<List<Document>> retrievedDocuments = new AtomicReference<>(List.of());
                     try {
                     composer.compose(message, owner, sessionId, conversationKey, parsed.text(), executionId)
@@ -715,7 +715,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                                 // metadata 里也有原文），而在**断流**——after() 不跑，metadata 就没有；
                                 // context 由 ChatModelStreamAdvisor 逐帧复制，一帧就在。
                                 if (retrievedDocuments.get().isEmpty()) {
-                                    retrievedDocuments.set(documentsOfContext(response));
+                                    retrievedDocuments.set(documentsFromContext(response));
                                 }
                                 // textOf 用 null 表示「没有 generation」；这一层要的是「这一帧有没有正文」，
                                 // 空串兜底——收尾帧只有 finishReason，那不是没有回答，是没有更多正文。

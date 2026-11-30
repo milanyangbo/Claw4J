@@ -9,7 +9,7 @@ import java.util.Collection;
 
 /**
  * 给一个 OTLP 事件（logs）出口包一层计数：规则与缘由见 {@link ExportHealth}，
- * 这里只做 LogRecordExporter 的适配。质量分数走的就是这条出口。
+ * 这里只做 LogRecordExporter 的适配。
  *
  * <p>没有 {@link MeterRegistry} 时整层退化成直通。
  */
