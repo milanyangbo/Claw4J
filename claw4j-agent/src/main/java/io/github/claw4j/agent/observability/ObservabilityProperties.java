@@ -5,6 +5,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.Map;
+import java.util.OptionalDouble;
 
 /**
  * trace 导出的配置（P14）：通用的一个 OTLP HTTP 出口，加一组关于怎么导的旋钮，外加可选的 Langfuse 出口。
@@ -33,6 +35,10 @@ import java.util.Base64;
  * @param captureContent 要不要把提示词、思维链、工具入参与返回写进 span。默认开——本项目的排障
  *     完全依赖它们；生产上它们是业务数据，部署方应当按合规要求关掉
  * @param langfuse Langfuse 出口。不给就是关，见 {@link Langfuse}
+ * @param providerName 标准指标里 {@code gen_ai.provider.name} 的值。必填，且必须是标准枚举里的一个
+ *     （{@code deepseek} / {@code openai} / {@code anthropic} …）
+ * @param pricing 各模型的单价（{@code $/1M tokens}），用来算 {@code gen_ai.usage.cost}。空表示不算成本
+ *     ——宁可没有，也不写一个编出来的价
  */
 @ConfigurationProperties("claw4j.observability")
 public record ObservabilityProperties(Boolean enabled,
@@ -44,10 +50,15 @@ public record ObservabilityProperties(Boolean enabled,
                                       String serviceVersion,
                                       String environment,
                                       Boolean captureContent,
-                                      Langfuse langfuse) {
+                                      Langfuse langfuse,
+                                      String providerName,
+                                      Map<String, ModelPrice> pricing) {
 
     /** 默认服务名。与项目同名：后端里一眼能认出这一堆 span 是谁的。 */
     public static final String DEFAULT_SERVICE_NAME = "claw4j";
+
+    /** 默认 provider。项目当前接的是 DeepSeek，它也是标准枚举里的值（不是我们编的）。 */
+    public static final String DEFAULT_PROVIDER_NAME = "deepseek";
 
     /** 默认全采：单机部署下量本来就小，采样是等量大了才该做的取舍。 */
     public static final double DEFAULT_SAMPLE_RATIO = 1.0;
@@ -83,6 +94,9 @@ public record ObservabilityProperties(Boolean enabled,
         // 没写就是开：这一层是排障的眼睛，默认关掉的话第一次上生产就等于瞎了。
         captureContent = captureContent == null || captureContent;
         langfuse = langfuse == null ? Langfuse.disabled() : langfuse;
+        providerName = providerName == null || providerName.isBlank()
+                ? DEFAULT_PROVIDER_NAME : providerName.strip();
+        pricing = pricing == null ? Map.of() : Map.copyOf(pricing);
     }
 
     /**
@@ -91,7 +105,33 @@ public record ObservabilityProperties(Boolean enabled,
      * @return 全默认配置
      */
     public static ObservabilityProperties defaults() {
-        return new ObservabilityProperties(false, null, null, null, null, null, null, null, null, null);
+        return new ObservabilityProperties(false, null, null, null, null, null, null, null, null, null,
+                null, null);
+    }
+
+    /**
+     * 这一次调用花了多少钱（USD）。
+     *
+     * <p><b>没配价就没有</b>：{@link OptionalDouble#empty()} 表示「这个模型的单价不知道」，调用方据此
+     * **不写** {@code gen_ai.usage.cost}。不写 0，也不按别的模型的价估算——错的成本比没有成本更坏，
+     * 后者一眼看得出缺，前者会被当成真的。
+     *
+     * <p>单价单位是 {@code $/1M tokens}，与各家定价页一致；这里除一次 1e6。
+     *
+     * @param model        模型名（与 {@code gen_ai.request.model} 同一个值）
+     * @param inputTokens  输入 token 数
+     * @param outputTokens 输出 token 数
+     * @return 成本；模型未配置单价时为空
+     */
+    public OptionalDouble costOf(String model, long inputTokens, long outputTokens) {
+        if (model == null || model.isBlank()) {
+            return OptionalDouble.empty();
+        }
+        ModelPrice price = pricing.get(model);
+        if (price == null) {
+            return OptionalDouble.empty();
+        }
+        return OptionalDouble.of((inputTokens * price.input() + outputTokens * price.output()) / 1_000_000.0);
     }
 
     /**
@@ -130,6 +170,23 @@ public record ObservabilityProperties(Boolean enabled,
 
     private static String stripTrailingSlash(String value) {
         return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
+    }
+
+    /**
+     * 一个模型的单价，单位 {@code $/1M tokens}（与各家定价页一致）。
+     *
+     * <p>不设默认价：不同供应商、不同时间的价都不一样，写死一个会被当成真的。部署方按自己的合同填。
+     *
+     * @param input  输入（prompt）每百万 token 的价格
+     * @param output 输出（completion）每百万 token 的价格
+     */
+    public record ModelPrice(Double input, Double output) {
+
+        /** 负价没有意义；null 当 0，但整个模型没出现在 map 里时仍然是「不知道」。 */
+        public ModelPrice {
+            input = input == null ? 0.0 : Math.max(0.0, input);
+            output = output == null ? 0.0 : Math.max(0.0, output);
+        }
     }
 
     /**

@@ -3,6 +3,8 @@ package io.github.claw4j.agent.observability;
 import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.domain.principal.Principal;
 import io.github.claw4j.model.observation.ModelReasoning;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationHandler;
@@ -23,6 +25,7 @@ import org.springframework.ai.tool.observation.ToolCallingObservationContext;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalDouble;
 
 /**
  * 把「这一轮问了什么、发给模型的是什么、模型想了什么、工具收到了什么」挂到 span 上，并记 token 用量。
@@ -115,8 +118,46 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      */
     static final String CONTEXT_TOOL_FAILURE = LlmContentObservationHandler.class.getName() + ".toolFailure";
 
-    /** 约定名：token 用量直方图。名字与标签按 OTel GenAI 语义约定，现成的看板能直接认。 */
-    private static final String METRIC_TOKEN_USAGE = "gen_ai.client.token.usage";
+    // ---- 指标（票 13）：名字、单位、桶全按 OTel GenAI 语义约定 ----
+    //
+    // 为什么不用 gen_ai.client.token.usage 那个旧名：标准已经从它迁到
+    // `gen_ai.client.inference.usage.*`（Counter）与 `gen_ai.client.inference.operation.*`（Histogram），
+    // 旧名在新文档里不再出现。自己编一套的代价是：现成的看板、告警模板、Collector 处理器都不认。
+
+    /** 输入 token 用量：标准 Counter，单位 {@code {token}}。 */
+    private static final String METRIC_INPUT_TOKENS = "gen_ai.client.inference.usage.input_tokens";
+
+    /** 输出 token 用量：标准 Counter，单位 {@code {token}}。 */
+    private static final String METRIC_OUTPUT_TOKENS = "gen_ai.client.inference.usage.output_tokens";
+
+    /** 单次调用的输入 token 分布：标准 Histogram，单位 {@code {token}}。 */
+    private static final String METRIC_INPUT_TOKENS_DIST = "gen_ai.client.inference.operation.input_tokens";
+
+    /** 单次调用的输出 token 分布：标准 Histogram，单位 {@code {token}}。 */
+    private static final String METRIC_OUTPUT_TOKENS_DIST = "gen_ai.client.inference.operation.output_tokens";
+
+    /** 推理时长：标准 Histogram，单位 {@code s}。Spring AI 的 {@code gen_ai.client.operation} 不是标准名。 */
+    private static final String METRIC_INFERENCE_DURATION = "gen_ai.client.inference.duration";
+
+    /** 标准给的 token 分布桶。 */
+    private static final double[] TOKEN_BUCKETS = {
+            1, 4, 16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864
+    };
+
+    /** 标准给的时长桶（秒）。用 double 而不是 Duration：Micrometer 的 Timer 单位固定为 seconds，
+     *  改成 DistributionSummary 才能把 baseUnit 写成标准要求的 {@code s}。 */
+    private static final double[] DURATION_BUCKETS = {
+            0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60
+    };
+
+    /** 标准要求必填的 operation 名。这一层处理的是 chat。 */
+    private static final String OPERATION_NAME = "chat";
+
+    /** 这一轮开始的纳秒时间。{@code Observation.Context} 自己没有 start/stop，只能自己记。 */
+    private static final String START_NANOS_KEY = LlmContentObservationHandler.class.getName() + ".startNanos";
+
+    /** Langfuse 的成本属性。OTel 标准没有 cost（价格不是技术事实），这是 Langfuse 的映射。 */
+    private static final String LF_COST = "gen_ai.usage.cost";
 
     // ---- Langfuse（票 09）----
     //
@@ -167,18 +208,23 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     /** 要不要额外写一份 {@code langfuse.*}。只在 Langfuse 出口真的会导时为真。 */
     private final boolean langfuse;
 
+    /** 配置：模型单价（算成本）与 provider 名（标准指标必填标签）。 */
+    private final ObservabilityProperties properties;
+
     /**
      * @param tracer         桥接出来的 tracer
      * @param meters         指标注册表，可为 null
      * @param captureContent 是否记录提示词 / 思维链 / 工具内容
      * @param langfuse       是否额外写 {@code langfuse.*} 那一套键
+     * @param properties     配置（模型单价、provider 名）
      */
     public LlmContentObservationHandler(Tracer tracer, MeterRegistry meters, boolean captureContent,
-                                        boolean langfuse) {
+                                        boolean langfuse, ObservabilityProperties properties) {
         this.tracer = tracer;
         this.meters = meters;
         this.captureContent = captureContent;
         this.langfuse = langfuse;
+        this.properties = properties;
     }
 
     /**
@@ -193,6 +239,10 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      */
     @Override
     public void onStart(Observation.Context context) {
+        // 标准指标 gen_ai.client.inference.duration 要用真实耗时，而 Context 自己不带起止时间。
+        if (context instanceof ChatModelObservationContext) {
+            context.put(START_NANOS_KEY, System.nanoTime());
+        }
         if (!(context instanceof ChatClientObservationContext)) {
             return;
         }
@@ -393,6 +443,8 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
                 span.tag(LF_OUTPUT, truncate(completionTextOf(model.getResponse())));
             }
             recordTokenUsage(model);
+            recordDuration(context, model);
+            recordCost(model, span);
         }
         if (context instanceof ChatClientObservationContext client) {
             if (langfuse && captureContent) {
@@ -528,41 +580,119 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     }
 
     /**
-     * 记一条 token 用量直方图：{@value #METRIC_TOKEN_USAGE}。
+     * 记 token：两个标准 Counter + 两个标准 Histogram。
      *
-     * <p>为什么要单独记：span 上的 {@code gen_ai.usage.*} 只能一条 trace 一条 trace 地看，
-     * 算不了「这个模型今天花了多少」「哪个用户最贵」——那是直方图的活。
+     * <p>为什么两类都发：Counter 回答「今天花了多少」，Histogram 回答「单次调用多大」。
+     * 标准把它们分开定义，并且明确说不要用直方图去加总量。
      *
      * @param model 模型调用观察上下文
      */
     private void recordTokenUsage(ChatModelObservationContext model) {
-        if (meters == null || model.getResponse() == null || model.getResponse().getMetadata() == null) {
-            return;
-        }
-        Usage usage = model.getResponse().getMetadata().getUsage();
+        Usage usage = usageOf(model);
         if (usage == null) {
             return;
         }
-        String modelName = model.getResponse().getMetadata().getModel();
-        recordTokens("input", usage.getPromptTokens(), modelName);
-        recordTokens("output", usage.getCompletionTokens(), modelName);
+        String modelName = modelNameOf(model);
+        recordTokens(METRIC_INPUT_TOKENS, METRIC_INPUT_TOKENS_DIST, usage.getPromptTokens(), modelName);
+        recordTokens(METRIC_OUTPUT_TOKENS, METRIC_OUTPUT_TOKENS_DIST, usage.getCompletionTokens(), modelName);
     }
 
     /**
-     * 记一档 token。
+     * 记一档 token 的用量与分布。
      *
-     * @param kind   {@code input} 或 {@code output}
-     * @param tokens 数量，可为 null（这一轮没有数，不记 0——0 会被读成「没花钱」）
-     * @param model  模型名，可为 null
+     * @param counterName   标准 counter 名
+     * @param histogramName 标准 histogram 名
+     * @param tokens        数量，可为 null（这一轮没有数就不记 0——0 会被读成「没花钱」）
+     * @param model         模型名
      */
-    private void recordTokens(String kind, Integer tokens, String model) {
-        if (tokens == null || tokens <= 0) {
+    private void recordTokens(String counterName, String histogramName, Integer tokens, String model) {
+        if (meters == null || tokens == null || tokens <= 0) {
             return;
         }
-        meters.summary(METRIC_TOKEN_USAGE,
-                        "gen_ai.token.type", kind,
-                        "gen_ai.request.model", model == null || model.isBlank() ? "unknown" : model)
-                .record(tokens);
+        String[] tags = tags(model, true);
+        Counter.builder(counterName).baseUnit("{token}").tags(tags).register(meters).increment(tokens);
+        DistributionSummary.builder(histogramName).baseUnit("{token}")
+                .serviceLevelObjectives(TOKEN_BUCKETS).tags(tags).register(meters).record(tokens);
+    }
+
+    /**
+     * 这次推理花了多久：标准 {@code gen_ai.client.inference.duration}。
+     *
+     * <p>与 Spring AI 自己那个 {@code gen_ai.client.operation} 并存：那个不是标准名，
+     * 改框架的实现不在我们这儿；标准名由这一层补。
+     *
+     * @param context 观察上下文（起止时间由 onStart 存下）
+     * @param model   模型调用上下文（取模型名做标签）
+     */
+    private void recordDuration(Observation.Context context, ChatModelObservationContext model) {
+        if (meters == null || !(context.get(START_NANOS_KEY) instanceof Long startNanos)) {
+            return;
+        }
+        // 用 DistributionSummary 而不是 Timer：Micrometer 的 Timer 单位固定 "seconds"，改不了；
+        // 标准要 UCUM 的 "s"，差一个单位名，按单位匹配的看板就认不出来。
+        double seconds = (System.nanoTime() - startNanos) / 1_000_000_000.0;
+        DistributionSummary.builder(METRIC_INFERENCE_DURATION)
+                .baseUnit("s")
+                .serviceLevelObjectives(DURATION_BUCKETS)
+                .tags(tags(modelNameOf(model), false))
+                .register(meters)
+                .record(seconds);
+    }
+
+    /**
+     * 这一轮花了多少钱：写 Langfuse 的 {@code gen_ai.usage.cost}。
+     *
+     * <p><b>这不是 OTel 标准</b>（标准里没有 cost，价格不是技术事实），是 Langfuse 的映射。
+     * 没配价的模型不写：0 会被读成「免费」，比空着更坏。
+     *
+     * @param model 模型调用上下文
+     * @param span  这一段 span
+     */
+    private void recordCost(ChatModelObservationContext model, Span span) {
+        Usage usage = usageOf(model);
+        if (usage == null) {
+            return;
+        }
+        long input = usage.getPromptTokens() == null ? 0 : usage.getPromptTokens();
+        long output = usage.getCompletionTokens() == null ? 0 : usage.getCompletionTokens();
+        OptionalDouble cost = properties.costOf(modelNameOf(model), input, output);
+        cost.ifPresent(value -> span.tag(LF_COST, value));
+    }
+
+    private static Usage usageOf(ChatModelObservationContext model) {
+        if (model.getResponse() == null || model.getResponse().getMetadata() == null) {
+            return null;
+        }
+        return model.getResponse().getMetadata().getUsage();
+    }
+
+    private static String modelNameOf(ChatModelObservationContext model) {
+        String name = model.getResponse() == null || model.getResponse().getMetadata() == null
+                ? null : model.getResponse().getMetadata().getModel();
+        return name == null || name.isBlank() ? "unknown" : name;
+    }
+
+    /**
+     * 标准要求的标签。
+     *
+     * @param model        模型名
+     * @param withModality 是否带 {@code gen_ai.token.modality}——标准只要求 usage 计数器带，
+     *                     直方图故意不按模态拆（跨模态百分位不可加）
+     * @return 成对的 key/value
+     */
+    private String[] tags(String model, boolean withModality) {
+        List<String> tags = new ArrayList<>(8);
+        tags.add("gen_ai.operation.name");
+        tags.add(OPERATION_NAME);
+        tags.add("gen_ai.provider.name");
+        tags.add(properties.providerName());
+        tags.add("gen_ai.request.model");
+        tags.add(model);
+        if (withModality) {
+            tags.add("gen_ai.token.modality");
+            tags.add("text");
+        }
+        return tags.toArray(String[]::new);
     }
 
     /**

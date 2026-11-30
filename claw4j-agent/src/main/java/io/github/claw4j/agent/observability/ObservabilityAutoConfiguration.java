@@ -227,7 +227,7 @@ public class ObservabilityAutoConfiguration {
             registry.observationConfig()
                     .observationHandler(new DefaultTracingObservationHandler(tracer))
                     .observationHandler(new LlmContentObservationHandler(tracer, meters,
-                            properties.captureContent(), properties.langfuse().exporting()))
+                            properties.captureContent(), properties.langfuse().exporting(), properties))
                     // 日志侧：把 traceId / spanId 塞进 MDC，一行日志就能拿到去 Jaeger 查的钥匙。
                     .observationHandler(new TraceIdMdcHandler(tracer));
             // 装了几个、往哪儿导要说得出来：这一层出过「silently 没装上」的坑（判空用 isNoop 那次），

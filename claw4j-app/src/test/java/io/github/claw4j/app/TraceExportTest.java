@@ -185,7 +185,8 @@ class TraceExportTest {
         String base = "http://127.0.0.1:" + collector.getAddress().getPort();
         ObservabilityProperties properties = new ObservabilityProperties(true, base, "claw4j-test", 1.0,
                 Duration.ofSeconds(5), 64, "1.2.3", "test", true,
-                new ObservabilityProperties.Langfuse(true, base, "pk-lf-test", "sk-lf-test"));
+                new ObservabilityProperties.Langfuse(true, base, "pk-lf-test", "sk-lf-test"),
+                null, null);
         SdkTracerProvider provider = new ObservabilityAutoConfiguration().sdkTracerProvider(properties);
         try {
             var span = provider.get("io.github.claw4j").spanBuilder("spring_ai chat_client").startSpan();
@@ -224,12 +225,12 @@ class TraceExportTest {
         return new ObservabilityProperties(true,
                 "http://127.0.0.1:" + collector.getAddress().getPort(),
                 "claw4j-test", sampleRatio, Duration.ofSeconds(5), 64,
-                "1.2.3", "test", true, null);
+                "1.2.3", "test", true, null, null, null);
     }
 
     private static ObservabilityProperties propertiesOf(String endpoint) {
         return new ObservabilityProperties(true, endpoint, "claw4j", 1.0, Duration.ofSeconds(5), 64,
-                "", "", true, null);
+                "", "", true, null, null, null);
     }
 
     /**

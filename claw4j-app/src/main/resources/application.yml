@@ -704,3 +704,14 @@ management:
     tags:
       # 每个指标都带这个标签：以后接了第二个服务，数据不会混在一起。
       application: claw4j
+    distribution:
+      # 分位数直方图：不加这一行，/actuator/metrics 只有 count/total/max，算不出 P95/P99。
+      # 名字按 OTel GenAI 语义约定，不是我们起的。
+      percentiles-histogram:
+        gen_ai.client.inference.duration: true
+        gen_ai.client.inference.time_to_first_chunk: true
+        gen_ai.client.inference.operation.input_tokens: true
+        gen_ai.client.inference.operation.output_tokens: true
+      percentiles:
+        gen_ai.client.inference.duration: 0.5,0.95,0.99
+        gen_ai.client.inference.time_to_first_chunk: 0.5,0.95,0.99

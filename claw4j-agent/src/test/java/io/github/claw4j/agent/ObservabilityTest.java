@@ -7,6 +7,7 @@ import io.github.claw4j.agent.audit.ToolCallAudit;
 import io.github.claw4j.model.usage.MeteredChatModel;
 import io.github.claw4j.agent.observability.LlmContentObservationHandler;
 import io.github.claw4j.agent.observability.MeteredToolCallback;
+import io.github.claw4j.agent.observability.ObservabilityProperties;
 import io.github.claw4j.agent.observability.SessionBaggageSpanProcessor;
 import io.github.claw4j.agent.observability.ObservabilityAutoConfiguration;
 import io.github.claw4j.agent.turn.TaskLauncher;
@@ -490,7 +491,8 @@ class ObservabilityTest {
         ObservationRegistry registry = ObservationRegistry.create();
         registry.observationConfig()
                 .observationHandler(new DefaultTracingObservationHandler(tracer))
-                .observationHandler(new LlmContentObservationHandler(tracer, null, true, langfuse));
+                .observationHandler(new LlmContentObservationHandler(tracer, null, true, langfuse,
+                        ObservabilityProperties.defaults()));
 
         Prompt prompt = new Prompt(List.of(new UserMessage("上周成交额多少")));
         ChatClientRequest request = new ChatClientRequest(prompt, Map.of(

@@ -789,7 +789,8 @@ public class AgentAutoConfiguration {
                                ModelProperties model,
                                Elevations elevations,
                                ObjectProvider<io.github.claw4j.domain.port.MessageAudit> messageAudit,
-                               ObjectProvider<ObservationRegistry> observations) {
+                               ObjectProvider<ObservationRegistry> observations,
+                               ObjectProvider<io.micrometer.core.instrument.MeterRegistry> meters) {
         // 投递走 ObjectProvider 而不是直接注入：没配推送实现时它是缺席而不是失败，
         // 门照常住着，只是结果只从请求里回去（ADR-0027：没有一个可推的地址就不推）。
         // 额度不在这条链上了——它是目标的属性（ADR-0027 决定五）。
@@ -821,6 +822,8 @@ public class AgentAutoConfiguration {
                 .messageAudit(messageAudit.getIfAvailable())
                 // 流式的首字延迟（claw4j.stream）：模型 span 量不到用户等到第一个字的那段时间。
                 .observations(observations.getIfAvailable(() -> ObservationRegistry.NOOP))
+                // 标准指标 gen_ai.client.inference.time_to_first_chunk 要用它；没有就只记 span。
+                .meters(meters.getIfAvailable())
                 .clock(Clock.systemUTC())
                 .build();
     }

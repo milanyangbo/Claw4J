@@ -1,6 +1,8 @@
 package io.github.claw4j.agent.turn;
 
 import java.util.concurrent.atomic.AtomicLong;
+import io.micrometer.core.instrument.DistributionSummary;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.observation.Observation;
 import io.github.claw4j.agent.approval.Elevations;
@@ -9,6 +11,7 @@ import io.github.claw4j.agent.audit.AuditEvent;
 import io.github.claw4j.agent.audit.AuditStatus;
 import io.github.claw4j.agent.audit.RunOutcome;
 import io.github.claw4j.agent.audit.ToolCallAudit;
+import io.github.claw4j.agent.observability.ObservabilityProperties;
 import io.github.claw4j.agent.observability.SessionBaggageSpanProcessor;
 import io.github.claw4j.agent.channel.ConversationDelivery;
 import io.github.claw4j.agent.channel.DeliveryTarget;
@@ -118,6 +121,12 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
      */
     private final ObservationRegistry observations;
 
+    /** 指标注册表。只用来记标准指标 {@code gen_ai.client.inference.time_to_first_chunk}。 */
+    private final MeterRegistry meters;
+
+    /** 供应商名，标准指标 {@code gen_ai.provider.name} 的值。 */
+    private final String providerName;
+
     /**
      * 只连 ChatClient 的门：无压缩、无投递、无观测、无审计。
      *
@@ -143,6 +152,9 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         this.agentId = builder.agentId;
         this.messageAudit = builder.messageAudit == null ? MessageAudit.NONE : builder.messageAudit;
         this.observations = builder.observations;
+        this.meters = builder.meters;
+        this.providerName = builder.providerKey == null || builder.providerKey.isBlank()
+                ? ObservabilityProperties.DEFAULT_PROVIDER_NAME : builder.providerKey;
     }
 
     /**
@@ -179,6 +191,8 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
 
         private MessageAudit messageAudit = MessageAudit.NONE;
         private ObservationRegistry observations = ObservationRegistry.NOOP;
+
+    private MeterRegistry meters;
         private Clock clock = Clock.systemUTC();
 
         private Builder(ChatClient chatClient) {
@@ -249,6 +263,17 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
          */
         public Builder observations(ObservationRegistry value) {
             this.observations = value == null ? ObservationRegistry.NOOP : value;
+            return this;
+        }
+
+        /**
+         * 指标注册表。给了才记标准指标 {@code gen_ai.client.inference.time_to_first_chunk}。
+         *
+         * @param value 指标注册表，可为 null（不记指标）
+         * @return 这个 builder
+         */
+        public Builder meters(MeterRegistry value) {
+            this.meters = value;
             return this;
         }
 
@@ -495,6 +520,28 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                 message.direct()));
     }
 
+    /**
+     * 标准指标 {@code gen_ai.client.inference.time_to_first_chunk}：首 chunk 的等待时间。
+     *
+     * <p>名字、单位、桶都按 OTel GenAI 语义约定；标准明确要求「没收到任何 chunk 不上报」，
+     * 所以调用点只在 {@code first > 0} 时进来。
+     *
+     * @param nanos 从开始到首 chunk 的纳秒数
+     */
+    private void recordTimeToFirstChunk(long nanos) {
+        if (meters == null) {
+            return;
+        }
+        DistributionSummary.builder("gen_ai.client.inference.time_to_first_chunk")
+                // Timer 的单位固定 "seconds"，标准要 "s"；用 DistributionSummary 才能带对单位。
+                .baseUnit("s")
+                .serviceLevelObjectives(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60)
+                .tags("gen_ai.operation.name", "chat",
+                        "gen_ai.provider.name", providerName)
+                .register(meters)
+                .record(nanos / 1_000_000_000.0);
+    }
+
     /** 真正的流式那一轮。锁由 {@link #stream} 拿——放在这里就晚了，run 已经开出来了。 */
     private void streamInLane(InboundMessage message, Consumer<OutboundMessage> onChunk) {
         String owner = SessionKeys.ownerOf(message.principal());
@@ -565,6 +612,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                         if (first > 0L) {
                             streamObservation.highCardinalityKeyValue("claw4j.stream.first_chunk_ms",
                                     String.valueOf((first - streamStartedAt) / 1_000_000L));
+                            recordTimeToFirstChunk(first - streamStartedAt);
                         }
                         streamObservation.stop();
                     }
