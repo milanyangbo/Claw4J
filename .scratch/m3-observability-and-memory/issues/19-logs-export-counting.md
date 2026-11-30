@@ -28,8 +28,9 @@ logs 出口没有对应的一份。质量分数那条事件走的就是 logs（`
 
 ## 做什么
 
-1. 新增与 `ExportHealthSpanExporter` 对称的 `LogRecordExporter` 装饰器：按**条数**计，
-   只在最终结果上计一次（重试由 exporter 内部完成，中间失败不记）。
+1. 把两个出口**共用**的计数规则抽成 `ExportHealth`（一对计数器 + `record(result, count)`）：
+   按**条数**计、只在最终结果上计一次（重试由 exporter 内部完成，中间失败不记）、
+   失败带 `error.type=rejected`、成功不许带。两个装饰器于是只剩类型适配与各自的指标名。
 2. 标签 `otel.component.type=otlp_http_log_record_exporter`、
    `otel.component.name=otlp_http_log_record_exporter/0`；失败带 `error.type=rejected`。
 3. `sdkLoggerProvider` 里用它包住 `OtlpHttpLogRecordExporter`；没有 `MeterRegistry` 时直通。
@@ -46,8 +47,14 @@ logs 出口没有对应的一份。质量分数那条事件走的就是 logs（`
 并进 `GenAiMetricsTest`（票 17 那五条就在这里），不新开测试文件。
 
 复核：2026-11-30 `./mvnw -o -pl claw4j-agent -am test -Dtest=GenAiMetricsTest`
-全绿（15 run / 0 failure / 0 error）；反例验过一条——把 `succeeded.increment(count)` 改成
+全绿（15 run / 0 failure / 0 error），`./scripts/verify.sh` 全绿
+（失败 0 / 错误 0 / 跳过 0）；反例验过一条——把 `succeeded.increment(count)` 改成
 `increment()`（恒 1），`logExportCountsRecordsNotBatches` 红在期望 3.0。
+
+**2026-11-30 代码评审后补的**：评审指出两条——(a) 票面没有上游检索记录，补进了「事实」第 1 条；
+(b) 两个装饰器（span / logs）几乎逐字重复，于是把计数规则抽成 `ExportHealth`，
+`ExportHealthSpanExporter` 与 `ExportHealthLogRecordExporter` 各自只剩 `wrap` + `export` 三行。
+重构后 `GenAiMetricsTest` 15 条仍全绿（span 那 5 条与 logs 那 4 条都没动断言）。
 
 **一处踩坑记在这里**：`-pl claw4j-agent` 不带 `-am` 时，`claw4j-model` 从 `~/.m2` 的旧 jar 解析，
 `LlmContentObservationHandler` 找不到 `ModelReasoning`，6 条老用例报 `NoClassDefFoundError`。
@@ -59,3 +66,8 @@ logs 出口没有对应的一份。质量分数那条事件走的就是 logs（`
   告警规则不能写「absent 即故障」，要写「有日志出口时 `error.type=rejected` 的速率」。
 - **队列满的丢弃仍不可见**：与 span 那条同因——`BatchLogRecordProcessor` 队列满只打 WARN，
   SDK 没有公开的丢弃计数接口。要精确数只能上 collector 看 `otelcol_*`。
+- **partial success 会被算成成功**：OTLP 允许「服务端收下了但拒了一部分」
+  （`rejected_log_records`），而 `OtlpHttpLogRecordExporter` 对这种情况返回的
+  `CompletableResultCode` 仍是成功，于是被记进 `exported` 那一份、不带 `error.type`——
+  semconv 要求这种记录 MUST 计入失败。「丢了一部分分数」依然看不见。要修得读 exporter 的
+  响应体，`CompletableResultCode` 不带这个信息，不在本票范围。

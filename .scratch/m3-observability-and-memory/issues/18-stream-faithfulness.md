@@ -15,11 +15,15 @@
 
 ## 事实（`spring-ai-client-chat:2.0.2` / `spring-ai-rag:2.0.2` 源码 + 官方文档核对）
 
-- **原文丢在哪一步**：`DefaultChatClient.DefaultStreamResponseSpec#content()` 的实现是
-  `chatResponse().map(取文本).filter(StringUtils::hasLength)`。而 `RetrievalAugmentationAdvisor.after()`
-  把 `DOCUMENT_CONTEXT` 写进 `ChatResponse.metadata`，`after()` 又只在
-  `AdvisorUtils.onFinishReason()` 为真时被调（`BaseAdvisor#adviseStream`）——那一帧只带
-  finishReason、文本为空，**正好被上面那个 filter 扔掉**。
+- **流式的原文丢在哪一步（两层）**：`content()` 的实现是
+  `chatResponse().map(取文本).filter(StringUtils::hasLength)`，带 finishReason、正文为空的收尾帧
+  被它滤掉；而 `RetrievalAugmentationAdvisor.after()` 又只在 `AdvisorUtils.onFinishReason()` 为真时
+  才被调（`BaseAdvisor#adviseStream`），原文就写在那一帧上。更狠的是即使拿到了那一帧，
+  `ChatResponse.metadata` 里的原文也已经被 `ChatClientMessageAggregator` 重建响应时丢掉
+  （2026-11-30 打印实测：只剩 `id / usage / rateLimit`）。
+- **非流式为什么读 metadata 就够**：那条路是 `ChatModelCallAdvisor`，没有聚合器重建响应，
+  `after()` 写进 metadata 的原文留得住。所以同一个 `DOCUMENT_CONTEXT`，两条路的读法不同：
+  非流式读 metadata，流式只能读 `context()`。
 - **更稳的读法在 `context()` 里**：`ChatModelStreamAdvisor#adviseStream` 给**每一帧**都建
   `ChatClientResponse.builder().context(Map.copyOf(chatClientRequest.context()))`，而
   `DOCUMENT_CONTEXT` 是 `RetrievalAugmentationAdvisor.before()` 放进 context 的 →
@@ -45,10 +49,11 @@
    但首帧常常也只有 role）。不补的话每轮多发一条空消息。
 3. **TTFT 只在「第一帧有文字」打点**（保持现在的口径）：`firstChunkAt.compareAndSet` 挪到
    取到非空文本之后，否则首帧空 content 会报出一个假的 1ms。
-4. 用 `AtomicReference<ChatClientResponse>` 记住第一帧，收尾时
-   `documentsOfContext(ref.get())` 取出 `List<Document>` 传给 `evaluateQuality`。
-5. `documentsOf` 旁边加一个从 `ChatClientResponse#context()` 取的入口，非流式仍走
-   `ChatResponse#getMetadata()`（那条路 `after()` 一定跑过）。
+4. 用一个 `AtomicReference<List<Document>>` 攒下原文（初值空列表）：每帧取一次
+   `documentsOfContext(response)`，取到就填上，收尾时整个传给 `evaluateQuality`。
+   存列表而不是存响应：真要的还是那几条文档，多留一个框架对象只会让「谁负责释放」变模糊。
+5. `documentsOf`（非流式，读 metadata）与 `documentsOfContext`（流式，读 context）共用
+   `documentsOfValue(Object)` 做「是不是 `List<Document>`」这一步判断。
 
 ## TDD 用例清单
 
@@ -56,8 +61,10 @@
 | --- | --- | --- | --- |
 | 流式这一轮把检索原文交给评估（末帧带 finishReason 的正常流） | `ObservabilityTest#streamingTurnHandsRetrievedDocumentsToEvaluation` | ❌ 现在 `evaluateQuality(..., List.of())`，忠实度一次都不跑 | ✅ |
 | 上游断了、没有 finishReason 帧时也拿得到（同一条用例的第二个场景） | `ObservabilityTest#streamingTurnHandsRetrievedDocumentsToEvaluation` | ❌ 改读 `ChatResponse.metadata` 时红 | ✅ |
-| 首帧没有文本时不计 TTFT | — | ❌ 现在按帧打点 | ⏳ 钉不住，见缺口 |
-| 只带 finishReason 的末帧不当作正文发出去 | — | ❌ 换完不补过滤时多一条空 chunk | ⏳ 钉不住，见缺口 |
+| 非流式也从 metadata 把原文交给评估（同一条读法的守门人） | `ObservabilityTest#nonStreamingTurnHandsRetrievedDocumentsToEvaluation` | ❌ 把 `documentsOf` 改成恒返回空即红 | ✅ |
+
+原本还有两条「防回归」用例（首帧空文本不计 TTFT、只带 finishReason 的末帧不当正文发），
+跑了反例发现**改坏了也不红**，删掉了——理由与实测过程在「缺口」里。
 
 用例并进 `ObservabilityTest`（不新开文件：`claw4j-agent` 测试文件数卡在上限）：两种流写成**一条**用例的
 两个场景，因为「有 finishReason」与「断流」验的是同一件事——原文到底从哪个字段来。
@@ -65,19 +72,23 @@
 搬到了 `ObservabilityTest`（21 → 22）。后两条辅助用例写了、跑了、也验了反例，发现**改坏了不红**，见「缺口」。
 
 复核：2026-11-30 `./mvnw -o -pl claw4j-agent -am test -Dtest=ObservabilityTest,ChatPipelineTest`
-（先 `source .env`）全绿：48 run / 0 failure / 0 error。
+（先 `source .env`）全绿：49 run / 0 failure / 0 error；`./scripts/verify.sh` 也全绿
+（失败 0 / 错误 0 / 跳过 0，agent 20 文件 / 26 方法 / 67.4%）。
 
 反例验过一条，而且是本票最想钉的那条：把 `documentsOfContext(response)` 换回
-`documentsOf(response.chatResponse())`（即改读 metadata），**两条都红**。
-顺带实测出一个比源码推理更硬的事实：这条链上 `ChatResponse.metadata` 里**根本没有**
-`rag_document_context`——打印出来只有 `id / usage / rateLimit`，因为 `after()` 写进去之后
-又被 `ChatClientMessageAggregator` 重建 ChatResponse 时丢掉了。所以「读 context」不是风格选择，
-是唯一能拿到原文的那条路。
+`documentsOf(response.chatResponse())`（即改读 metadata），流式那条**两个场景都红**。
+
+**2026-11-30 代码评审后补的**：评审指出「票面事实自相矛盾、且非流式原文传递零覆盖」——
+矛盾是真的（上面已拆成「流式丢两层 / 非流式留得住」两条），覆盖也是真的缺。补了
+`nonStreamingTurnHandsRetrievedDocumentsToEvaluation`，并把断流那个场景从 `hasSize(1)`
+改成比对正文（只数条数证明不了是那条原文）。反例：把 `documentsOf` 改成恒返回空列表，新用例红。
+同轮按评审清掉四处注释问题（变更史、过期 `@param`、Javadoc 里的 Markdown 加粗）。
 
 ## 缺口
 
-- **判分用的答案文本是我们自己拼的**：与发出去的分块一致（`StringBuilder` 累加），
-  但如果调用方在客户端截断，评估仍按完整答案判——这是既有行为，不在本票改。
+- **判分用的答案文本与用户看到的不是同一串**：评估用 `answer`（`StringBuilder` 原样累加），
+  出站发的是过完 `OutboundText.StreamStripper` 的版本。两者差异只在 markdown 标记上，
+  但如果评估结果与用户感受不一致，先看这里的差别。
 - **采样率与判分成本翻倍**：流式这一路从 1 次判分调用变 2 次（相关 + 忠实），
   只对采样命中的轮次生效。`FactCheckingEvaluator` 在 2.0.2 把整段回答当一个 claim，所以是 +1 不是 +N。
 - **两条"防回归"用例钉不住（2026-11-30 实测）**：

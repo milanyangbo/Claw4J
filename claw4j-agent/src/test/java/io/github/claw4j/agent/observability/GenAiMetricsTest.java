@@ -158,10 +158,10 @@ class GenAiMetricsTest {
 
         wrapped.export(List.of(spanData())).join(1, TimeUnit.SECONDS);
 
-        Counter ok = exported(meters, false);
+        Counter ok = exported(ExportHealthSpanExporter.EXPORTED, meters, false);
         assertThat(ok.count()).isEqualTo(1.0);
         assertThat(ok.getId().getBaseUnit()).as("单位按约定是 {span}").isEqualTo("{span}");
-        assertThat(exported(meters, true).count())
+        assertThat(exported(ExportHealthSpanExporter.EXPORTED, meters, true).count())
                 .as("成功时不许带 error.type：那一份必须是 0，否则分不清成功与失败")
                 .isZero();
     }
@@ -174,9 +174,9 @@ class GenAiMetricsTest {
 
         wrapped.export(List.of(spanData())).join(1, TimeUnit.SECONDS);
 
-        assertThat(exported(meters, true).count())
+        assertThat(exported(ExportHealthSpanExporter.EXPORTED, meters, true).count())
                 .as("CompletableResultCode 不带原因，按约定用 rejected").isEqualTo(1.0);
-        assertThat(exported(meters, false).count())
+        assertThat(exported(ExportHealthSpanExporter.EXPORTED, meters, false).count())
                 .as("失败那一批不能再记一次成功").isZero();
     }
 
@@ -188,7 +188,7 @@ class GenAiMetricsTest {
 
         wrapped.export(List.of(spanData(), spanData(), spanData())).join(1, TimeUnit.SECONDS);
 
-        assertThat(exported(meters, false).count())
+        assertThat(exported(ExportHealthSpanExporter.EXPORTED, meters, false).count())
                 .as("记成 1 的话，「丢了多少条」会少一个数量级").isEqualTo(3.0);
     }
 
@@ -222,9 +222,9 @@ class GenAiMetricsTest {
 
         wrapped.export(logRecords(2)).join(1, TimeUnit.SECONDS);
 
-        assertThat(logExported(meters, false).count())
+        assertThat(exported(ExportHealthLogRecordExporter.EXPORTED, meters, false).count())
                 .as("按条数计：一批两条就是 2").isEqualTo(2.0);
-        assertThat(logExported(meters, true).count())
+        assertThat(exported(ExportHealthLogRecordExporter.EXPORTED, meters, true).count())
                 .as("成功那份不许带 error.type，否则看板上会凭空多出一堆失败").isZero();
     }
 
@@ -236,9 +236,9 @@ class GenAiMetricsTest {
 
         wrapped.export(logRecords(1)).join(1, TimeUnit.SECONDS);
 
-        assertThat(logExported(meters, true).count())
+        assertThat(exported(ExportHealthLogRecordExporter.EXPORTED, meters, true).count())
                 .as("这是「分数没送到」唯一能被发现的信号").isEqualTo(1.0);
-        assertThat(logExported(meters, false).count())
+        assertThat(exported(ExportHealthLogRecordExporter.EXPORTED, meters, false).count())
                 .as("失败那一批不能再记一次成功").isZero();
     }
 
@@ -250,7 +250,7 @@ class GenAiMetricsTest {
 
         wrapped.export(logRecords(3)).join(1, TimeUnit.SECONDS);
 
-        assertThat(logExported(meters, false).count())
+        assertThat(exported(ExportHealthLogRecordExporter.EXPORTED, meters, false).count())
                 .as("记成 1 的话，「丢了多少条分数」会少一个数量级").isEqualTo(3.0);
     }
 
@@ -261,17 +261,6 @@ class GenAiMetricsTest {
 
         assertThat(ExportHealthLogRecordExporter.wrap(delegate, null, LOG_COMPONENT))
                 .isSameAs(delegate);
-    }
-
-    /**
-     * 取 logs 那一份计数：{@code failed=false} 是成功那份（不带 error.type），否则是失败那份。
-     * 与 {@link #exported} 同一套按 tag 有无来分的取法，理由见那里。
-     */
-    private static Counter logExported(SimpleMeterRegistry meters, boolean failed) {
-        return meters.find(ExportHealthLogRecordExporter.EXPORTED).counters().stream()
-                .filter(counter -> (counter.getId().getTag("error.type") != null) == failed)
-                .findFirst()
-                .orElse(null);
     }
 
     /** {@code count} 条真实的 LogRecordData：包装层的入参就是它，用真对象才验得到"条数"。 */
@@ -311,8 +300,8 @@ class GenAiMetricsTest {
      * <p>按 tag 有没有 error.type 分，而不是拿 {@code registry.get(...).counter()}——
      * 后者在有多个同 id 前缀的 meter 时会取到"第一个"，恰好是失败那份。
      */
-    private static Counter exported(SimpleMeterRegistry meters, boolean failed) {
-        return meters.find(ExportHealthSpanExporter.EXPORTED).counters().stream()
+    private static Counter exported(String metric, SimpleMeterRegistry meters, boolean failed) {
+        return meters.find(metric).counters().stream()
                 .filter(counter -> (counter.getId().getTag("error.type") != null) == failed)
                 .findFirst()
                 .orElse(null);

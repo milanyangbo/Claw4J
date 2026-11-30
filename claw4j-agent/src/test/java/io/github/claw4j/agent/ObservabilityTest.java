@@ -149,7 +149,7 @@ class ObservabilityTest {
         Document policy = new Document("退款政策第 3 条：七天无理由退货");
 
         CapturingQuality withFinish = new CapturingQuality();
-        port(streamOf(new FixedChatModel(prompt -> answerOf("七天无理由"),
+        port(clientOf(new FixedChatModel(prompt -> answerOf("七天无理由"),
                         prompt -> Flux.just(answerOf("七天无理由"), finishedFrame())),
                         policy), withFinish)
                 .stream(new InboundMessage(new Principal("u-1"), "chat-1", "退款政策第 3 条说什么"), chunk -> { });
@@ -159,22 +159,48 @@ class ObservabilityTest {
                 .containsExactly("退款政策第 3 条：七天无理由退货");
 
         CapturingQuality afterBreak = new CapturingQuality();
-        port(streamOf(new FixedChatModel(prompt -> answerOf("七天无理由"),
+        port(clientOf(new FixedChatModel(prompt -> answerOf("七天无理由"),
                         prompt -> Flux.just(answerOf("七天无理由"))),
                         policy), afterBreak)
                 .stream(new InboundMessage(new Principal("u-1"), "chat-2", "退款政策第 3 条说什么"), chunk -> { });
 
-        assertThat(afterBreak.documents)
+        assertThat(afterBreak.documents).extracting(Document::getText)
                 .as("改读 ChatResponse.metadata 的话这里必红：after() 只在带 finishReason 的帧上跑")
-                .hasSize(1);
+                .containsExactly("退款政策第 3 条：七天无理由退货");
     }
 
-    /** 一台把原文放进 request context 的客户端：替身 RAG，真那个 advisor 在 before() 里做的就是这一手。 */
-    private static ChatClient streamOf(ChatModel model, Document document) {
+    /**
+     * 非流式那一轮走的是另一条读法：{@code ChatResponse.metadata}。
+     *
+     * <p>它之所以成立，是因为这条路上没有 {@code ChatClientMessageAggregator} 重建响应——
+     * 流式那条才会被它把 metadata 丢掉。这条用例就是那个前提的守门人：哪天非流式也接上聚合器，
+     * 忠实度会静默不跑，只有这里会红。
+     */
+    @Test
+    @DisplayName("非流式这一轮也从 metadata 把检索原文交给评估（票 18）")
+    void nonStreamingTurnHandsRetrievedDocumentsToEvaluation() {
+        CapturingQuality quality = new CapturingQuality();
+        ChatClientAgentPort port = port(clientOf(new FixedChatModel(prompt -> answerOf("七天无理由")),
+                        new Document("退款政策第 3 条：七天无理由退货")),
+                quality);
+
+        port.reply(new InboundMessage(new Principal("u-1"), "chat-1", "退款政策第 3 条说什么"));
+
+        assertThat(quality.documents).extracting(Document::getText)
+                .as("非流式读 metadata；这条红了说明聚合/重建那一步已经渗到这条路上了")
+                .containsExactly("退款政策第 3 条：七天无理由退货");
+    }
+
+    /**
+     * 一台把原文既放进 request context、又（在 after 里）写进 metadata 的客户端——
+     * 替身 RAG，真那个 advisor 做的就是这两手。流式读前者、非流式读后者。
+     */
+    private static ChatClient clientOf(ChatModel model, Document document) {
         return ChatClient.builder(model, ObservationRegistry.NOOP, null, null)
                 .defaultAdvisors(new RetrievedContextAdvisor(List.of(document)))
                 .build();
     }
+
 
     private static ChatClientAgentPort port(ChatClient client, QualityEvaluation quality) {
         // 不装审计：本用例只看「交给评估的那份原文」，审计在 ChatPipelineTest 那边钉着。
