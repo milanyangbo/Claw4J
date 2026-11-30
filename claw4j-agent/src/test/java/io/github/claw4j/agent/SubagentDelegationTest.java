@@ -360,6 +360,12 @@ class SubagentDelegationTest {
                 .map(org.springframework.ai.chat.messages.Message::getText)
                 .reduce("", (left, right) -> left + "\n" + right);
         assertThat(childPrompt).contains("上周华东成交额").contains(BODY);
+        // 子 Agent 是去抓网页、查知识库的那一方，它自己也必须知道标记是什么意思（票 06）：
+        // 只给定义正文的话，子窗口里那段「外部内容」的声明一个字都没有。
+        assertThat(childPrompt)
+                .as("子窗口的系统提示词 = 定义正文 + 与父链同一段声明")
+                .contains("## 外部内容")
+                .contains("EXTERNAL_UNTRUSTED_CONTENT");
         assertThat(delegation.getToolDefinition().description())
                 .contains("alpha")
                 .contains("管销售")

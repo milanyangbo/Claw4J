@@ -12,6 +12,7 @@ import io.github.claw4j.agent.toolaccess.ToolSearchProperties;
 import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.domain.principal.Principal;
 import io.github.claw4j.domain.untrusted.PromptData;
+import io.github.claw4j.persona.PromptComposition;
 import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -258,7 +259,7 @@ public final class SubagentRunner implements SubagentExecutor {
         ChatClient subagent = ChatClient.builder(model, observations, null, null,
                         ToolSearch.toolLoop(toolSearch, toolIndex, observations, toolCallLimit,
                                 toolCallLimitPerTool))
-                .defaultSystem(definition.systemPrompt())
+                .defaultSystem(systemPromptOf(definition))
                 .defaultToolCallbacks(tools)
                 // 记忆与脱敏都不进子链（理由见类注释）。原来还挂着一个鉴权 Advisor，它在
                 // ADR-0030 里随权限登记表一起下线：子链能调什么已经由上面那份 tools 决定，
@@ -276,6 +277,22 @@ public final class SubagentRunner implements SubagentExecutor {
                 .call()
                 .content();
         return (conclusion == null || conclusion.isBlank()) ? EMPTY_CONCLUSION : conclusion;
+    }
+
+    /**
+     * 子窗口的系统提示词：定义正文 + 与父链同一段「外部内容」声明。
+     *
+     * <p>子 Agent 是去抓网页、查知识库的那一方，它读到的就是那种带边界的块。只给定义正文的话，
+     * 子窗口里没有一句话解释标记是什么意思——父链那边刚补上的声明（ADR-0048）到这一层就断了。
+     * 顺序与父链一致（正文在前、声明在后）：同一份东西在两处用两种顺序，改的时候一定会漏一处。
+     *
+     * <p>子链不挂记忆与脱敏，这条声明也就不占谁的位置——它是子窗口里唯一的来源线索。
+     *
+     * @param definition 这一趟派的是哪一份定义
+     * @return 拼好的系统提示词
+     */
+    private static String systemPromptOf(SubagentDefinition definition) {
+        return definition.systemPrompt() + PromptComposition.UNTRUSTED_SECTION;
     }
 
     /**

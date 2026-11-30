@@ -66,6 +66,25 @@ class PromptCompositionTest {
     }
 
     @Test
+    @DisplayName("声明覆盖两种标记：子 Agent 的结论走 <prompt-data>，只写一个等于把它落在声明之外（票 06）")
+    void sectionDeclaresBothMarkers() {
+        String stable = PromptComposition.composeParts(persona("你是销售助手。"), List.of(), NOV_3).stable();
+
+        assertTrue(stable.contains("EXTERNAL_UNTRUSTED_CONTENT"), "外部取回的内容那一半：" + stable);
+        assertTrue(stable.contains("<prompt-data>"), "子 Agent 结论那一半：" + stable);
+        assertTrue(stable.contains("子 Agent"), "两个标记的差别要说清是谁报的：" + stable);
+    }
+
+    @Test
+    @DisplayName("声明不许超出实现：Bash / exec 不包装，就不许在清单里点名「脚本输出」（票 06）")
+    void sectionDoesNotClaimScriptOutput() {
+        String stable = PromptComposition.composeParts(persona("你是销售助手。"), List.of(), NOV_3).stable();
+
+        // 点名一个实际没被标记的出口，比不声明更糟：模型会认为"没被标记的那段一定可信"。
+        assertFalse(stable.contains("脚本"), "脚本输出按票 01 不包装，声明里不该出现它：" + stable);
+    }
+
+    @Test
     @DisplayName("时间是『到天 + 星期 + 时区』：少了时区，晚上八点之后『今天』就已经差一天")
     void timeCarriesZoneAndWeekday() {
         assertEquals("2026-11-03（星期二，Asia/Shanghai）", PromptComposition.format(NOV_3));

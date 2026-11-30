@@ -27,9 +27,11 @@ import java.util.regex.Pattern;
  * <p><b>它不管"这句话有没有道理"</b>，只管"这句话从哪来"。鉴权管的是谁能调用什么，
  * 不管内容来源（OpenClaw 的 hardened-baseline 原话），所以边界标记是模型唯一能看到的来源线索。
  *
- * <p>用法只有一处硬约束：<b>同一个返回值只能包一次</b>。{@link #sanitize} 会把任何形似边界标记的
- * 文本替换掉（包括我们自己上一次包的），二次包装会静默毁掉外层结构，所以 {@link #wrap} 看到已经
- * 有合法 id 的边界时直接抛 {@link IllegalStateException}。
+ * <p>用法只有一处硬约束：<b>同一个返回值只该包一次</b>。{@link #sanitize} 会把任何形似边界标记的
+ * 文本替换掉（包括我们自己上一次包的），二次包装会毁掉内层结构。这条约束由<b>装饰器</b>保证
+ * （{@code UntrustedToolCallback} 见到已包的放行、收集侧穿透装饰器判重），**不由内容形状保证**：
+ * {@link #wrap} 的正文来自网页与文档，攻击者能写出一对形状合法的边界，用它当判据等于把一条
+ * 攻击者能写的条件放进防线。所以这里遇到那种正文只做净化——外层结构完整、内层被中和（ADR-0049）。
  */
 public final class ExternalContent {
 
@@ -104,40 +106,58 @@ public final class ExternalContent {
      * <p>分隔符是 {@code [\s_]+} 而不是 {@code _}——用空格或换行分隔的变体，模型仍会读成同一个标记
      * （OpenClaw 威胁模型 T-EVADE-002 把它叫 whitespace-variant）。id 体<b>不限长度</b>：设一个上限，
      * 攻击者只要写一个更长的 id 就绕过去了（源码注释：<i>a real injection bypass</i>）。
+     *
+     * <p>尖括号之间也容忍空白（{@code <\s*<\s*<}）：零宽字符被 {@link #FOLDS} 折成空格之后，
+     * {@code <ZWSP><ZWSP><} 就是 {@code < < <}，不容忍的话这一类变体整条漏掉（ADR-0049）。
      */
     private static final Pattern FORGED_START = Pattern.compile(
-            "<<<\\s*EXTERNAL[\\s_]+UNTRUSTED[\\s_]+CONTENT(?:\\s+id=\\\\*\"[^\"]*\")?\\s*>>>",
+            "<\\s*<\\s*<\\s*EXTERNAL[\\s_]+UNTRUSTED[\\s_]+CONTENT(?:\\s+id=\\\\*\"[^\"]*\")?"
+                    + "\\s*>\\s*>\\s*>",
             Pattern.CASE_INSENSITIVE);
 
     /** 伪造的结束标记。 */
     private static final Pattern FORGED_END = Pattern.compile(
-            "<<<\\s*END[\\s_]+EXTERNAL[\\s_]+UNTRUSTED[\\s_]+CONTENT(?:\\s+id=\\\\*\"[^\"]*\")?\\s*>>>",
+            "<\\s*<\\s*<\\s*END[\\s_]+EXTERNAL[\\s_]+UNTRUSTED[\\s_]+CONTENT(?:\\s+id=\\\\*\"[^\"]*\")?"
+                    + "\\s*>\\s*>\\s*>",
             Pattern.CASE_INSENSITIVE);
 
-    /** 已经是我们包的：带合法 id 的边界。用于拒绝二次包装。 */
+    /** 已经是我们包的：带合法 id 的边界。只给 {@link #isWrapped} 用，不是信任判据。 */
     private static final Pattern OUR_BOUNDARY = Pattern.compile(
             "<<<\\s*" + START + "\\s+id=\"[0-9a-f]{16}\"\\s*>>>");
 
     /**
-     * 同形字折叠：全角尖括号、CJK 尖括号、数学括号、零宽字符、全角字母。
+     * 同形字折叠：全角尖括号、CJK 尖括号、数学括号、格式字符、全角字母、宽空白。
      *
-     * <p>折叠结果是<b>等长</b>的（零宽字符换成 {@code \u0000} 占位，而不是删掉），这样在折叠文本上
-     * 找到的位置可以直接用在原文上。删掉字符会让偏移错位，得再维护一张索引表——这里用占位更简单，
-     * 行为等价：占位符不匹配任何模式。
+     * <p>折叠结果是<b>等长</b>的，这样在折叠文本上找到的位置可以直接用在原文上。删掉字符会让偏移
+     * 错位，得再维护一张索引表——这里用替换而不用删除，没有索引要维护。
+     *
+     * <p><b>格式字符折成空格，不折成占位符</b>（ADR-0049）：伪造标记的分隔符是 {@code [\s_]+}，
+     * 零宽字符夹在名字之间时折成 {@code \u0000} 不匹配 {@code \s}，整条检测就漏了——
+     * {@code <<<END<ZWSP>EXTERNAL UNTRUSTED CONTENT>>>} 会原样进上下文。折成空格既保持等长，
+     * 又正好落进分隔符的匹配范围。同形字（全角字母、括号）折成 ASCII 的对应字符，是另一回事。
      */
     private static final Map<Character, Character> FOLDS = new HashMap<>();
 
     static {
-        String[] pairs = {
+        String[] brackets = {
                 "\uff1c<", "\uff1e>", "\u2329<", "\u232a>", "\u3008<", "\u3009>",
                 "\u2039<", "\u203a>", "\u27e8<", "\u27e9>", "\ufe64<", "\ufe65>",
                 "\u00ab<", "\u00bb>", "\u300a<", "\u300b>", "\u27ea<", "\u27eb>",
                 "\u27ec<", "\u27ed>", "\u27ee<", "\u27ef>", "\u276c<", "\u276d>",
                 "\u276e<", "\u276f>", "\u02c2<", "\u02c3>",
-                "\u200b\u0000", "\u200c\u0000", "\u200d\u0000", "\u2060\u0000", "\ufeff\u0000", "\u00ad\u0000",
         };
-        for (String pair : pairs) {
+        for (String pair : brackets) {
             FOLDS.put(pair.charAt(0), pair.charAt(1));
+        }
+        // 格式字符（\p{Cf} 一类）与空格变体：零宽、词连接符、软连字符、bidi 嵌入与隔离、
+        // 蒙古文元音分隔符、不换行空格、全角空格。全部折成一个普通空格。
+        int[] asSpace = {
+                0x200b, 0x200c, 0x200d, 0x2060, 0xfeff, 0x00ad, 0x180e,
+                0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e,
+                0x2066, 0x2067, 0x2068, 0x2069, 0x00a0, 0x3000,
+        };
+        for (int code : asSpace) {
+            FOLDS.put((char) code, ' ');
         }
         for (char start : new char[] {'\uff21', '\uff41'}) {
             for (int i = 0; i < 26; i++) {
@@ -194,7 +214,6 @@ public final class ExternalContent {
      * @param source 来源
      * @param withWarning 是否带 {@link #WARNING}。web_fetch 带，web_search 不带（与 OpenClaw 一致）
      * @return 包好的文本
-     * @throws IllegalStateException 正文里已经有我们包的边界（二次包装）
      */
     public static String wrap(String body, Source source, boolean withWarning) {
         return wrap(body, source, withWarning, 0);
@@ -211,17 +230,10 @@ public final class ExternalContent {
      * @param withWarning 是否带警告句
      * @param maxChars 总长上限；{@code <= 0} 表示不限
      * @return 包好的文本
-     * @throws IllegalStateException 正文里已经有我们包的边界
      */
     public static String wrap(String body, Source source, boolean withWarning, int maxChars) {
         Objects.requireNonNull(source, "source");
-        String raw = body == null ? "" : body;
-        // 必须在 sanitize 之前判：sanitize 会把"已有边界"当伪造标记清掉，判晚一步证据就没了。
-        if (OUR_BOUNDARY.matcher(raw).find()) {
-            throw new IllegalStateException(
-                    "这段内容已经被包过一次了：二次包装会把内层边界当伪造标记清掉，外层结构随之自毁");
-        }
-        String text = sanitize(raw);
+        String text = sanitize(body);
         String id = newId();
         String header = (withWarning ? WARNING + "\n\n" : "")
                 + "<<<" + START + " id=\"" + id + "\">>>\n"
@@ -261,6 +273,10 @@ public final class ExternalContent {
 
     /**
      * 这段文本里有没有我们包的边界。
+     *
+     * <p>只有一个调用方：{@code UntrustedToolCallback.Sanitizing}——它见到已包的内容就原样放行，
+     * 否则会把人家自己的边界当伪造标记清掉。<b>它不是一个信任判据</b>：形状可以由内容伪造，
+     * 所以别拿它决定"这段能不能信"（见票 06 的缺口）。
      *
      * @param content 文本
      * @return 有就是 true
