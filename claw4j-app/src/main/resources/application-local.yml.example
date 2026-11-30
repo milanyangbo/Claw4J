@@ -50,8 +50,10 @@ claw4j:
   advisor:
     session:
       schema: claw4j_session
-      # 私聊边界。多人可及的部署必须改成 per-channel-peer（见 application.yml 那段注释）。
-      dm-scope: main
+      # 私聊边界。本地这份要填好几个测试身份（审批人、企微/钉钉/Slack 各自的用户），
+      # 所以从模板就取 per-channel-peer：留在 main 会把他们的私聊并成一段，
+      # 装配层的护栏会直接拒绝启动（ADR-0032）。只有单人的部署才用得上 main。
+      dm-scope: per-channel-peer
       group-scope: per-group
       context-window: 65536
       reset:
