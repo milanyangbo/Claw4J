@@ -2,6 +2,16 @@ package io.github.claw4j.agent;
 
 import io.github.claw4j.agent.audit.AuditEvent;
 
+import java.util.HashMap;
+
+import org.springframework.ai.chat.client.advisor.api.AdvisorChain;
+import org.springframework.ai.chat.client.advisor.api.BaseAdvisor;
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
+import org.springframework.ai.document.Document;
+import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
+import io.github.claw4j.agent.observability.quality.QualityEvaluation;
+import reactor.core.publisher.Flux;
+
 import io.github.claw4j.agent.turn.ChatClientAgentPort;
 import io.github.claw4j.agent.audit.ToolCallAudit;
 import io.github.claw4j.agent.observability.LlmContentObservationHandler;
@@ -120,6 +130,122 @@ class ObservabilityTest {
     // 而 agent 这一侧的职责是「把 span 上的数转成标准指标名」，那件事由 GenAiMetricsTest 钉着。
     // 2026-11-30 删掉这 5 条：4 条与 MeteredChatModelTest 逐字同名，第 5 条（空块跳过）
     // 搬进了那个文件——留在两处只会让「改一处、另一处还绿着」。
+
+    /**
+     * 票 18：流式这一轮也要把检索原文交给评估。
+     *
+     * <p>钉的是「原文从哪来」：{@code RetrievalAugmentationAdvisor.before()} 把
+     * {@code rag_document_context} 放进 request context，{@code ChatModelStreamAdvisor} 再把这份
+     * context 复制到**每一帧**的 {@code ChatClientResponse} 上。所以流式读 {@code context()} 就有，
+     * 不必等带 finishReason 的帧——那种帧的 {@code ChatResponse.metadata} 里也拿不到：
+     * {@code after()} 写进去之后又被聚合器重建 ChatResponse 时丢掉了（2026-11-30 打印验过）。
+     *
+     * <p>两种流写在一条用例里：正常收尾（末帧带 finishReason）与上游直接断（没有 finishReason）。
+     * 后者是这条读法存在的理由——改读 metadata 时它必红。
+     */
+    @Test
+    @DisplayName("流式这一轮把检索原文交给评估，断流也不丢（票 18）")
+    void streamingTurnHandsRetrievedDocumentsToEvaluation() {
+        Document policy = new Document("退款政策第 3 条：七天无理由退货");
+
+        CapturingQuality withFinish = new CapturingQuality();
+        port(streamOf(new FixedChatModel(prompt -> answerOf("七天无理由"),
+                        prompt -> Flux.just(answerOf("七天无理由"), finishedFrame())),
+                        policy), withFinish)
+                .stream(new InboundMessage(new Principal("u-1"), "chat-1", "退款政策第 3 条说什么"), chunk -> { });
+
+        assertThat(withFinish.documents).extracting(Document::getText)
+                .as("没有原文，忠实度这一步根本不会跑：这是流式只判相关性的根因")
+                .containsExactly("退款政策第 3 条：七天无理由退货");
+
+        CapturingQuality afterBreak = new CapturingQuality();
+        port(streamOf(new FixedChatModel(prompt -> answerOf("七天无理由"),
+                        prompt -> Flux.just(answerOf("七天无理由"))),
+                        policy), afterBreak)
+                .stream(new InboundMessage(new Principal("u-1"), "chat-2", "退款政策第 3 条说什么"), chunk -> { });
+
+        assertThat(afterBreak.documents)
+                .as("改读 ChatResponse.metadata 的话这里必红：after() 只在带 finishReason 的帧上跑")
+                .hasSize(1);
+    }
+
+    /** 一台把原文放进 request context 的客户端：替身 RAG，真那个 advisor 在 before() 里做的就是这一手。 */
+    private static ChatClient streamOf(ChatModel model, Document document) {
+        return ChatClient.builder(model, ObservationRegistry.NOOP, null, null)
+                .defaultAdvisors(new RetrievedContextAdvisor(List.of(document)))
+                .build();
+    }
+
+    private static ChatClientAgentPort port(ChatClient client, QualityEvaluation quality) {
+        // 不装审计：本用例只看「交给评估的那份原文」，审计在 ChatPipelineTest 那边钉着。
+        return ChatClientAgentPort.builder(client)
+                .quality(quality)
+                .build();
+    }
+
+    private static ChatResponse answerOf(String text) {
+        return ChatResponse.builder()
+                .generations(List.of(new Generation(new AssistantMessage(text))))
+                .build();
+    }
+
+    /** 只带 finishReason、正文为空的末帧——真实流的收尾帧长这样。 */
+    private static ChatResponse finishedFrame() {
+        return ChatResponse.builder()
+                .generations(List.of(new Generation(new AssistantMessage(""),
+                        ChatGenerationMetadata.builder().finishReason("stop").build())))
+                .build();
+    }
+
+    private static final class RetrievedContextAdvisor implements BaseAdvisor {
+
+        private final List<Document> documents;
+
+        private RetrievedContextAdvisor(List<Document> documents) {
+            this.documents = documents;
+        }
+
+        @Override
+        public ChatClientRequest before(ChatClientRequest request, AdvisorChain chain) {
+            Map<String, Object> context = new HashMap<>(request.context());
+            context.put(RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT, documents);
+            return request.mutate().context(context).build();
+        }
+
+        @Override
+        public ChatClientResponse after(ChatClientResponse response, AdvisorChain chain) {
+            // 真那个 advisor 在 after() 里把原文抄进 ChatResponse.metadata（只在带 finishReason
+            // 的帧上才会被调）。照着做，是为了让「从 metadata 读」这条错路也被如实模拟。
+            ChatResponse.Builder chat = response.chatResponse() == null
+                    ? ChatResponse.builder()
+                    : ChatResponse.builder().from(response.chatResponse());
+            chat.metadata(RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT, documents);
+            return ChatClientResponse.builder()
+                    .chatResponse(chat.build())
+                    .context(response.context())
+                    .build();
+        }
+
+        @Override
+        public int getOrder() {
+            return 0;
+        }
+    }
+
+    /** 只接住「这一轮交了什么给评估」，不真去判。 */
+    private static final class CapturingQuality extends QualityEvaluation {
+
+        private volatile List<Document> documents = List.of();
+
+        private CapturingQuality() {
+            super(ObservabilityProperties.Quality.disabled(), null, null, List.of(), null);
+        }
+
+        @Override
+        public void maybeEvaluate(String query, String answer, String executionId, List<Document> documents) {
+            this.documents = documents == null ? List.of() : List.copyOf(documents);
+        }
+    }
 
     @Test
     @DisplayName("工具成功与失败分别计数，按工具名分开")

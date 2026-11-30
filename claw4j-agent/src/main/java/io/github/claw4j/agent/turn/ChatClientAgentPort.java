@@ -1,6 +1,7 @@
 package io.github.claw4j.agent.turn;
 
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -33,6 +34,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
+import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.model.tool.ToolCallLimitExceededException;
@@ -628,6 +630,41 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         return items.stream().filter(Document.class::isInstance).map(Document.class::cast).toList();
     }
 
+    /**
+     * 流式这一帧注入的检索段落。与 {@link #documentsOf} 的区别只在**读哪儿**：
+     * 这里读 {@code ChatClientResponse#context()}，不是 {@code ChatResponse#metadata()}。
+     *
+     * <p>context 每一帧都有——{@code ChatModelStreamAdvisor} 把 request context 原样复制到每一帧，
+     * 而 {@code DOCUMENT_CONTEXT} 是 RAG advisor 在 {@code before()} 里放进 context 的。metadata
+     * 那条则要等 {@code after()} 在带 finishReason 的帧上跑，断流或上游不给 finishReason 时拿不到。
+     *
+     * @param response 流里的一帧，可为 null
+     * @return 检索段落；这一帧的 context 里没有这个键时返回 null（与「有键但是空列表」区分开）
+     */
+    private static List<Document> documentsOfContext(ChatClientResponse response) {
+        if (response == null) {
+            return null;
+        }
+        Object value = response.context().get(RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT);
+        if (!(value instanceof List<?> items)) {
+            return null;
+        }
+        return items.stream().filter(Document.class::isInstance).map(Document.class::cast).toList();
+    }
+
+    /**
+     * 流式一帧里的正文。与 {@link #textOf} 的差别在返回值：那一份用 null 表示「没有 generation」，
+     * 因为非流式拿它当「模型说没说」的判据；这里要的是「这一帧有没有正文」，空串更直白——
+     * 收尾帧只有 finishReason、没有 result，那不是没有回答，是没有更多正文。
+     *
+     * @param response 流里的一帧，可为 null
+     * @return 正文，没有时为空串
+     */
+    private static String chunkTextOf(ChatResponse response) {
+        String text = textOf(response);
+        return text == null ? "" : text;
+    }
+
     /** 真正的流式那一轮。锁由 {@link #stream} 拿——放在这里就晚了，run 已经开出来了。 */
     private void streamInLane(InboundMessage message, Consumer<OutboundMessage> onChunk) {
         String owner = SessionKeys.ownerOf(message.principal());
@@ -670,19 +707,42 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                             .start();
                     long streamStartedAt = System.nanoTime();
                     AtomicLong firstChunkAt = new AtomicLong(0L);
+                    // 检索原文在这一轮里的落脚点：doOnNext 里写、收尾时读，所以建在 try 外面。
+                    AtomicReference<List<Document>> retrieved = new AtomicReference<>();
                     try {
                     composer.compose(message, owner, sessionId, conversationKey, parsed.text(), executionId)
                             .stream()
-                            .content()
+                            // 只订阅一次，且要 ChatClientResponse 而不是 content()：content() 的实现是
+                            // 「取文本 + 丢掉空文本帧」，而带 finishReason、正文为空的末帧恰恰是
+                            // after() 挂 rag_document_context 的那一帧——原文就丢在这个 filter 上（票 18）。
+                            // 同一份 StreamResponseSpec 订阅两次会报 No StreamAdvisors available。
+                            .chatClientResponse()
                             // 每一块都带 executionId：调用方可能只收到最后一块，收到中间块的也要能认出同一批
-                            .doOnNext(chunk -> {
+                            .doOnNext(response -> {
+                                // 原文从 context 读，不读 metadata：ChatModelStreamAdvisor 把 request
+                                // context 复制到**每一帧**，所以第一帧就有、断流也拿得到；metadata 那条
+                                // 要等 after() 在带 finishReason 的帧上跑，那一帧不来就没有。
+                                if (retrieved.get() == null) {
+                                    List<Document> documents = documentsOfContext(response);
+                                    if (documents != null) {
+                                        retrieved.set(documents);
+                                    }
+                                }
+                                String chunk = chunkTextOf(response.chatResponse());
+                                if (chunk.isEmpty()) {
+                                    // 防御性的一句：实测这条链上（ToolCallingAdvisor 那层）空文本帧到不了这里，
+                                    // 所以删掉它两条用例都不红。留着是因为 advisor 链一换就可能来了——
+                                    // 那时它会变成「每轮多发一条空气泡」，而且没人会想到是这里。
+                                    return;
+                                }
                                 if (firstChunkAt.compareAndSet(0L, System.nanoTime())) {
                                     // 首块时刻要写到 generation 上（Langfuse 的 completion_start_time 用它算
                                     // TTFT），而那条 span 在这一层拿不到，只能靠 executionId 接力。
+                                    // 放在「有文字」之后：首帧常常只有 role，按帧打点会报出假的 1ms。
                                     FirstChunkTimes.mark(executionId);
                                 }
                                 log.debug("出站分块 chatId={} executionId={} chunk={}", message.chatId(), executionId, chunk);
-                                answer.append(chunk == null ? "" : chunk);
+                                answer.append(chunk);
                                 String out = stripper.feed(chunk);
                                 if (!out.isEmpty()) {
                                     onChunk.accept(OutboundMessage.chunk(message.chatId(), out, executionId));
@@ -710,11 +770,10 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                     // 所以 token 传 null 而不是 0：0 会被读成「这一轮没花钱」，
                     // 而这是「没有数」。代价是流式的用量不计入目标预算（见票 04 的「没做」一节）。
                     recordEmptyAnswer(answer.toString(), message.channel());
-                    // 流式这一条拿不到检索原文（手上是 Flux<String>，documents 在
-                    // ChatClientResponse.context 里被 content() 转换丢掉了），所以只判相关性。
-                    // 要判忠实度得把整条链换成 .stream().chatClientResponse()——改流式主路径，
-                    // 见票 16 的缺口。
-                    evaluateQuality(parsed.text(), answer.toString(), executionId, List.of());
+                    // 流式这条以前手上只有 Flux<String>，原文被 content() 丢掉，所以只能判相关性；
+                    // 现在从第一帧的 context 里取到了原文，忠实度也能判（票 18）。
+                    evaluateQuality(parsed.text(), answer.toString(), executionId,
+                            retrieved.get() == null ? List.of() : retrieved.get());
                     recorder.closeTurn(auditScope, answer.toString(),
                             TurnRecorder.pushTargetOf(TurnRecorder.addressOf(message), message),
                             message.notifyPolicy());
