@@ -4,7 +4,6 @@ import io.github.claw4j.agent.audit.AuditEvent;
 
 import io.github.claw4j.agent.turn.ChatClientAgentPort;
 import io.github.claw4j.agent.audit.ToolCallAudit;
-import io.github.claw4j.model.usage.MeteredChatModel;
 import io.github.claw4j.agent.observability.LlmContentObservationHandler;
 import io.github.claw4j.agent.observability.MeteredToolCallback;
 import io.github.claw4j.agent.observability.ObservabilityProperties;
@@ -63,7 +62,6 @@ import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.ai.tool.observation.ToolCallingObservationContext;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-import reactor.core.publisher.Flux;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -114,81 +112,14 @@ class ObservabilityTest {
 
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
 
-    @Test
-    @DisplayName("同步调用把 prompt 与 completion 分开记：成本要能拆开看")
-    void countsTokensSeparately() {
-        MeteredChatModel model = new MeteredChatModel(
-                new FixedChatModel(prompt -> withUsage(12, 34)), "deepseek", registry);
 
-        model.call(new Prompt("上周华东成交额"));
-
-        assertThat(counter("claw4j.model.tokens", "route", "deepseek", "kind", "prompt")).isEqualTo(12);
-        assertThat(counter("claw4j.model.tokens", "route", "deepseek", "kind", "completion")).isEqualTo(34);
-        assertThat(counter("claw4j.model.calls", "route", "deepseek", "outcome", "ok")).isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("流式只认最后一帧：每帧都带累计 usage 时，逐帧累加会翻三倍")
-    void streamCountsUsageOnceFromTheLastChunk() {
-        // 三帧都带 usage(12,34) —— 这是多数供应商的实际形态：每帧给的是累计值。
-        // 于是"逐帧累加"会记成 36，而真实成本是 12。
-        // 前几帧没有 usage 的那种形态反而是无害的：没值就跳过，末帧照样对。
-        MeteredChatModel model = new MeteredChatModel(new FixedChatModel(
-                prompt -> withUsage(12, 34),
-                prompt -> Flux.just(withUsage(12, 34), withUsage(12, 34), withUsage(12, 34))),
-                "deepseek", registry);
-
-        model.stream(new Prompt("上周华东成交额")).blockLast();
-
-        assertThat(counter("claw4j.model.tokens", "route", "deepseek", "kind", "prompt"))
-                .as("末帧就是总量，不能把三帧加起来")
-                .isEqualTo(12);
-        assertThat(counter("claw4j.model.tokens", "route", "deepseek", "kind", "completion")).isEqualTo(34);
-        assertThat(counter("claw4j.model.calls", "route", "deepseek", "outcome", "ok")).isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("流式里前几帧没有 usage 也不影响末帧：跳过空值，不是记 0")
-    void streamSkipsChunksWithoutUsage() {
-        MeteredChatModel model = new MeteredChatModel(new FixedChatModel(
-                prompt -> withUsage(12, 34),
-                prompt -> Flux.just(withoutUsage("第一块"), withoutUsage("第二块"), withUsage(12, 34))),
-                "deepseek", registry);
-
-        model.stream(new Prompt("上周华东成交额")).blockLast();
-
-        assertThat(counter("claw4j.model.tokens", "route", "deepseek", "kind", "prompt")).isEqualTo(12);
-    }
-
-    @Test
-    @DisplayName("拿不到 usage 就不记 token：不拿估算值冒充真实值")
-    void missingUsageDoesNotFakeATokenCount() {
-        MeteredChatModel model = new MeteredChatModel(
-                new FixedChatModel(prompt -> withoutUsage("答")), "deepseek", registry);
-
-        model.call(new Prompt("上周华东成交额"));
-
-        assertThat(registry.find("claw4j.model.tokens").counter())
-                .as("记 0 会让人以为不花钱，记估算值会让成本口径不可信")
-                .isNull();
-        assertThat(counter("claw4j.model.calls", "route", "deepseek", "outcome", "ok"))
-                .as("调用本身是发生了的，这个数照记")
-                .isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("调用失败记 error 且不记 token：失败的那次没有产出一分钱的价值")
-    void failureIsCountedWithoutTokens() {
-        MeteredChatModel model = new MeteredChatModel(new FixedChatModel(prompt -> {
-            throw new IllegalStateException("429");
-        }), "deepseek", registry);
-
-        assertThatThrownBy(() -> model.call(new Prompt("问")))
-                .isInstanceOf(IllegalStateException.class);
-
-        assertThat(counter("claw4j.model.calls", "route", "deepseek", "outcome", "error")).isEqualTo(1);
-        assertThat(registry.find("claw4j.model.tokens").counter()).isNull();
-    }
+    // ---- 用量记账（本文件不重复验）----
+    //
+    // 这一组原先有 5 条：prompt/completion 分开记、流式只认末帧、末帧前的空块跳过、
+    // 拿不到 usage 不记、失败不记 token。它们验的是 MeteredChatModel（模型层的账本），
+    // 而 agent 这一侧的职责是「把 span 上的数转成标准指标名」，那件事由 GenAiMetricsTest 钉着。
+    // 2026-11-30 删掉这 5 条：4 条与 MeteredChatModelTest 逐字同名，第 5 条（空块跳过）
+    // 搬进了那个文件——留在两处只会让「改一处、另一处还绿着」。
 
     @Test
     @DisplayName("工具成功与失败分别计数，按工具名分开")

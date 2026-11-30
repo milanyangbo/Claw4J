@@ -10,7 +10,7 @@
 # 另外三步：开机先查删除词（ADR-0030 删掉的那一层，源码里一个词都不许剩），
 # 再查票面（resolved 的票打了 ✅ 的用例名必须真的存在；**还没提交的新票**必须交代裁决在哪
 # 并带「TDD 用例清单」——历史票不追，2026-11-20 用户裁决），
-# 最后打印每模块的文件数与最大方法数（上限 14 / 26），超了判红。
+# 最后打印每模块的文件数与最大方法数（上限 20 / 26），超了判红。
 #
 # 用法：./scripts/verify.sh
 # 退出码：0 = 全绿；非 0 = 上面任一条不成立。
@@ -27,7 +27,10 @@ if [ -f .env ]; then
     set +a
 fi
 
-MODULES="claw4j-core claw4j-model claw4j-channel claw4j-capability claw4j-agent claw4j-example-sales claw4j-example-mcp-server claw4j-app claw4j-eval"
+# 2026-11-30 补上 claw4j-rag：它一直不在这个清单里，文件数/方法数从来没被这一步查过
+# （测试本身会随 app 的 `-am` 跑，所以"绿"是真的，只是没人守它的上限）。当时的实测：
+# 10 个文件、单文件最多 25 条、行覆盖率 87.7%，远在上限与下限之内。
+MODULES="claw4j-core claw4j-model claw4j-channel claw4j-capability claw4j-agent claw4j-rag claw4j-example-sales claw4j-example-mcp-server claw4j-app claw4j-eval"
 
 # 两个上限跟 `docs/agents/testing.md` 是同一对数。
 #

@@ -58,6 +58,20 @@ class MeteredChatModelTest {
     }
 
     @Test
+    @DisplayName("流式里前几帧没有 usage 也不影响末帧：跳过空值，不是记 0")
+    void streamSkipsChunksWithoutUsage() {
+        // 2026-11-30 从 ObservabilityTest 搬来：它验的是本类的取数规则，与 agent 那一侧无关。
+        MeteredChatModel model = new MeteredChatModel(
+                model(prompt -> withUsage(12, 34),
+                        prompt -> Flux.just(withoutUsage("第一块"), withoutUsage("第二块"), withUsage(12, 34))),
+                "deepseek", registry);
+
+        model.stream(new Prompt("上周华东成交额")).blockLast();
+
+        assertThat(counter(MeteredChatModel.TOKENS, "kind", "prompt")).isEqualTo(12);
+    }
+
+    @Test
     @DisplayName("拿不到 usage 就不记 token：不拿估算值冒充真实值")
     void missingUsageDoesNotFakeATokenCount() {
         MeteredChatModel model = new MeteredChatModel(
