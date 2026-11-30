@@ -1208,8 +1208,15 @@ ContextPropagationOperator.create().registerOnEachOperator();   // 一行
   不配就不写 cost（写 0 会被读成「免费」）。
 - **坑**：Micrometer 的 `Timer` 单位固定 `seconds`，改不了；标准要 `s`，所以这两条时长指标用的是
   `DistributionSummary` + `baseUnit("s")`。用 Timer 的话名字对、单位不对，按单位匹配的看板认不出。
-- **仍然空的**：Langfuse generation 的 `completion_start_time` 属性没写（只有指标），
-  Langfuse 里看不出首字延迟。
+- **判据（Langfuse 首字，票 14）**：`langfuse-lite sql "SELECT name, completion_start_time FROM observations
+  WHERE type='GENERATION' ORDER BY start_time DESC LIMIT 3"` 里流式那一轮有值（ISO 8601）。
+  它写的是 `langfuse.observation.completion_start_time`——**OTel 标准里没有这个属性**，
+  标准只有 `gen_ai.client.inference.time_to_first_chunk` 那个指标；这一条是 Langfuse 的映射。
+  值来自 `FirstChunkTimes`：首块只有流式那一层看得见，靠 executionId 接力到 generation 的 `onStop`。
+  没收到任何分块就不写（写一个编出来的时刻比空着更坏）。
+- **坑（为什么不用 Reactor Context 传）**：`contextWrite` 只对**上游**可见，业务侧在 ChatModel 的
+  下游，读到的永远是 chat_client 那条 observation；实测过一遍（上游看到 `{k,k2}`、下游只看到 `{k2}`），
+  不是推测。
 
 ## 一页速查
 | 验什么 | 问什么 / 做什么 | 主要判据 | 最容易踩的坑 |
@@ -1263,4 +1270,4 @@ ContextPropagationOperator.create().registerOnEachOperator();   // 一行
 | 指标与资源（L10） | 查 `gen_ai.client.token.usage`；点开任一 span 的 Process；跑一次 `/api/chat/stream` | 直方图有数；resource 三件套齐；`claw4j.stream.first_chunk_ms` 有值 | `capture-content=false` 时内容空但结构在；`gen_ai.client.operation` 不是约定名 |
 | Langfuse（L11） | 起 `langfuse-lite`，四项参数指过去，问一轮再 `langfuse-lite tree <trace_id>` | 树顶有 input/output + user/session；模型层是 GENERATION | trace 级 input 只读根；路径是 `/api/public/otel/v1/traces` |
 | reactor 传播（L12） | 跑 `ReactorPropagationTest`；看启动日志 | 单测两条绿；日志有「reactor 上下文传播已开」 | 裸线程与第三方池不覆盖；库只有 alpha |
-| LLM 指标（L13） | `curl 127.0.0.1:9090/actuator/metrics/gen_ai.client.inference.duration`；查 lite 的 `total_cost` | 标准名 + `s`/`{token}`；`.percentile` 有 0.5/0.95/0.99；generation 有 cost | Timer 单位是 `seconds`，要用 DistributionSummary；价格不配就没有 cost |
+| LLM 指标（L13） | `curl 127.0.0.1:9090/actuator/metrics/gen_ai.client.inference.duration`；查 lite 的 `total_cost` 与 `completion_start_time` | 标准名 + `s`/`{token}`；`.percentile` 有 0.5/0.95/0.99；generation 有 cost；流式那一轮有首字时刻 | Timer 单位是 `seconds`，要用 DistributionSummary；价格不配就没有 cost；首字靠 executionId 接力，不走 Reactor Context |
