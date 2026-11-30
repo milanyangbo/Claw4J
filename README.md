@@ -141,7 +141,7 @@ curl -N -X POST http://localhost:8080/api/chat/stream \
 ## 扩展
 
 加一个能力或一条通道，都是自动配置或一段配置——**不改 Claw4J 的代码，也不在父 POM 里登记**。
-每一步怎么做、代码长什么样，见 **[`README-adding-capabilities.md`](README-adding-capabilities.md)**（九个能直接抄的例子）。
+每一步怎么做、代码长什么样，见 **[`README-adding-capabilities.md`](README-adding-capabilities.md)**（每类一个能直接抄的例子）。
 
 想先看它**串起来是什么样**（三场戏、每场五幕，从客户开口到事后审计）：
 **[`README-demonstration.md`](README-demonstration.md)**。加完东西要逐条验：
@@ -158,6 +158,8 @@ curl -N -X POST http://localhost:8080/api/chat/stream \
 | 一份知识库 | 一个 `*.md` / `*.txt` 目录，配 `claw4j.rag.directory` | [7](README-adding-capabilities.md#7-知识库一个目录) |
 | 一条通道 | `ChatChannel` 实现 + 自己的端点，不带任何 IM SDK | [8](README-adding-capabilities.md#8-通道收认人发) |
 | 工具观测器 | 一个 `ToolCallListener` bean，工具被调时同步收到事件 | [9](README-adding-capabilities.md#9-工具观测器一个-bean) |
+| 定时任务 / 事件提醒 | 不用写代码；模型用 `schedule_task` 建，或 `intent` 按关键词提醒 | [10](README-adding-capabilities.md#10-定时任务与事件提醒默认就开) |
+| 长期记忆 | 一个目录，配 `claw4j.advisor.memory.directory`（每人一层子目录） | [11](README-adding-capabilities.md#11-长期记忆一个目录) |
 
 两种情况会**启动失败并点名**，不是默认放行：工具没声明档位；插件没在
 `META-INF/claw4j-plugin.properties` 里报它要的核心版本。
