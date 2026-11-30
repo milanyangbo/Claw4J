@@ -15,7 +15,7 @@
 **Subagent**（M2-05，派出去跑、只回结论）。原来还有第三件 **Skill Generator**（M2-06），
 2026-11-18 整层删了，理由在下面那一节。
 
-MCP 这一层的连接生命周期由 `claw4j-capability` 的 `io.github.claw4j.capability.mcp` 管，两条语义是硬要求：
+MCP 这一层的连接生命周期由 `claw4j-core` 的 `io.github.claw4j.mcp` 管，两条语义是硬要求：
 
 - **连接建立时工具清单为空即失败**（ADR-0002）。连接是**通的**——协议握手成功、server 起来了——
   只是它一件能力都没有。这种状态不报错的话，现场是"模型说它没这个能力"，
@@ -24,7 +24,7 @@ MCP 这一层的连接生命周期由 `claw4j-capability` 的 `io.github.claw4j.
   对一条已经不在的会话重试，会让一次断连变成永久不可用。
 
 这两条是 ADR-0008 的三条必测之一，所以测试里的 MCP server 是 **Java 自实现的进程内 stdio server**
-（`InProcessStdioMcpServer`，在 `claw4j-capability` 的**测试源码**里——它是替身，不该进发行物）：
+（`InProcessStdioMcpServer`，在 `claw4j-core` 的**测试源码**里——它是替身，不该进发行物）：
 不依赖 Docker、不依赖 Python，于是这两条进得了默认构建。
 **它跨的是协议边界不是 OS 进程边界**。真实部署换的是 `McpServerEndpoint.openTransport()`
 给出来的传输，上面的生命周期代码一行都不用改——M2-07 就是这么接上真的 OS 进程的：
@@ -66,8 +66,8 @@ ProcessStdioMcpEndpoint.of("claw4j-github", "python3",
 都不属于回归基线）：
 
 ```bash
-./mvnw -Preal-cli -pl claw4j-capability test -Dtest=RealCliMcpEndToEndTest   # 真的 OS 子进程
-./mvnw -Preal-cli -pl claw4j-capability test -Dtest=RealThirdPartyMcpTest    # 第三方：stdio + 公网 HTTP
+./mvnw -Preal-cli -pl claw4j-core test -Dtest=RealCliMcpEndToEndTest   # 真的 OS 子进程
+./mvnw -Preal-cli -pl claw4j-core test -Dtest=RealThirdPartyMcpTest    # 第三方：stdio + 公网 HTTP
 ```
 
 **握手超时与调用超时是两件事，接慢启动器时两个都得调大。** `npx -y

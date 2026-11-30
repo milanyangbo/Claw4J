@@ -5,7 +5,8 @@ package io.github.claw4j.domain;
  *
  * <p>它必须定义在 domain 而不是 Agent 侧，理由是一个具体的失效：委派（Subagent）与脚本执行都
  * 发生在工具回调里，那里拿不到 Advisor 的上下文，只能从 {@code ToolContext} 里读身份；而工具在
- * {@code claw4j-capability}，按架构约束它不认识 {@code claw4j.agent}（ADR-0010）。于是这把 key
+ * {@code tool} / {@code exec} 里，按架构约束它们不认识 {@code claw4j.agent}（ADR-0010、ADR-0051）。
+ * 于是这把 key
  * 只能住在两边都认识的地方。各写一份字符串常量，漂移的方式是"工具侧读到 null"，表现为
  * "委派/执行一律没身份"，而日志上只显示一次拒答。
  *

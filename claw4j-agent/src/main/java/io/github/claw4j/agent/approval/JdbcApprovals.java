@@ -2,7 +2,7 @@ package io.github.claw4j.agent.approval;
 
 import io.github.claw4j.agent.advisor.PiiRedactor;
 import io.github.claw4j.agent.session.SessionKeys;
-import io.github.claw4j.capability.exec.ExecProperties;
+import io.github.claw4j.exec.ExecProperties;
 import io.github.claw4j.domain.ApprovalChoice;
 import io.github.claw4j.domain.ApprovalVerdict;
 import io.github.claw4j.domain.ApproverRoster;

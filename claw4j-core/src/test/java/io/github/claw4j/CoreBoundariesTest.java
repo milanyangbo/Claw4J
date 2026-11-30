@@ -72,7 +72,7 @@ class CoreBoundariesTest {
             classes().that().resideInAPackage("io.github.claw4j.channel.kernel..")
                     .should().onlyDependOnClassesThat().resideOutsideOfPackages(
                             "io.github.claw4j.agent..",
-                            "io.github.claw4j.capability..");
+                            "io.github.claw4j.tool..", "io.github.claw4j.exec..", "io.github.claw4j.mcp..", "io.github.claw4j.skill..");
 
     /**
      * 切块算法只碰 JDK：它吃字符串与向量、吐下标，能脱离 Spring AI 单独用。

@@ -1,0 +1,7 @@
+io.github.claw4j.tool.builtin.system.SystemStatusAutoConfiguration
+io.github.claw4j.tool.builtin.defaults.AgentToolsAutoConfiguration
+io.github.claw4j.mcp.McpToolAutoConfiguration
+io.github.claw4j.mcp.ConfiguredMcpServersAutoConfiguration
+io.github.claw4j.skill.SkillToolAutoConfiguration
+io.github.claw4j.exec.ExecAutoConfiguration
+io.github.claw4j.exec.sandbox.SandboxAutoConfiguration

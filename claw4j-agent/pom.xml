@@ -34,11 +34,6 @@
           装配只依赖 ToolCallbackProvider 这个 Spring AI 接口，不点名具体工具类，
           所以加工具是加一个 bean，改不到这里的装配代码。
         -->
-        <dependency>
-            <groupId>io.github.claw4j</groupId>
-            <artifactId>claw4j-capability</artifactId>
-            <version>${project.version}</version>
-        </dependency>
         <!--
           Subagent 定义文件的解析（M2-05）：front matter（name / description / tools /
           disallowedTools）与正文的分拆用这里的 MarkdownParser，与 Skill 那一层
@@ -165,7 +160,7 @@
         <!--
           本模块的 DDL 在 src/main/resources/db/migration（V3 会话表、V4/V5 语义缓存表），
           这三张表只有本模块的 agent.session / agent.cache 在读，所以迁移与依赖都归这里
-          （M6-04：原先它们在 claw4j-capability，那个模块一条 JDBC 都不碰）。
+          （M6-04：原先它们在能力模块，那儿一条 JDBC 都不碰；该模块已于 2026-11-30 并入 core）。
           版本号接着示例插件的 V1/V2 往下排，全局唯一；Flyway 按版本号排序、跨 jar 合并不受影响，
           所以文件放在哪个 jar 里不影响执行顺序。
 
@@ -255,7 +250,7 @@
         <!--
           Text-to-SQL 的端到端断言要在真库上跑（05 号票）：循环行为用替身测，
           "算出来的数对不对"只能对着真库说。于是 agent 的测试也要能起一次性 Postgres。
-          与 claw4j-capability 里那套是同一个约定：镜像可用才跑，CI 上是 -Dclaw4j.dbTests=required。
+          与 core 里那套是同一个约定：镜像可用才跑，CI 上是 -Dclaw4j.dbTests=required。
         -->
         <dependency>
             <groupId>org.testcontainers</groupId>

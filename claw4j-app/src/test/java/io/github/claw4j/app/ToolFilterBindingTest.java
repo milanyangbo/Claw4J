@@ -1,6 +1,6 @@
 package io.github.claw4j.app;
 
-import io.github.claw4j.capability.mcp.McpServerProperties;
+import io.github.claw4j.mcp.McpServerProperties;
 import io.github.claw4j.domain.principal.ToolFilter;
 import io.github.claw4j.example.sales.SalesProperties;
 import org.junit.jupiter.api.DisplayName;

@@ -30,7 +30,7 @@ class ChannelBoundaryTest {
     @ArchTest
     static final ArchRule channelDoesNotDependOnCapability =
             noClasses().that().resideInAPackage("io.github.claw4j.channel..")
-                    .should().dependOnClassesThat().resideInAPackage("io.github.claw4j.capability..");
+                    .should().dependOnClassesThat().resideInAnyPackage("io.github.claw4j.tool..", "io.github.claw4j.exec..", "io.github.claw4j.mcp..", "io.github.claw4j.skill..");
 
     /**
      * 飞书这一侧的适配层不依赖任何外部实现，SDK 自然也在内。

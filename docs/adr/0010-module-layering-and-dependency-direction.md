@@ -9,8 +9,10 @@ date: 2026-10-22
 
 > **后续变化**：M6 把通道契约与入站编排抽成 `claw4j-channel-core`（第三方接通道不必拖进飞书 SDK），
 > ADR-0015 又把它改名 `claw4j-core` 并把 `claw4j-domain` 并了进去。现在的模块清单是
-> **`claw4j-core` / `claw4j-agent` / `claw4j-channel` / `claw4j-capability` / `claw4j-app`**
-> 加两个示例模块，本文其余部分（依赖方向、"什么时候该拆模块"的判据）仍然有效。
+> **`claw4j-core` / `claw4j-agent` / `claw4j-channel` / `claw4j-app`** 加两个示例模块
+> （ADR-0051 又把 `claw4j-capability` 并进了 `claw4j-core`），本文其余部分（依赖方向、
+> "什么时候该拆模块"的判据）仍然有效，但「core 只依赖 slf4j」那一条已随之失效：
+> 零框架保证现在是包级的，只覆盖 `domain` / `channel` / `chunk`。
 
 ADR-0004 原本写的就是这五个模块；后来在写通道选型时偏离成 `channel-api` + `channel-http` + `channel-feishu` 三个。本条把口径改回来，并说明理由。
 

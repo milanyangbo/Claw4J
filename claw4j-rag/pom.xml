@@ -25,11 +25,6 @@
           这种句柄，真值在这一层换出来。核心能力模块刻意不依赖 agent——agent 反过来要靠
           `ObjectProvider<Advisor>` 收它，方向不能倒。
         -->
-        <dependency>
-            <groupId>io.github.claw4j</groupId>
-            <artifactId>claw4j-capability</artifactId>
-            <version>${project.version}</version>
-        </dependency>
 
         <!-- 检索链：DocumentRetriever / DocumentJoiner / DocumentPostProcessor / Advisor。 -->
         <dependency>

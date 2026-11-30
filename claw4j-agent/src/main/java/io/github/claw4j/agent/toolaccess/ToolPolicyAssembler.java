@@ -1,8 +1,8 @@
 package io.github.claw4j.agent.toolaccess;
 
 import io.github.claw4j.agent.schedule.ScheduleTools;
-import io.github.claw4j.capability.builtin.agenttools.AgentToolsAutoConfiguration;
-import io.github.claw4j.capability.sandbox.SandboxProperties;
+import io.github.claw4j.tool.builtin.defaults.AgentToolsAutoConfiguration;
+import io.github.claw4j.exec.sandbox.SandboxProperties;
 import io.github.claw4j.domain.principal.ToolPolicyContext;
 import io.github.claw4j.domain.principal.ToolPolicyLayer;
 import io.github.claw4j.domain.principal.ToolPolicyPipeline;

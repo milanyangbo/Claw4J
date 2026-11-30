@@ -22,7 +22,6 @@
         <module>claw4j-model</module>
         <module>claw4j-agent</module>
         <module>claw4j-channel</module>
-        <module>claw4j-capability</module>
         <module>claw4j-rag</module>
         <!-- 示例一律在核心之外：业务插件与 Java 版 MCP server。
              它们只依赖 core 与 Spring AI，不依赖 capability——
@@ -387,8 +386,8 @@
           groups 与 excludedGroups 同时给了同一组，结果是这一组被排除）。
           用 profile 把两个参数一起换掉才是确定的。
 
-              ./mvnw -Preal-cli -pl claw4j-capability test -Dtest=RealCliMcpEndToEndTest
-              ./mvnw -Preal-cli -pl claw4j-capability test -Dtest=RealThirdPartyMcpTest
+              ./mvnw -Preal-cli -pl claw4j-core test -Dtest=RealCliMcpEndToEndTest
+              ./mvnw -Preal-cli -pl claw4j-core test -Dtest=RealThirdPartyMcpTest
         -->
         <profile>
             <id>real-cli</id>
@@ -410,7 +409,7 @@
           容器（P17a）：那几条验的是"命令真的在另一台容器里跑"，要守护进程与镜像。
           CI 上没有 docker，所以默认排除；本机要看真隔离时：
 
-              ./mvnw -Pdocker -pl claw4j-capability test -Dtest=DockerSandboxTest
+              ./mvnw -Pdocker -pl claw4j-core test -Dtest=DockerSandboxTest
 
           形状与 real-cli 那份相同，理由也一样：groups 与 excludedGroups 必须一起换，
           否则继承下来的排除会把这组再排除一次。

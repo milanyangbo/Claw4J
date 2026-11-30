@@ -153,7 +153,7 @@ java -jar claw4j-app/target/claw4j-app-0.1.0-SNAPSHOT.jar \
 验证这条路真的通（默认不跑，见下）：
 
 ```bash
-./mvnw -Preal-cli -pl claw4j-capability test -Dtest=RealCliMcpEndToEndTest
+./mvnw -Preal-cli -pl claw4j-core test -Dtest=RealCliMcpEndToEndTest
 ```
 
 ## 这一组不进 CI

@@ -1,6 +1,6 @@
 package io.github.claw4j.app;
 
-import io.github.claw4j.capability.tool.ToolCatalog;
+import io.github.claw4j.tool.ToolCatalog;
 import io.github.claw4j.domain.principal.ToolProfile;
 import io.github.claw4j.domain.principal.ToolTier;
 import io.github.claw4j.domain.principal.ToolTierRegistry;

@@ -22,7 +22,7 @@ import io.github.claw4j.agent.channel.DeliveryTarget;
 import io.github.claw4j.agent.persona.AgentProperties;
 import io.github.claw4j.agent.session.SessionScopeProperties;
 import io.github.claw4j.agent.session.SessionKeys;
-import io.github.claw4j.capability.tool.ToolCatalog;
+import io.github.claw4j.tool.ToolCatalog;
 import io.github.claw4j.domain.NotifyPolicy;
 import io.github.claw4j.domain.port.AgentPort;
 import io.github.claw4j.domain.port.InboundMessage;

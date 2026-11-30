@@ -12,20 +12,23 @@
 
     <artifactId>claw4j-core</artifactId>
     <name>Claw4J :: Core</name>
-    <description>框架的契约与不变量：domain（端口、Principal、权限登记表）+ channel.spi（通道契约）
-        + channel.kernel（入站编排）。不依赖 Spring、不依赖任何 IM SDK，见 ADR-0010 / ADR-0015</description>
+    <description>平台层：契约与不变量（domain / channel / chunk）+ 能力实现（tool / exec / mcp / skill）
+        + 启动环境（launch）。框架依赖见 ADR-0051——零框架保证降为 domain / channel / chunk 三个包，由 ArchUnit 守</description>
 
     <!--
-      这个模块的全部意义在下面这段 dependencies 里：只有 slf4j。
+      **2026-11-30 起这个模块不再是"只依赖 slf4j"的那一层**（ADR-0051）：capability 并了进来，
+      所以这里必然有 Spring AI、MCP SDK、agent-utils、spring-web、micrometer。
 
-      它装的是"所有别的模块都朝它依赖"的那一层：domain.port 是通道与 agent 之间的接缝，
-      channel.spi 是通道实现要满足的契约，channel.kernel 是每个通道都要写一遍的入站四件事。
-      飞书 SDK 在 claw4j-channel 里（那个模块依赖本模块），所以第三方接 Telegram 时
-      依赖本模块就够了，classpath 里不会出现 com.larksuite.oapi。
+      原来那条边界靠两道闸：模块依赖方向（写反编译不过）+ validate 阶段的 enforcer
+      （pom 里声明 Spring 当场红）。合并之后前者成了自指、后者必然红，所以 enforcer 删掉了。
+      剩下的是 ArchUnit 的包级规则（CoreBoundariesTest）：
 
-      这条边界不是靠自觉：模块依赖方向写反就编译不过，而"有人在 pom 里加了 Spring"
-      由下面 validate 阶段的 enforcer 当场拦下——两件事得分开守，因为前者管 import，
-      后者管声明。
+        domain..  只依赖 JDK
+        channel.. 只依赖 JDK / slf4j / domain
+        chunk..   只依赖 JDK
+
+      区别要说清：以前"给 core 加一条 Spring 依赖"编译期就失败；现在只有这三个包里的 import
+      会被拦下，其余包（tool / exec / mcp / skill）允许用框架。这是合并的代价，不是等价替换。
     -->
     <dependencies>
         <!-- 编排层要记日志；版本由 spring-boot-dependencies 管。
@@ -33,6 +36,56 @@
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
+        </dependency>
+
+        <!-- 以下六条随 claw4j-capability 一起并进来（ADR-0051），注释保留原样，
+             因为每条都记着一个"为什么是这一条而不是另一条"的坑。 -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-client-chat</artifactId>
+        </dependency>
+        <!-- MCP 客户端（能力三层的第二层）：坐标从 spring-ai-bom 里逐条核对过；
+             它传递引 mcp-core（MCP Java SDK）与 mcp-json-jackson3，spring-webflux / spring-webmvc
+             在链路里是 optional，不会带进来。为什么 client 与 server 两侧都用这一条：
+             测试里那个进程内 stdio server 用到的 StdioServerTransportProvider / McpServer
+             也来自传递引的 mcp-core，@McpTool 扫描来自 spring-ai-mcp-annotations。 -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-mcp-client</artifactId>
+        </dependency>
+        <!-- ExecBackend / ExecSpec / ExecResult 的执行接缝 + 默认工具。
+             **不再排除 flexmark**：合并前这条排除是对的（能力层谁都不用 HTML 转 Markdown，
+             要它的 WebFetch 在 agent 里，那边自己声明了一份）。合并之后两份声明落在同一条依赖上，
+             Maven 按"先声明的那条"定 flexmark 的去留，core 这条带着排除就成了净结果——
+             `SmartWebFetchTool` 起 bean 时 NoClassDefFoundError: FlexmarkHtmlConverter。
+             一个 jar 同时装着工具与执行两层，就不该再按"哪一层用得到"来裁剪。 -->
+        <dependency>
+            <groupId>org.springaicommunity</groupId>
+            <artifactId>spring-ai-agent-utils</artifactId>
+        </dependency>
+        <!-- 容器里的 exec 后端：超时要在容器内杀 PID，不是杀 docker 客户端。
+             只依赖 spring-ai-agent-utils-common（纯 JDK 的 SPI），不引 Java Docker 客户端。 -->
+        <dependency>
+            <groupId>org.springaicommunity</groupId>
+            <artifactId>spring-ai-agent-utils-docker-cli</artifactId>
+        </dependency>
+        <!-- BraveWebSearchTool 用 RestClient，而 agent-utils 把 spring-web 声明成 provided。
+             少了这条不是编译错，是装配 WebSearch 时 NoClassDefFoundError，且只在配了搜索 key 的部署里出现。 -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-web</artifactId>
+        </dependency>
+        <!-- 自动配置注解（@AutoConfiguration / @ConditionalOnMissingBean）来自这里。
+             工具层用自动配置把自己交给容器，调用方就不用点名工具类。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter</artifactId>
+        </dependency>
+        <!-- 只有 MeterRegistry 这一个类型：可疑度命中要计数（ADR-0050）。
+             micrometer-core 没有传递依赖，版本由 BOM 管。 -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
         </dependency>
 
         <dependency>
@@ -43,6 +96,11 @@
         <dependency>
             <groupId>com.tngtech.archunit</groupId>
             <artifactId>archunit-junit5</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -75,47 +133,9 @@
         </resources>
         <plugins>
             <!--
-              ArchUnit 拦的是"源码里 import 了框架"，这条拦的是"POM 里声明了框架依赖"。
-              两者缺一不可：前者管不住有人先把依赖加进来、再慢慢写代码。
-              放在 validate 阶段，加错依赖当场就红，不用等到测试阶段。
-
-              这条规则从 claw4j-domain 搬过来（ADR-0015 把那个模块并进了本模块）：
-              domain 与 channel.kernel 本来就是同一种东西——零框架的契约与不变量，
-              现在它们在一个 jar 里，就只需要一条规则守着。
+              enforcer 那条"core 不许声明 Spring"的规则随 ADR-0051 删掉了：capability 并进来之后
+              它必然红，而它守的东西已经不存在。剩下三道闸在 CoreBoundariesTest 里（包级）。
             -->
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-enforcer-plugin</artifactId>
-                <executions>
-                    <execution>
-                        <id>core-must-stay-framework-free</id>
-                        <phase>validate</phase>
-                        <goals>
-                            <goal>enforce</goal>
-                        </goals>
-                        <configuration>
-                            <rules>
-                                <bannedDependencies>
-                                    <searchTransitive>true</searchTransitive>
-                                    <excludes>
-                                        <exclude>org.springframework</exclude>
-                                        <exclude>org.springframework.ai</exclude>
-                                        <exclude>org.springaicommunity</exclude>
-                                        <exclude>com.larksuite.oapi</exclude>
-                                        <exclude>io.micrometer</exclude>
-                                        <exclude>io.projectreactor</exclude>
-                                    </excludes>
-                                    <message>
-                                        claw4j-core 不得引入 Spring / Spring AI / 厂商 SDK / 响应式库。
-                                        它是唯一被承诺"能脱离框架独立复用"的模块，见 ADR-0004、ADR-0010、ADR-0015。
-                                        需要框架能力就把它放到 agent / channel / capability，由 app 接线。
-                                    </message>
-                                </bannedDependencies>
-                            </rules>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
         </plugins>
     </build>
 </project>

@@ -194,18 +194,14 @@ curl -N -X POST http://localhost:8080/api/chat/stream \
    channel ──► core ◄── agent        两条边互不依赖：换通道不用碰 agent，反之亦然
                  ▲
                  │
-            capability                能力层只认 core 的契约
-                 ▲
-                 │
                 app                  唯一知道所有模块的地方：接线只发生在这一层
 ```
 
 | 模块 | 职责 |
 | --- | --- |
-| `claw4j-core` | 契约与不变量：`domain`（端口、`Principal`、工具画像与档位）+ `channel.spi` + `channel.kernel`；编译期只有 slf4j |
+| `claw4j-core` | 平台层：契约（`domain` / `channel` / `chunk`）+ 能力实现（`tool` / `exec` / `mcp` / `skill`）+ 启动环境（`launch`）。前三个包仍不碰框架，由 ArchUnit 守 |
 | `claw4j-agent` | ChatClient 装配、模型路由、Advisor 链、会话与缓存、审批；不认识任何通道，也不认识任何工具类 |
 | `claw4j-channel` | 入站出站适配，按平台分包 |
-| `claw4j-capability` | 能力来源的接缝：MCP、Skill（含技能里的脚本）、子 Agent、命令执行与沙箱，加上默认就有的文件 / 搜索 / 计划 / 状态工具 |
 | `claw4j-example-sales` | 示例插件：一个业务工具 + 四张业务表 + 种子数据 |
 | `claw4j-example-mcp-server` | 示例插件：`java -jar` 就能跑的 Java MCP server（Streamable HTTP，`/mcp`），不依赖 Claw4J 任何模块 |
 | `claw4j-app` | 启动与装配，唯一打 fat jar 的模块 |

@@ -1,7 +1,7 @@
 package io.github.claw4j.eval;
 
 import io.github.claw4j.agent.toolaccess.ToolCategories;
-import io.github.claw4j.capability.tool.ToolCatalog;
+import io.github.claw4j.tool.ToolCatalog;
 import io.github.claw4j.agent.toolaccess.ToolSearch;
 import io.github.claw4j.agent.toolaccess.ToolSearchProperties;
 import io.github.claw4j.agent.toolaccess.ToolVectorStore;

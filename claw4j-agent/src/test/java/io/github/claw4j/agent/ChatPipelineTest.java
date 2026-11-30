@@ -29,7 +29,7 @@ import io.github.claw4j.domain.port.InboundMessage;
 import io.github.claw4j.domain.port.OutboundMessage;
 import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.domain.principal.Principal;
-import io.github.claw4j.capability.tool.ToolCatalog;
+import io.github.claw4j.tool.ToolCatalog;
 import io.github.claw4j.domain.principal.ToolProfile;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.observation.ObservationRegistry;

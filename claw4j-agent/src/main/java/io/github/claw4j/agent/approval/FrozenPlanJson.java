@@ -1,6 +1,6 @@
 package io.github.claw4j.agent.approval;
 
-import io.github.claw4j.capability.exec.FrozenPlan;
+import io.github.claw4j.exec.FrozenPlan;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;

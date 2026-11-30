@@ -1,6 +1,6 @@
 package io.github.claw4j.agent.progress;
 
-import io.github.claw4j.capability.builtin.agenttools.AgentToolsAutoConfiguration;
+import io.github.claw4j.tool.builtin.defaults.AgentToolsAutoConfiguration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.memory.ChatMemory;

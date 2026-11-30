@@ -30,17 +30,19 @@ fi
 # 2026-11-30 补上 claw4j-rag：它一直不在这个清单里，文件数/方法数从来没被这一步查过
 # （测试本身会随 app 的 `-am` 跑，所以"绿"是真的，只是没人守它的上限）。当时的实测：
 # 10 个文件、单文件最多 25 条、行覆盖率 87.7%，远在上限与下限之内。
-MODULES="claw4j-core claw4j-model claw4j-channel claw4j-capability claw4j-agent claw4j-rag claw4j-example-sales claw4j-example-mcp-server claw4j-app claw4j-eval"
+MODULES="claw4j-core claw4j-model claw4j-channel claw4j-agent claw4j-rag claw4j-example-sales claw4j-example-mcp-server claw4j-app claw4j-eval"
 
 # 两个上限跟 `docs/agents/testing.md` 是同一对数。
 #
-# 文件数：10 → 14（2026-11-18）→ 20（2026-11-30，用户裁决）。抬的理由与上次一样：
+# 文件数：10 → 14（2026-11-18）→ 20（2026-11-30）→ 30（同日，ADR-0051 把 capability 并进 core：
+# 那边 15 个测试文件搬过来，core 从 14 变 29）。这次不是"想多写"，是模块合并的算术结果。
+# 抬的理由与上次一样：
 # claw4j-agent 实到 18，那些文件的边界本来就是**功能边界**（一个文件就是一类工具、
 # 一类检索的全部行为），硬拆只会造出一堆同名不同义的测试文件。
 # 方法数仍是 26，**而且已经顶到**（ChatPipelineTest / ObservabilityTest /
 # SubagentDelegationTest / ModelAndToolSelectionTest 各 26）：再往里加用例之前先合并，
 # 别再抬这个数。
-MAX_FILES=20
+MAX_FILES=30
 MAX_METHODS=26
 MIN_COVERAGE=60
 

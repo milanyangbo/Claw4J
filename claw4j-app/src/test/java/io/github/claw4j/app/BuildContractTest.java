@@ -77,7 +77,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * 都要判两遍，而"我们用的是另一个 Jackson"这类理由听上去永远对。
  *
  * <p>合并还有名额上的原因：{@code claw4j-app} 卡在 10 个测试文件，P13 要给 Slack 的真模型闭环
- * 留一个位置，而 {@code claw4j-capability} 的文件名额已经满了。
+ * 留一个位置，而能力那一层所在的模块（2026-11-30 起已并入 core）名额也满了。
  *
  * <p>只能在 app 模块：别的模块的架构测试只扫得见自己，而前两条都要扫全部模块，一条扫所有
  * {@code src/main/java}，一条扫 classpath 上所有 {@code db/migration}；第三条守的装配本身
@@ -128,7 +128,7 @@ class BuildContractTest {
      */
     private static final String SHELL_TOOLS = "org.springaicommunity.agent.tools.ShellTools";
 
-    private static final String SHELL_TOOLS_ASSEMBLY = "io.github.claw4j.capability.exec.ExecAutoConfiguration";
+    private static final String SHELL_TOOLS_ASSEMBLY = "io.github.claw4j.exec.ExecAutoConfiguration";
 
     /** {@code ShellTools.builder()} 与 {@code new ShellTools(...)} 都算"造"：两条路都能拿到裸后端。 */
     private static final DescribedPredicate<JavaMethodCall> BUILDS_SHELL_TOOLS =
@@ -637,9 +637,9 @@ class BuildContractTest {
     @DisplayName("出站 MCP 暴露已经不存在：三个类、配置段、stdio profile 都不在")
     void outboundExposureIsGone() throws IOException {
         for (String name : List.of(
-                "io.github.claw4j.capability.mcp.expose.McpExposure",
-                "io.github.claw4j.capability.mcp.expose.McpExposureProperties",
-                "io.github.claw4j.capability.mcp.expose.McpServerExposureAutoConfiguration")) {
+                "io.github.claw4j.mcp.expose.McpExposure",
+                "io.github.claw4j.mcp.expose.McpExposureProperties",
+                "io.github.claw4j.mcp.expose.McpServerExposureAutoConfiguration")) {
             assertThatThrownBy(() -> Class.forName(name))
                     .as("这个类被加回来了：%s", name)
                     .isInstanceOf(ClassNotFoundException.class);
@@ -668,7 +668,7 @@ class BuildContractTest {
         assertThat(registrations.toString())
                 .doesNotContain("mcp.expose.")
                 .as("入站那一侧必须还在：一个字母之差，删错就是把「连别人的 server」一起废了")
-                .contains("io.github.claw4j.capability.mcp.ConfiguredMcpServersAutoConfiguration");
+                .contains("io.github.claw4j.mcp.ConfiguredMcpServersAutoConfiguration");
     }
 
     private PluginContractGate gate(Path... roots) {

@@ -1404,9 +1404,10 @@ class ModelAndToolSelectionTest {
 
         noClasses().that().resideInAPackage("io.github.claw4j.model..")
                 .should().dependOnClassesThat()
-                .resideInAnyPackage("io.github.claw4j.agent..", "io.github.claw4j.capability..",
-                        "io.github.claw4j.rag..", "io.github.claw4j.channel..",
-                        "io.github.claw4j.app..")
+                .resideInAnyPackage("io.github.claw4j.agent..", "io.github.claw4j.tool..",
+                        "io.github.claw4j.exec..", "io.github.claw4j.mcp..",
+                        "io.github.claw4j.skill..", "io.github.claw4j.rag..",
+                        "io.github.claw4j.channel..", "io.github.claw4j.app..")
                 .check(agentClasses());
     }
 

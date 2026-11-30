@@ -1,10 +1,10 @@
 package io.github.claw4j.agent.approval;
 
 import io.github.claw4j.agent.audit.ToolCallAudit;
-import io.github.claw4j.capability.exec.ExecApprovalPort;
-import io.github.claw4j.capability.exec.ExecCallContext;
-import io.github.claw4j.capability.exec.ExecProperties;
-import io.github.claw4j.capability.exec.FrozenPlan;
+import io.github.claw4j.exec.ExecApprovalPort;
+import io.github.claw4j.exec.ExecCallContext;
+import io.github.claw4j.exec.ExecProperties;
+import io.github.claw4j.exec.FrozenPlan;
 import io.github.claw4j.domain.port.Approvals;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

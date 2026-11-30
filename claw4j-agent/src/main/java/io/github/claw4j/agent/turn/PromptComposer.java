@@ -9,7 +9,7 @@ import io.github.claw4j.agent.intent.StandingIntent;
 import io.github.claw4j.agent.intent.StandingIntents;
 import io.github.claw4j.agent.progress.ProgressCardCallback;
 import io.github.claw4j.agent.progress.ProgressCards;
-import io.github.claw4j.capability.tool.ToolCatalog;
+import io.github.claw4j.tool.ToolCatalog;
 import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.domain.port.InboundMessage;
 import io.github.claw4j.domain.principal.Elevation;

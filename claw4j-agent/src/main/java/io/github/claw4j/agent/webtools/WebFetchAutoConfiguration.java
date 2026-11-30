@@ -1,6 +1,6 @@
 package io.github.claw4j.agent.webtools;
 
-import io.github.claw4j.capability.untrusted.UntrustedToolCallback;
+import io.github.claw4j.tool.untrusted.UntrustedToolCallback;
 import io.github.claw4j.domain.principal.ToolTier;
 import io.github.claw4j.domain.principal.ToolTierRegistry;
 import io.github.claw4j.domain.untrusted.ExternalContent;

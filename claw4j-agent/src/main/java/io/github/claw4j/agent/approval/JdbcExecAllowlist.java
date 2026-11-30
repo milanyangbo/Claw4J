@@ -1,7 +1,7 @@
 package io.github.claw4j.agent.approval;
 
-import io.github.claw4j.capability.exec.ExecPolicy;
-import io.github.claw4j.capability.exec.FrozenPlan;
+import io.github.claw4j.exec.ExecPolicy;
+import io.github.claw4j.exec.FrozenPlan;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;

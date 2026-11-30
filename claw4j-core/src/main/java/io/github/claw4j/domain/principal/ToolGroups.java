@@ -48,8 +48,9 @@ public final class ToolGroups {
     /**
      * 静态组的成员。
      *
-     * <p>名字用字面量而不是引用各模块的常量：这个类在 {@code claw4j-core}，引用 {@code claw4j-capability}
-     * 会反向依赖。漂移由 {@code ToolProfile#select} 把"展开出来但清单里没有"的名字报进日志兜。
+     * <p>名字用字面量而不是引用工具类上的常量：这些字符串是**清单里的名字**，配置里、日志里、审计里都是它；
+     * 绑到 {@code @Tool(name = …)} 上会让"改一个名字"变成跨包改两处，漏改一处的后果只是启动日志里
+     * 一句"清单里没有这个名字"。漂移由 {@code ToolProfile#select} 兜。
      */
     private static final Map<String, List<String>> STATIC = Map.of(
             FS, List.of("Read", "Grep", "Glob", "Write", "Edit"),

@@ -1,8 +1,8 @@
 package io.github.claw4j.example.mcp.server;
 
-import io.github.claw4j.capability.mcp.McpConnection;
-import io.github.claw4j.capability.mcp.McpServerEndpoint;
-import io.github.claw4j.capability.mcp.McpToolProvider;
+import io.github.claw4j.mcp.McpConnection;
+import io.github.claw4j.mcp.McpServerEndpoint;
+import io.github.claw4j.mcp.McpToolProvider;
 import io.github.claw4j.domain.principal.ToolFilter;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import io.modelcontextprotocol.json.McpJsonDefaults;
