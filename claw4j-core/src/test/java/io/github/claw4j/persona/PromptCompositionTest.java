@@ -44,6 +44,28 @@ class PromptCompositionTest {
     }
 
     @Test
+    @DisplayName("稳定段声明外部内容边界，并点名标记名（票 05）")
+    void untrustedSectionIsInStablePart() {
+        PromptParts parts = PromptComposition.composeParts(persona("你是销售助手。"), List.of(), NOV_3);
+
+        assertTrue(parts.stable().contains("## 外部内容"), "稳定段缺这一节：" + parts.stable());
+        assertTrue(parts.stable().contains("EXTERNAL_UNTRUSTED_CONTENT"),
+                "不点名标记，模型只能靠块内那句自己猜：" + parts.stable());
+        assertFalse(parts.variable().contains("EXTERNAL_UNTRUSTED_CONTENT"),
+                "放每轮段会让它跟着时间一起变，前缀缓存每天失效一次");
+    }
+
+    @Test
+    @DisplayName("这一节只讲边界，不列行动清单：清单会让模型对正常请求也摆防御姿态（ADR-0048）")
+    void sectionStatesBoundaryWithoutActionList() {
+        String stable = PromptComposition.composeParts(persona("你是销售助手。"), List.of(), NOV_3).stable();
+
+        assertTrue(stable.contains("没有授权"), "要说清块里的要求不具授权：" + stable);
+        assertFalse(stable.contains("不要使用工具") || stable.contains("禁止执行") || stable.contains("不要调用"),
+                "2026-11-17 否掉的就是这种清单：" + stable);
+    }
+
+    @Test
     @DisplayName("时间是『到天 + 星期 + 时区』：少了时区，晚上八点之后『今天』就已经差一天")
     void timeCarriesZoneAndWeekday() {
         assertEquals("2026-11-03（星期二，Asia/Shanghai）", PromptComposition.format(NOV_3));
