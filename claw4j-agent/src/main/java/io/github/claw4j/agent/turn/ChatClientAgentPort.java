@@ -1,6 +1,7 @@
 package io.github.claw4j.agent.turn;
 
 import java.util.concurrent.atomic.AtomicLong;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
@@ -479,6 +480,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                         .call()
                         .chatResponse();
                 text = cappedText(response);
+                recordEmptyAnswer(text, message.channel());
                 // 日志敢打全文，是因为脱敏已经在 Advisor 链上做完；哪天有人在链路之外打日志，
                 // 这里会立刻出现原始值。
                 log.debug("出站回答 chatId={} executionId={} text={}", message.chatId(), executionId, text);
@@ -541,6 +543,31 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                         "gen_ai.provider.name", providerName)
                 .register(meters)
                 .record(nanos / 1_000_000_000.0);
+    }
+
+    /**
+     * 空答计数 {@code claw4j.answer.empty}：模型跑完了，但一个字都没给。
+     *
+     * <p>它与「工具超限」不是一回事：超限有框架那句兜底文本，用户看得见；空答是**静默**——
+     * 用户看到一片空白，日志里那一轮还是 COMPLETED。所以要有一个数字能说出"变多了没有"。
+     *
+     * <p>判定用 {@code trim()} 后长度为零：只有空白字符的回答对用户与空串没有区别。
+     *
+     * @param text    这一轮的最终文本，可为 null
+     * @param channel 通道标识，可为 null
+     */
+    private void recordEmptyAnswer(String text, String channel) {
+        if (meters == null) {
+            return;
+        }
+        if (text != null && !text.trim().isEmpty()) {
+            return;
+        }
+        Counter.builder("claw4j.answer.empty")
+                .description("这一轮的回答 trim 后为空")
+                .tags("channel", channel == null ? "unknown" : channel)
+                .register(meters)
+                .increment();
     }
 
     /** 真正的流式那一轮。锁由 {@link #stream} 拿——放在这里就晚了，run 已经开出来了。 */
@@ -624,6 +651,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                     // 流式这一路手上没有 ChatResponse（汇总 usage 在最后一帧，未必到得了），
                     // 所以 token 传 null 而不是 0：0 会被读成「这一轮没花钱」，
                     // 而这是「没有数」。代价是流式的用量不计入目标预算（见票 04 的「没做」一节）。
+                    recordEmptyAnswer(answer.toString(), message.channel());
                     recorder.closeTurn(auditScope, answer.toString(),
                             TurnRecorder.pushTargetOf(TurnRecorder.addressOf(message), message),
                             message.notifyPolicy());

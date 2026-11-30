@@ -31,6 +31,7 @@ import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.domain.principal.Principal;
 import io.github.claw4j.capability.tool.ToolCatalog;
 import io.github.claw4j.domain.principal.ToolProfile;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -677,6 +678,35 @@ class ChatPipelineTest {
         return ChatClientAgentPort.builder(client(model, List.of(), List.of()))
                 .audit(audit)
                 .build();
+    }
+
+    @Test
+    @DisplayName("模型一个字都没给时记一次空答：这条是静默的，日志里那一轮还是 COMPLETED")
+    void emptyAnswerIsCounted() {
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        ChatClientAgentPort silent = ChatClientAgentPort.builder(
+                        client(new FixedChatModel("   "), List.of(), List.of()))
+                .audit(new RecordingAudit().toolCallAudit())
+                .meters(meters)
+                .build();
+
+        silent.reply(new InboundMessage(new Principal("u-1"), "chat-1", "在吗",
+                Instant.now(), null, "feishu", NotifyPolicy.DEFAULT));
+
+        assertThat(meters.get("claw4j.answer.empty").tag("channel", "feishu").counter().count())
+                .as("只有空白字符等于没有话说，用户看到的是同一片空白").isEqualTo(1.0);
+
+        ChatClientAgentPort talkative = ChatClientAgentPort.builder(
+                        client(new FixedChatModel("在"), List.of(), List.of()))
+                .audit(new RecordingAudit().toolCallAudit())
+                .meters(meters)
+                .build();
+
+        talkative.reply(new InboundMessage(new Principal("u-1"), "chat-2", "在吗",
+                Instant.now(), null, "feishu", NotifyPolicy.DEFAULT));
+
+        assertThat(meters.get("claw4j.answer.empty").tag("channel", "feishu").counter().count())
+                .as("有话说的那一轮不该再加一次").isEqualTo(1.0);
     }
 
     @Test

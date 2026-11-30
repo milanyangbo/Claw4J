@@ -14,6 +14,9 @@ import io.github.claw4j.rag.retrieval.WeightedScoreJoiner;
 import io.github.claw4j.rag.retrieval.KeywordDocumentRetriever;
 import io.github.claw4j.rag.postprocess.RerankDocumentPostProcessor;
 import io.github.claw4j.rag.postprocess.TopKDocumentPostProcessor;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -597,6 +600,46 @@ class KnowledgeRetrievalTest {
 
     private static RagProperties props(Path docs) {
         return new RagProperties(docs.toString(), 5, 0.5, 200, null, null, null, null, null, null);
+    }
+
+    @Test
+    @DisplayName("一次检索把 top_score 与注入段数记成指标：趋势靠它们，不靠逐条点开 span")
+    void topScoreAndInjectedAreRecorded() {
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        List<Document> pool = List.of(
+                scored("a", "returns/a.md", 1, 0.91),
+                scored("b", "returns/b.md", 2, 0.72),
+                scored("c", "returns/c.md", 3, 0.55));
+
+        pipelineWith(pool, meters).retrieve(query("退货"));
+
+        assertThat(meters.get("claw4j.rag.injected").summary().totalAmount())
+                .as("三段都进了提示词（top-k 是 5，不截）").isEqualTo(3.0);
+        assertThat(meters.get("claw4j.rag.top_score").summary().totalAmount())
+                .as("记的是排第一那段的融合分").isEqualTo(0.91);
+        assertThat(meters.find("claw4j.rag.empty_recall").counter())
+                .as("有召回就不该有空召回计数").isNull();
+    }
+
+    @Test
+    @DisplayName("一段都没召回时记一次空召回，注入数仍记 0")
+    void emptyRecallIsCounted() {
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+
+        pipelineWith(List.of(), meters).retrieve(query("不存在的词"));
+
+        assertThat(meters.get("claw4j.rag.empty_recall").counter().count()).isEqualTo(1.0);
+        assertThat(meters.get("claw4j.rag.injected").summary().totalAmount())
+                .as("空召回也要算进注入分布，否则这个分布系统性偏高").isZero();
+        assertThat(meters.find("claw4j.rag.top_score").summary())
+                .as("没有召回就没有第一名，不能记一个 0 冒充相关度为零").isNull();
+    }
+
+    private static KnowledgeRetrievalPipeline pipelineWith(List<Document> pool, MeterRegistry meters) {
+        return new KnowledgeRetrievalPipeline(
+                new HybridDocumentRetriever(q -> pool, null, joiner()),
+                new ConcatenationDocumentJoiner(), null, null, 5,
+                ObservationRegistry.NOOP, meters);
     }
 
     private static WeightedScoreJoiner joiner() {

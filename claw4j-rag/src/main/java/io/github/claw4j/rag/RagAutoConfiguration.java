@@ -19,6 +19,7 @@ import io.github.claw4j.rag.postprocess.SectionExpander;
 import io.github.claw4j.rag.rewrite.GuardedQueryRewriter;
 import io.github.claw4j.rag.rewrite.RewriteGuard;
 import io.github.claw4j.rag.rewrite.PatternGuard;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -284,10 +285,12 @@ public class RagAutoConfiguration {
                                                                  RagProperties properties,
                                                                  JdbcTemplate jdbc,
                                                                  ObjectProvider<RerankDocumentPostProcessor> reranker,
-                                                                 ObjectProvider<ObservationRegistry> observations) {
+                                                                 ObjectProvider<ObservationRegistry> observations,
+                                                                 ObjectProvider<MeterRegistry> meters) {
         return new KnowledgeRetrievalPipeline(retriever, new ConcatenationDocumentJoiner(),
                 reranker.getIfAvailable(), sectionExpander(properties, jdbc), properties.topK(),
-                observations.getIfAvailable(() -> ObservationRegistry.NOOP));
+                observations.getIfAvailable(() -> ObservationRegistry.NOOP),
+                meters.getIfAvailable());
     }
 
     /**

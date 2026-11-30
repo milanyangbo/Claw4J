@@ -2,6 +2,9 @@ package io.github.claw4j.rag.retrieval;
 
 import io.github.claw4j.rag.postprocess.RerankDocumentPostProcessor;
 import io.github.claw4j.rag.postprocess.TopKDocumentPostProcessor;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.DistributionSummary;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import org.springframework.ai.document.Document;
@@ -61,6 +64,12 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
     /** 观测注册表。没开观测时是 {@link ObservationRegistry#NOOP}，这条链照常跑。 */
     private final ObservationRegistry observations;
 
+    /**
+     * 指标注册表，没装时为 null。与 span 分开：span 回答「这一次召回了什么」，
+     * 指标回答「这一小时命中率掉了没有」——后者要的是趋势与告警，逐条点开看不了。
+     */
+    private final MeterRegistry meters;
+
     /** 最终留几段。只用于打在 span 上——读 trace 的人要能一眼看出"配的是 10 段"。 */
     private final int topK;
 
@@ -109,6 +118,24 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
     public KnowledgeRetrievalPipeline(HybridDocumentRetriever retriever, DocumentJoiner joiner,
                                       DocumentPostProcessor reranker, DocumentPostProcessor expander,
                                       int topK, ObservationRegistry observations) {
+        this(retriever, joiner, reranker, expander, topK, observations, null);
+    }
+
+    /**
+     * 带指标的那一个。指标是可选件：给 null 就只上 span，这条链的行为一个字都不变——
+     * 与「装了就记、没装就什么都不做」是同一套写法，不是两种执行路径。
+     *
+     * @param retriever    两路召回
+     * @param joiner       去重与按融合分排序
+     * @param reranker     重排，没装时传 null
+     * @param expander     章节父块回填，没装时传 null
+     * @param topK         最终留几段
+     * @param observations 观测注册表，可为 null（按 {@link ObservationRegistry#NOOP} 处理）
+     * @param meters       指标注册表，可为 null（不记指标）
+     */
+    public KnowledgeRetrievalPipeline(HybridDocumentRetriever retriever, DocumentJoiner joiner,
+                                      DocumentPostProcessor reranker, DocumentPostProcessor expander,
+                                      int topK, ObservationRegistry observations, MeterRegistry meters) {
         this.retriever = Objects.requireNonNull(retriever, "retriever");
         this.joiner = Objects.requireNonNull(joiner, "joiner");
         this.reranker = reranker;
@@ -116,6 +143,7 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
         this.truncation = new TopKDocumentPostProcessor(topK);
         this.topK = topK;
         this.observations = observations == null ? ObservationRegistry.NOOP : observations;
+        this.meters = meters;
     }
 
     /**
@@ -142,10 +170,53 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
                 observation.highCardinalityKeyValue("claw4j.rag.injected_chars",
                         String.valueOf(injected.stream().mapToInt(d -> d.getText() == null ? 0 : d.getText().length()).sum()));
             }
+            recordRetrieval(pool, injected);
             return injected;
         } finally {
             observation.stop();
         }
+    }
+
+    /**
+     * 把 span 上已有的三个数字记成指标。**判定标准与 span 完全一致**：
+     * 空召回判的是候选池（{@code candidates}），不是截断后的注入数——池里有八段但 top-k 截成 0
+     * 是配置问题，不是"没召回"，两者要分开看。
+     *
+     * <p>top_score 只在有 score 时记：融合分缺失意味着这一路没给分，记 0 会被读成"排第一的
+     * 相关度为零"，比不记更误导。
+     *
+     * @param pool     候选池，重排之后、截断之前
+     * @param injected 最终注入提示词的段落
+     */
+    private void recordRetrieval(List<Document> pool, List<Document> injected) {
+        if (meters == null) {
+            return;
+        }
+        // 注入数**每轮都记**，空召回那一轮也记 0：只记非零的话，这个分布会系统性地偏高，
+        // 而"这一段注入数掉了"恰恰可能是"开始什么都召回不到"造成的。
+        DistributionSummary.builder("claw4j.rag.injected")
+                .description("这一轮实际注入提示词的段落数")
+                .baseUnit("documents")
+                .register(meters)
+                .record(injected.size());
+        if (pool.isEmpty()) {
+            Counter.builder("claw4j.rag.empty_recall")
+                    .description("一次都没召回：候选池为空。这是最该告警的一条")
+                    .register(meters)
+                    .increment();
+            return;
+        }
+        if (injected.isEmpty()) {
+            return;
+        }
+        Double top = injected.get(0).getScore();
+        if (top == null) {
+            return;
+        }
+        DistributionSummary.builder("claw4j.rag.top_score")
+                .description("排第一那段的融合分")
+                .register(meters)
+                .record(top);
     }
 
     /**
