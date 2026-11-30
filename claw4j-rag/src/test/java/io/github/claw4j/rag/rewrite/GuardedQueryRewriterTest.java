@@ -36,6 +36,10 @@ import static org.mockito.Mockito.when;
  *
  * <p>改写本身（怎么拼 Prompt、怎么调模型）在框架里，测它没有意义；这里用一个记调用次数的
  * 假 transformer 顶上。
+ *
+ * <p>末尾四条是 {@code PatternGuard} 自己的规则（2026-11-30 从 {@code PatternGuardTest} 并进来）：
+ * 它是这层的判定核心，测它要用手写的小正则，不能拿部署侧那两条——否则"空配置合法"这条
+ * 永远测不到。
  */
 class GuardedQueryRewriterTest {
 
@@ -223,6 +227,41 @@ class GuardedQueryRewriterTest {
                 .as("这条断言是给配置项的：target 与 query 都必须进到发给模型的提示词里")
                 .contains("目标：知识库")
                 .contains("问题：没白纸黑字写能退吗");
+    }
+
+    @Test
+    @DisplayName("保护层：两条都空就什么都不拦——「不拦」是合法配置，不是漏配")
+    void emptyGuardLetsEverythingThrough() {
+        PatternGuard patterns = new PatternGuard(null, null);
+
+        assertThat(patterns.shouldSkip("押金 500 元什么时候退")).isFalse();
+        assertThat(patterns.keepsAll("A2 桌面机多少钱", "桌面机价格")).isTrue();
+    }
+
+    @Test
+    @DisplayName("保护层：只有跳过时，命中就跳、不命中照改")
+    void skipOnly() {
+        PatternGuard patterns = new PatternGuard(Pattern.compile("\\d+\\s*元"), null);
+
+        assertThat(patterns.shouldSkip("押金 500 元什么时候退")).isTrue();
+        assertThat(patterns.shouldSkip("押金什么时候退")).isFalse();
+    }
+
+    @Test
+    @DisplayName("保护层：只有保留时，丢了片段就拒，大小写不同不算丢")
+    void keepOnly() {
+        PatternGuard patterns = new PatternGuard(null, Pattern.compile("[A-Za-z0-9]+"));
+
+        assertThat(patterns.keepsAll("A2 桌面机多少钱", "桌面机价格")).isFalse();
+        assertThat(patterns.keepsAll("a2 桌面机多少钱", "A2 桌面机报价")).isTrue();
+    }
+
+    @Test
+    @DisplayName("保护层：保留正则在原问题里匹配不到东西——没有要求，就是通过")
+    void keepPatternWithNothingToKeep() {
+        PatternGuard patterns = new PatternGuard(null, Pattern.compile("[A-Za-z0-9]+"));
+
+        assertThat(patterns.keepsAll("押金什么时候退", "押金退还时限")).isTrue();
     }
 
     /**

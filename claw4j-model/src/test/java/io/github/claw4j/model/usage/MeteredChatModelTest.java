@@ -6,11 +6,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.deepseek.api.DeepSeekApi;
 import reactor.core.publisher.Flux;
 
 import java.util.function.Function;
@@ -87,6 +89,58 @@ class MeteredChatModelTest {
                 .as("只有 route/outcome 的话，冷却没有输入")
                 .isEqualTo(1.0);
         assertThat(registry.find(MeteredChatModel.TOKENS).counter()).isNull();
+    }
+
+    // 缓存命中率的三条（2026-11-30 从 CacheUsageTest 并进来）。
+    // 为什么不自己写缓存层：供应商的上下文缓存是自动的（按前缀匹配、计费里体现），
+    // 自己再写一层等于跟它打架。这里只让命中率可见。
+
+    @Test
+    @DisplayName("OpenAI 兼容侧从 getCacheReadInputTokens() 取到命中数")
+    void openAiCompatibleCacheReadRecorded() {
+        // OpenAI 适配器把 promptTokensDetails.cachedTokens 填进了 cacheReadInputTokens
+        Usage usage = new DefaultUsage(100, 20, 120, null, 80L, null);
+
+        callOnce(usage);
+
+        assertThat(counter(MeteredChatModel.TOKENS, "kind", "cache-read")).isEqualTo(80);
+        assertThat(counter(MeteredChatModel.TOKENS, "kind", "prompt")).isEqualTo(100);
+    }
+
+    @Test
+    @DisplayName("DeepSeek 的命中数从 native usage 取到")
+    void deepSeekCacheHitFromNativeUsage() {
+        DeepSeekApi.Usage nativeUsage = new DeepSeekApi.Usage(100, 20, 120,
+                new DeepSeekApi.Usage.PromptTokensDetails(64));
+        // DeepSeek 适配器不填 cacheReadInputTokens，它只在 native usage 里
+        Usage usage = new DefaultUsage(100, 20, 120, nativeUsage);
+
+        callOnce(usage);
+
+        assertThat(counter(MeteredChatModel.TOKENS, "kind", "cache-read")).isEqualTo(64);
+    }
+
+    @Test
+    @DisplayName("两边都没有缓存命中数就不记，不写 0")
+    void missingCacheUsageRecordsNothing() {
+        callOnce(new DefaultUsage(100, 20, 120));
+
+        assertThat(registry.find(MeteredChatModel.TOKENS).tag("kind", "cache-read").counter())
+                .as("0 会把「没拿到」与「真的没命中」混成一个数")
+                .isNull();
+    }
+
+    /** 拿一份指定 usage 的模型跑一轮同步调用——缓存那三条只用得上这一半。 */
+    private void callOnce(Usage usage) {
+        new MeteredChatModel(modelWithUsage(usage), "deepseek", "main", registry)
+                .call(new Prompt("上周华东成交额"));
+    }
+
+    private static ChatModel modelWithUsage(Usage usage) {
+        return model(prompt -> ChatResponse.builder()
+                .generations(java.util.List.of(new Generation(new AssistantMessage("答"))))
+                .metadata(ChatResponseMetadata.builder().usage(usage).build())
+                .build());
     }
 
     private double counter(String name, String tagKey, String tagValue) {

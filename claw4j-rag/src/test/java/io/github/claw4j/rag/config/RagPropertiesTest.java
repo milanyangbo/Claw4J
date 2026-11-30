@@ -8,7 +8,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 词项规则的配置绑定。
+ * 词项开关与规则的配置绑定。
  *
  * <p>单测 {@code KeywordDocumentRetrieverTest} 验的是"给了这组规则会怎么切"，
  * 这里验的是"配置里的那几行能不能真的走到规则里去"。两件事分开测，是因为它们错起来不一样：
@@ -17,8 +17,15 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>八项挂在 {@code keyword.substring} 下面，与 {@code engine} 分开：切到 bm25 之后那些规则
  * 一个字都不生效，平铺会让人以为还能调。
+ *
+ * <p>2026-11-30 与原 {@code KeywordEngineTest} 合并（两份文件都在测同一个开关，一份走构造器、
+ * 一份走绑定）。合并时删掉三条旧的构造器级用例——它们各自被下面某条绑定级用例**完整覆盖**：
+ * 「不配就是 substring」被 {@code emptyConfigKeepsTheOldBehaviour}（它还要解引用 {@code substring()}，
+ * 返回 null 会当场 NPE）、「配 bm25 就认」被 {@code bindsEngineAndFallsBackToSubstring}、
+ * 「拼错启动即抛」被 {@code rejectsUnknownEngineAtStartup}（后者还钉了整句报错文本）。
+ * 绑定那条更强：它证的是**配置真能走到规则里**，而不只是构造器认这个值。
  */
-class RagPropertiesBindingTest {
+class RagPropertiesTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(BindOnly.class);
@@ -53,7 +60,7 @@ class RagPropertiesBindingTest {
 
     @Test
     @DisplayName("引擎能绑上：配 bm25 就走 BM25，不配就是 substring")
-    void bindsEngine() {
+    void bindsEngineAndFallsBackToSubstring() {
         runner.withPropertyValues("claw4j.rag.keyword.engine=bm25")
                 .run(context -> {
                     RagProperties.Keyword keyword = context.getBean(RagProperties.class).keyword();
@@ -95,5 +102,24 @@ class RagPropertiesBindingTest {
             assertThat(substring.wholeWeight()).isEqualTo(3);
             assertThat(substring.bigramWeight()).isEqualTo(1);
         });
+    }
+
+    @Test
+    @DisplayName("大小写与两侧空白不计：配置里写成 BM25 不该变成启动失败")
+    void trimsAndLowercases() {
+        assertThat(withEngine("  BM25  ").engine()).isEqualTo(RagProperties.Keyword.ENGINE_BM25);
+        assertThat(withEngine("SubString").engine()).isEqualTo(RagProperties.Keyword.ENGINE_SUBSTRING);
+    }
+
+    @Test
+    @DisplayName("空白当作没配：空串不该被当成一个非法引擎")
+    void blankMeansDefault() {
+        assertThat(withEngine("   ").engine()).isEqualTo(RagProperties.Keyword.ENGINE_SUBSTRING);
+        assertThat(withEngine(null).engine()).isEqualTo(RagProperties.Keyword.ENGINE_SUBSTRING);
+    }
+
+    /** 只改引擎，substring 那一节传 null（走默认）——这样断言失败时不会混进"正则被我改了"。 */
+    private static RagProperties.Keyword withEngine(String engine) {
+        return new RagProperties.Keyword(engine, null);
     }
 }

@@ -1,23 +1,34 @@
 package io.github.claw4j.agent.observability.quality;
 
+import com.sun.net.httpserver.HttpServer;
 import io.github.claw4j.agent.observability.GenerationRefs;
 import io.github.claw4j.agent.observability.ObservabilityProperties;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.sdk.logs.LogRecordProcessor;
+import io.opentelemetry.sdk.logs.ReadWriteLogRecord;
+import io.opentelemetry.sdk.logs.SdkLoggerProvider;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.document.Document;
 import org.springframework.core.task.SyncTaskExecutor;
 import reactor.core.publisher.Flux;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
@@ -25,11 +36,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 /**
- * 评估本身的行为：采不采、判几项、出错怎么办。
+ * 质量评估这一件事的两半：判得对不对、发得对不对。
  *
- * <p>这些用例都不碰网络：分数去处是一个收 {@link QualityScoreSink.Score} 的桩。
- * 「发得出去不发得出去」是 {@link QualityReportTest} 的事——两件事混在一起，
- * 想验判得对不对就得先起一个 HTTP 服务。
+ * <p>前半（{@code zeroRatioNeverJudges} 起）不碰网络：分数去处是一个收
+ * {@link QualityScoreSink.Score} 的桩。后半（{@code scoreCarriesTraceAndObservation} 起）
+ * 断言的是**发出去的那一份**——一个真实收一遍 HTTP body，一个接一个 log processor 取事件。
+ * 只断言常量等于字面量证明不了任何事，常量写错了测试照样绿。
+ *
+ * <p>两半 2026-11-30 合成一份：它们守的是同一个功能的两个出口，拆开之后改一处报文
+ * 要去两个文件里找对应断言。
  */
 class QualityEvaluationTest {
 
@@ -42,11 +57,22 @@ class QualityEvaluationTest {
     /** 合法的 16 位十六进制 span id。 */
     private static final String SPAN = "00f067aa0ba902b7";
 
+    private HttpServer server;
+
     @BeforeEach
     void seedGeneration() {
         // 分数要挂到某一条 generation 上，桶里先得有一对 id——真实链路里由 handler 在 onStop 写。
         GenerationRefs.mark(EXECUTION, TRACE, SPAN);
     }
+
+    @AfterEach
+    void stopServer() {
+        if (server != null) {
+            server.stop(0);
+        }
+    }
+
+    // ---------------------------------------------------------------- 判得对不对
 
     @Test
     @DisplayName("采样率为 0 时一次判分都不调：开关开着不等于每轮都花钱")
@@ -119,6 +145,67 @@ class QualityEvaluationTest {
 
         assertThat(meters.get("claw4j.quality.skipped").tag("name", "no_judge").counter().count())
                 .as("「关掉了」与「没有模型」要能分开看").isEqualTo(1.0);
+    }
+
+    // ---------------------------------------------------------------- 发得对不对
+
+    @Test
+    @DisplayName("Scores 报文带 traceId、observationId、0/1 与 BOOLEAN")
+    void scoreCarriesTraceAndObservation() throws IOException {
+        List<String> bodies = new CopyOnWriteArrayList<>();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext(LangfuseScoreSink.SCORES_PATH, exchange -> {
+            bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] empty = "{}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, empty.length);
+            exchange.getResponseBody().write(empty);
+            exchange.close();
+        });
+        server.start();
+        LangfuseScoreSink sink = new LangfuseScoreSink(
+                "http://127.0.0.1:" + server.getAddress().getPort(), "pk-lf-test", "sk-lf-test");
+
+        sink.accept(new QualityScoreSink.Score(TRACE, SPAN, QualityScoreSink.Score.RELEVANCE, 1.0, "relevant"));
+
+        assertThat(bodies).hasSize(1);
+        assertThat(bodies.getFirst())
+                .as("observationId 决定这条分数挂在哪一次推理上；少了它就只剩 trace 级")
+                .contains("\"traceId\":\"" + TRACE + "\"")
+                .contains("\"observationId\":\"" + SPAN + "\"")
+                .contains("\"name\":\"relevance\"")
+                .contains("\"dataType\":\"BOOLEAN\"");
+    }
+
+    @Test
+    @DisplayName("事件名与三个属性名逐字对得上语义约定")
+    void eventFollowsSemconvNames() {
+        List<ReadWriteLogRecord> records = new CopyOnWriteArrayList<>();
+        SdkLoggerProvider provider = SdkLoggerProvider.builder()
+                .addLogRecordProcessor(new LogRecordProcessor() {
+                    @Override
+                    public void onEmit(Context context, ReadWriteLogRecord logRecord) {
+                        records.add(logRecord);
+                    }
+                })
+                .build();
+        OtelEventSink sink = new OtelEventSink(provider);
+
+        sink.accept(new QualityScoreSink.Score(TRACE, SPAN, QualityScoreSink.Score.FAITHFULNESS, 0.0, "fail"));
+
+        assertThat(records).hasSize(1);
+        ReadWriteLogRecord record = records.getFirst();
+        assertThat(record.getEventName())
+                .as("名字是标准里 MUST 的那个").isEqualTo("gen_ai.evaluation.result");
+        assertThat(record.getAttribute(AttributeKey.stringKey("gen_ai.evaluation.name")))
+                .isEqualTo("faithfulness");
+        assertThat(record.getAttribute(AttributeKey.doubleKey("gen_ai.evaluation.score.value")))
+                .isEqualTo(0.0);
+        assertThat(record.getAttribute(AttributeKey.stringKey("gen_ai.evaluation.score.label")))
+                .as("0 分必须配 fail，不能是 0 却写 pass").isEqualTo("fail");
+        assertThat(record.getSpanContext().getTraceId())
+                .as("事件要指向被评估的那条 trace，否则分数无处可归").isEqualTo(TRACE);
+        assertThat(record.getSpanContext().getSpanId()).isEqualTo(SPAN);
+        provider.close();
     }
 
     private static QualityEvaluation evaluation(ObservabilityProperties.Quality quality, ChatModel judge,

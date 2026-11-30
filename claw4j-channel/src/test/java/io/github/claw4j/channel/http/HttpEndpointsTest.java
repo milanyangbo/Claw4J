@@ -12,11 +12,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -39,6 +42,9 @@ class HttpEndpointsTest {
     // ---------------------------------------------------------------- 审批（P03）
 
     private static final String APPROVAL_ID = "ap-7";
+
+    /** 请求体绑定用的 mapper：单独建一个、不走 Spring 那个，因为这里验的就是注解本身认不认。 */
+    private static final ObjectMapper JSON = JsonMapper.builder().build();
 
     @Test
     @DisplayName("审批：读一条待批请求，编号、工具、摘要、发起人、状态与过期时间都在")
@@ -130,6 +136,46 @@ class HttpEndpointsTest {
 
         assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
         assertNull(response.getBody());
+    }
+
+    // ---------------------------------------------------------------- 请求体绑定（原 ApprovalRequestBodyTest）
+
+    /**
+     * 审批回调的请求体只靠注解绑定：迁到 Jackson 3 之后它还得照旧。
+     *
+     * <p>这条守的不是"JSON 能解析"，而是两件容易在换库时静默失效的事：
+     * <ul>
+     *   <li>{@code @JsonCreator} / {@code @JsonProperty} 在 Jackson 3 下仍然生效——注解包仍是
+     *       {@code com.fasterxml.jackson.annotation}（databind 3.x 依赖它那一份），
+     *       所以这里一行都没改，也正因为没改才需要证明它还认；
+     *   <li>只传 {@code {"approved": true}} 时，缺的 {@code always} 与 {@code reason} 落到默认值上，
+     *       而不是 400。少了这条，调用方传一份完全合法的简化报文会被判成参数错。
+     * </ul>
+     *
+     * <p>2026-11-30 从 {@code ApprovalRequestBodyTest} 并进来：它测的就是这两个端点收的报文，
+     * 与上面几条同一份装配、同一个入口。
+     */
+    @Test
+    @DisplayName("请求体：只写 approved 时另外两个字段落默认值，不是参数错")
+    void minimalDecisionBodyBindsToDefaults() {
+        ApprovalController.DecisionRequest request = JSON.readValue(
+                "{\"approved\": true}", ApprovalController.DecisionRequest.class);
+
+        assertThat(request.approved()).isTrue();
+        assertThat(request.always()).isFalse();
+        assertThat(request.reason()).isNull();
+    }
+
+    @Test
+    @DisplayName("请求体：三个字段齐全时逐个对上，snake 与否无关")
+    void fullDecisionBodyKeepsEveryField() {
+        ApprovalController.DecisionRequest request = JSON.readValue(
+                "{\"approved\": false, \"always\": true, \"reason\": \"这个客户不能发\"}",
+                ApprovalController.DecisionRequest.class);
+
+        assertThat(request.approved()).isFalse();
+        assertThat(request.always()).isTrue();
+        assertThat(request.reason()).isEqualTo("这个客户不能发");
     }
 
     // ---------------------------------------------------------------- 两条共同的口径
