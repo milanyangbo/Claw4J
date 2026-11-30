@@ -4,6 +4,7 @@ import io.github.claw4j.capability.untrusted.UntrustedToolCallback;
 import io.github.claw4j.domain.principal.ToolTier;
 import io.github.claw4j.domain.principal.ToolTierRegistry;
 import io.github.claw4j.domain.untrusted.ExternalContent;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springaicommunity.agent.tools.BraveWebSearchTool;
 import org.springaicommunity.agent.tools.FileSystemTools;
 import org.springaicommunity.agent.tools.GlobTool;
@@ -14,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -170,18 +172,21 @@ public class AgentToolsAutoConfiguration {
      * 联网搜索。配了 key 才有。
      *
      * @param properties 搜索凭据
+     * @param meters 度量注册表；没接度量时为空（只打日志）
      * @return 只含 {@code WebSearch} 的 provider
      */
     @Bean
     @Conditional(SearchKeyPresent.class)
-    public ToolCallbackProvider webSearchTools(WebToolsProperties properties) {
+    public ToolCallbackProvider webSearchTools(WebToolsProperties properties,
+                                               ObjectProvider<MeterRegistry> meters) {
         BraveWebSearchTool tool = BraveWebSearchTool.builder(properties.searchApiKey()).build();
         ToolCallback[] exported = MethodToolCallbackProvider.builder().toolObjects(tool).build().getToolCallbacks();
+        MeterRegistry registry = meters.getIfAvailable();
         // 搜索结果也包边界，但不带警告句——与 OpenClaw 的 wrapWebContent(content, "web_search") 一致：
         // 它的 includeWarning 只在 web_fetch 时为 true。搜索结果是一小段摘要，边界足够说明来源。
         return ToolCallbackProvider.from(Arrays.stream(exported)
                 .map(callback -> UntrustedToolCallback.wrapping(callback,
-                        ExternalContent.Source.WEB_SEARCH, false))
+                        ExternalContent.Source.WEB_SEARCH, false, registry))
                 .toList());
     }
 

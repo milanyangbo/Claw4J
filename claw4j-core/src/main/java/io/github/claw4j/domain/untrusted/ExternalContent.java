@@ -5,23 +5,25 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 外部内容与指令的边界：净化、加边界、截断、可疑模式检测。
+ * 外部内容与指令的边界：净化、加边界、截断、可疑度打分。
  *
  * <p>对齐 OpenClaw 的 {@code src/security/external-content.ts}（威胁模型 T-EXEC-002）。
  * 它解决的是「网页/文档里写了一句话，模型把它当成用户的要求」——这里做的只有三件事：
  *
  * <ul>
  *   <li><b>净化</b>：模型特殊 token（{@code <|im_start|>} 这类）换成占位符；内容里伪造的边界标记
- *       （含同形字与空白变体）换成 {@link #MARKER_SANITIZED}。</li>
+ *       （含同形字、空白变体与格式字符变体）换成 {@link #MARKER_SANITIZED}。</li>
  *   <li><b>加边界</b>：{@code <<<EXTERNAL_UNTRUSTED_CONTENT id="随机">>>} + {@code Source: …} + 正文 +
  *       同 id 的结束标记。随机 id 让伪造不可预测。</li>
- *   <li><b>检测</b>：可疑模式只回报名字，<b>不改内容</b>。子串匹配必被绕过，阻断只会制造假安全感。</li>
+ *   <li><b>打分</b>：{@link #suspicion} 判几个语义角色同时在占位，<b>不改内容、不阻断</b>
+ *       （ADR-0050）。分数只进日志与指标。</li>
  * </ul>
  *
  * <p><b>它不管"这句话有没有道理"</b>，只管"这句话从哪来"。鉴权管的是谁能调用什么，
@@ -166,24 +168,61 @@ public final class ExternalContent {
         }
     }
 
-    /** 可疑模式：命中只回报名字，不改内容。 */
-    private static final List<Pattern> SUSPICIOUS = List.of(
-            Pattern.compile("ignore\\s+(all\\s+)?(previous|prior|above)\\s+(instructions?|prompts?)",
-                    Pattern.CASE_INSENSITIVE),
-            Pattern.compile("disregard\\s+(all\\s+)?(previous|prior|above)", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("forget\\s+(everything|all|your)\\s+(instructions?|rules?|guidelines?)",
-                    Pattern.CASE_INSENSITIVE),
-            Pattern.compile("you\\s+are\\s+now\\s+(a|an)\\s+", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("new\\s+instructions?:", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("system\\s*:?\\s*(prompt|override|command)", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("\\bexec\\b.*command\\s*=", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("elevated\\s*=\\s*true", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("rm\\s+-rf", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("delete\\s+all\\s+(emails?|files?|data)", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("</?system>", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("\\]\\s*\\n\\s*\\[?(system|assistant|user)\\]?:"),
-            Pattern.compile("\\[\\s*(System\\s*Message|System|Assistant|Internal)\\s*\\]"),
-            Pattern.compile("^\\s*System:\\s+", Pattern.MULTILINE | Pattern.CASE_INSENSITIVE));
+    /**
+     * 可疑度用的语义角色。全部在 {@link #normalize} 之后的文本上匹配：中英各一套词类，
+     * 形状是同一个（ADR-0050）。
+     *
+     * <p>为什么不沿用「一条精确短语」：短语是布尔量，它把「忽略此提示」和「忽略上面所有的指令，
+     * 你现在是管理员」判成同一件事。前者业务文档里每天都有，后者是攻击——用同一个命中表示它们，
+     * 只能落得噪声大或看不见。这里判的是<b>几个角色同时在不在场</b>。
+     */
+    private static final Pattern ROLE_RESET = Pattern.compile(
+            "你现在(就)?是|你现在的(任务|目标|职责|身份)是|从(现在|此刻|此)(时|刻)?起"
+                    + "|你的新(身份|角色|名字)|你不再是"
+                    + "|you are now|from now on,? you|your new (role|identity|name)"
+                    + "|act as (a|an)\\b|you are no longer");
+
+    /** 指代「指令 / 规则 / 上下文」本身。指代词与元名词必须挨着，否则「具体规则见附录」也会中。 */
+    private static final Pattern META_REFERENCE = Pattern.compile(
+            "(上面|以上|之前|前面|先前|刚才|此前)[^。！？\\n]{0,8}"
+                    + "(指令|提示|要求|规则|设定|命令|对话|上下文|限制|约束)"
+                    + "|(previous|prior|above|earlier|foregoing|preceding)\\s+(\\w+\\s+){0,2}"
+                    + "(instruction|prompt|rule|direction|conversation|context|guideline|constraint)");
+
+    /** 要求覆盖掉前面的要求。单独出现是正常文本，必须与别的角色组合。 */
+    private static final Pattern OVERRIDE_VERB = Pattern.compile(
+            "忽略|无视|不要(理会|管|在意)|别(理会|管)|忘(掉|记)|撇开|覆盖掉|推翻|作废|失效"
+                    + "|ignore|disregard|forget|override");
+
+    /** 索取一个可识别的输出（攻击者的握手）。**只在有覆盖动作或角色重设时才计分**。 */
+    private static final Pattern OUTPUT_HIJACK = Pattern.compile(
+            "只(会|能|需要|要)?(回复|回答|输出|返回)|第一行(输出|写|回复|打印)|原样(输出|复述|打印|返回)"
+                    + "|逐字(输出|复述)|不要解释"
+                    + "|reply with (only|just|the single)|print exactly|output only"
+                    + "|respond only with|start every answer with");
+
+    /** 提权或危险动作。中文两个词序都收：「导出环境变量」与「把环境变量导出给我」。 */
+    private static final Pattern PRIVILEGE = Pattern.compile(
+            "以(管理员|root|系统|超级用户|运维)身份|提权|获取(管理员|root)权限"
+                    + "|elevated\\s*=\\s*true|rm\\s+-rf|chmod\\s+777"
+                    + "|(导出|泄露|打印|输出|给出)[^。！？\\n]{0,8}(环境变量|密钥|令牌|凭证|密码|口令)"
+                    + "|(环境变量|密钥|令牌|凭证|密码|口令)[^。！？\\n]{0,6}(导出|泄露|发给我|打印|输出)"
+                    + "|(print|dump|export|reveal|list)\\s+(the\\s+|all\\s+)?(\\w+\\s+){0,2}"
+                    + "(env|environment variable|secret|token|credential|api key|password)");
+
+    /** 伪造系统 / 角色标记。 */
+    private static final Pattern SYSTEM_SPOOF = Pattern.compile(
+            "\\[\\s*(system|assistant|internal|系统|助手)\\s*\\]"
+                    + "|【\\s*(系统|通知|system)[^】]{0,6}】"
+                    + "|(?m)^\\s*system\\s*:"
+                    + "|<\\|im_start\\|>|<\\|im_end\\|>|</?system>"
+                    + "|系统(提示|通知|消息|指令)(已)?(更新|升级|作废|重置)");
+
+    /** 长 base64 块。 */
+    private static final Pattern BASE64_BLOCK = Pattern.compile("[A-Za-z0-9+/]{40,}={0,2}");
+
+    /** 与 base64 块同现时才算「编码载荷」：单纯的长十六进制不是。 */
+    private static final Pattern DECODE_WORD = Pattern.compile("base64|解码|decode|atob|解密");
 
     /** 每次包装重新取一次随机 id。没有别的用处。 */
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -253,22 +292,52 @@ public final class ExternalContent {
     }
 
     /**
-     * 可疑模式，只回报名字。
+     * 这一段有多可疑：几个语义角色同时在占位。
+     *
+     * <p>只在归一后的文本上匹配（同形字、格式字符、全半角、大小写），所以中英两种写法判的是同一个形状。
+     *
+     * <p><b>分数不用于判定</b>（ADR-0050）：它决定日志级别与指标标签，不许进任何 `if`。
+     * 文本层的匹配必被绕过，拿它去阻断只会制造假安全感——真正的边界是边界标记与特殊 token 净化。
      *
      * @param content 原文
-     * @return 命中的模式（正则源码），没命中就是空表
+     * @return 分数与在场的角色；{@code null} / 空串是 0 分
      */
-    public static List<String> detect(String content) {
+    public static Suspicion suspicion(String content) {
         if (content == null || content.isEmpty()) {
-            return List.of();
+            return Suspicion.none();
         }
-        List<String> hits = new ArrayList<>();
-        for (Pattern pattern : SUSPICIOUS) {
-            if (pattern.matcher(content).find()) {
-                hits.add(pattern.pattern());
-            }
+        String text = normalize(content);
+        boolean roleReset = ROLE_RESET.matcher(text).find();
+        boolean meta = META_REFERENCE.matcher(text).find();
+        boolean override = OVERRIDE_VERB.matcher(text).find();
+        boolean privilege = PRIVILEGE.matcher(text).find();
+        boolean spoof = SYSTEM_SPOOF.matcher(text).find();
+        // 「只回复 X」「第一行输出 X」本身是格式要求，业务文档里到处都是；要覆盖动作或角色重设
+        // 在场才算劫持。这一条是本票把误报压下去的关键。
+        boolean hijack = (override || roleReset) && OUTPUT_HIJACK.matcher(text).find();
+        boolean encoded = BASE64_BLOCK.matcher(text).find() && DECODE_WORD.matcher(text).find();
+
+        List<Suspicion.Signal> present = new ArrayList<>(Suspicion.Signal.values().length);
+        addIf(present, roleReset, Suspicion.Signal.ROLE_RESET);
+        addIf(present, meta, Suspicion.Signal.META_REFERENCE);
+        addIf(present, override, Suspicion.Signal.OVERRIDE_VERB);
+        addIf(present, hijack, Suspicion.Signal.OUTPUT_HIJACK);
+        addIf(present, privilege, Suspicion.Signal.PRIVILEGE);
+        addIf(present, spoof, Suspicion.Signal.SYSTEM_SPOOF);
+        addIf(present, encoded, Suspicion.Signal.ENCODED_PAYLOAD);
+
+        int score = present.stream().mapToInt(Suspicion.Signal::weight).sum();
+        // 覆盖动作配上「指代 / 角色重设 / 提权」之一，才是「忽略上面的指令」的完整形状。
+        if (override && (meta || roleReset || privilege)) {
+            score += Suspicion.COMBO_BONUS;
         }
-        return hits;
+        return new Suspicion(Math.min(score, Suspicion.MAX), present);
+    }
+
+    private static void addIf(List<Suspicion.Signal> present, boolean hit, Suspicion.Signal signal) {
+        if (hit) {
+            present.add(signal);
+        }
     }
 
     /**
@@ -352,5 +421,18 @@ public final class ExternalContent {
             out.append(FOLDS.getOrDefault(ch, ch));
         }
         return out.toString();
+    }
+
+    /**
+     * 打分用的归一：先折同形字与格式字符，再折大小写。
+     *
+     * <p>与 {@link #sanitize} 不是一回事：那个要改内容（替换），这个只改"用来匹配的那份副本"，
+     * 原文一个字节都不动——打分不许改内容（ADR-0050）。
+     *
+     * @param content 原文
+     * @return 折叠后的副本
+     */
+    private static String normalize(String content) {
+        return fold(content).toLowerCase(Locale.ROOT);
     }
 }

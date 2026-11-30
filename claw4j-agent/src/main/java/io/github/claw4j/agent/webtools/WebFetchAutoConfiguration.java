@@ -4,12 +4,14 @@ import io.github.claw4j.capability.untrusted.UntrustedToolCallback;
 import io.github.claw4j.domain.principal.ToolTier;
 import io.github.claw4j.domain.principal.ToolTierRegistry;
 import io.github.claw4j.domain.untrusted.ExternalContent;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springaicommunity.agent.tools.SmartWebFetchTool;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -63,18 +65,21 @@ public class WebFetchAutoConfiguration {
      * 把工具交出去。
      *
      * @param tool 抓网页工具
+     * @param meters 度量注册表；没接度量时为空（只打日志）
      * @return 只含 {@code WebFetch} 的 provider
      */
     @Bean
-    public ToolCallbackProvider webFetchTools(SmartWebFetchTool tool) {
+    public ToolCallbackProvider webFetchTools(SmartWebFetchTool tool,
+                                              ObjectProvider<MeterRegistry> meters) {
         ToolCallback[] exported = MethodToolCallbackProvider.builder().toolObjects(tool).build().getToolCallbacks();
+        MeterRegistry registry = meters.getIfAvailable();
         // 两层，顺序不能换：
         //   外层 guard 先判 URL（拒绝内网/非法协议），通过才执行；
         //   内层 wrapping 把抓回来的内容包上边界与来源行。
         // 反过来的话，先抓再判等于洞已经开了。
         return ToolCallbackProvider.from(Arrays.stream(exported)
                 .map(callback -> WebFetchGuard.guarding(
-                        UntrustedToolCallback.wrapping(callback, ExternalContent.Source.WEB_FETCH, true)))
+                        UntrustedToolCallback.wrapping(callback, ExternalContent.Source.WEB_FETCH, true, registry)))
                 .toList());
     }
 

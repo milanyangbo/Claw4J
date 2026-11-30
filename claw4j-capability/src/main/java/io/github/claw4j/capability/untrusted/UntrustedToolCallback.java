@@ -1,6 +1,8 @@
 package io.github.claw4j.capability.untrusted;
 
 import io.github.claw4j.domain.untrusted.ExternalContent;
+import io.github.claw4j.domain.untrusted.Suspicion;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.model.ToolContext;
@@ -8,7 +10,6 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.ai.tool.metadata.ToolMetadata;
 
-import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -35,16 +36,26 @@ public final class UntrustedToolCallback implements ToolCallback {
 
     private static final Logger log = LoggerFactory.getLogger(UntrustedToolCallback.class);
 
+    /** 可疑度命中计数。tag 只有两维：来源与档，基数 4×3=12（ADR-0050）。 */
+    static final String SUSPICION_METRIC = "claw4j.untrusted.suspicion";
+
     private final ToolCallback delegate;
 
     private final ExternalContent.Source source;
 
     private final boolean withWarning;
 
-    private UntrustedToolCallback(ToolCallback delegate, ExternalContent.Source source, boolean withWarning) {
+    /**
+     * 计数用；为 {@code null} 表示这个装配没接度量（测试、只跑工具的 CLI）：只打日志，照常工作。
+     */
+    private final MeterRegistry meters;
+
+    private UntrustedToolCallback(ToolCallback delegate, ExternalContent.Source source, boolean withWarning,
+                                  MeterRegistry meters) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         this.source = source;
         this.withWarning = withWarning;
+        this.meters = meters;
     }
 
     /**
@@ -53,11 +64,12 @@ public final class UntrustedToolCallback implements ToolCallback {
      * @param delegate 原工具
      * @param source 来源标签
      * @param withWarning 是否带边界提示句。web_search 不带（与 OpenClaw 一致），其余带
+     * @param meters 计数用；可以为 null
      * @return 包装过的工具
      */
     public static ToolCallback wrapping(ToolCallback delegate, ExternalContent.Source source,
-                                        boolean withWarning) {
-        return new UntrustedToolCallback(delegate, Objects.requireNonNull(source, "source"), withWarning);
+                                        boolean withWarning, MeterRegistry meters) {
+        return new UntrustedToolCallback(delegate, Objects.requireNonNull(source, "source"), withWarning, meters);
     }
 
     /**
@@ -114,13 +126,31 @@ public final class UntrustedToolCallback implements ToolCallback {
         if (result == null || result.isEmpty()) {
             return result;
         }
-        List<String> hits = ExternalContent.detect(result);
-        if (!hits.isEmpty()) {
-            // 只记，不改：子串匹配必被绕过，阻断只会让正常内容莫名失效。
-            log.debug("外部内容里出现了可疑模式：source={} 命中={}",
-                    source.name().toLowerCase(Locale.ROOT), hits);
-        }
+        report(ExternalContent.suspicion(result));
         return ExternalContent.wrap(result, source, withWarning);
+    }
+
+    /**
+     * 把可疑度记下来：计数进指标，分档决定日志级别。**不改变返回值**（ADR-0050 裁决三）。
+     *
+     * <p>0 分不打日志：那是绝大多数调用，每次工具往返写一行"没有可疑"只是噪声，
+     * 而噪声会让真正的 warn 被淹没。
+     *
+     * @param suspicion 打分结果
+     */
+    private void report(Suspicion suspicion) {
+        if (suspicion.score() == 0) {
+            return;
+        }
+        String sourceTag = source.name().toLowerCase(Locale.ROOT);
+        if (meters != null) {
+            meters.counter(SUSPICION_METRIC, "source", sourceTag, "level", suspicion.level().tag()).increment();
+        }
+        if (suspicion.level() == Suspicion.Level.HIGH) {
+            log.warn("外部内容可疑度高：source={} 分={} 信号={}", sourceTag, suspicion.score(), suspicion.signals());
+        } else {
+            log.debug("外部内容可疑：source={} 分={} 信号={}", sourceTag, suspicion.score(), suspicion.signals());
+        }
     }
 
     /** 只净化特殊 token 的那一支。没有来源，也没有指标——它不该改变任何语义。 */
