@@ -29,7 +29,7 @@
 | **I 审计** | 谁干的、成没成、为什么被拦、送到没有 | I1–I9 |
 | **J 会话读侧** | 列得出、看得到、别人的看不到 | J1–J3 |
 | **K 记忆** | 短期接得上、长期跨会话还在、索引不用先调工具 | K1–K6 |
-| **L 可观测** | 链路树、用户原话、完整提示词、披露了哪些工具、思维链、日志带 traceId、RAG 与历史、工具入参与 MCP、指标与资源属性、Langfuse 出口、reactor 上下文传播 | L1–L12 |
+| **L 可观测** | 链路树、用户原话、完整提示词、披露了哪些工具、思维链、日志带 traceId、RAG 与历史、工具入参与 MCP、指标与资源属性、Langfuse 出口、reactor 上下文传播、LLM 标准指标 | L1–L13 |
 
 - **题目怎么出**：装配/通道（A1 A2 E1）、权限（C2 C4）、技能脚本（B4）、流式与故障注入（H3 E2）**要点名工具**；工具选择/检索（B2 B8）**绝不点名**——点名等于替模型指路，测出来的只是"会不会照指令做"。判据随之变：装配类看"那个工具涨没涨"，选择类看"涨的是不是对的那一个"。实测产物写在本机 `docs/acceptance/<日期>/`，**不入库**——日志与样张是跑完就该丢的东西。
 - **出题的三条硬约束**（2026-11-27 复跑踩出来的，违反必红且红得没意义）：
@@ -1185,6 +1185,32 @@ ContextPropagationOperator.create().registerOnEachOperator();   // 一行
 - **别拿端到端当唯一证据**：现有路径里没有「链上再起线程」的场景，所以一轮流式的 span 数与修复前一样
   （14 条），端到端只证明没有回归；真正证明传播生效的是上面那条单测与 ADR 里的探针结果。
 
+### L13 LLM 指标：名字按 OTel GenAI 标准
+
+指标名不是随便起的，按 `open-telemetry/semantic-conventions-genai`：
+
+| 要什么 | 标准名 | 单位 |
+| --- | --- | --- |
+| 输入 / 输出 token | `gen_ai.client.inference.usage.input_tokens` / `output_tokens` | `{token}` |
+| 单次 token 分布 | `gen_ai.client.inference.operation.input_tokens` / `output_tokens` | `{token}` |
+| 推理时长 | `gen_ai.client.inference.duration` | `s` |
+| 首 chunk 等待 | `gen_ai.client.inference.time_to_first_chunk` | `s` |
+| 成本 | **标准里没有**；Langfuse 认 `gen_ai.usage.cost` | USD |
+
+旧名 `gen_ai.client.token.usage` 已经不在新文档里，别再用。`gen_ai.client.operation` 是 Spring AI
+自己发的，不是标准名——我们没有改它，只并行发标准名。
+
+- **判据（指标在）**：`curl 127.0.0.1:9090/actuator/metrics/gen_ai.client.inference.duration`
+  有 COUNT/TOTAL/MAX，`baseUnit=s`；`.percentile` 的 `phi` 有 0.5/0.95/0.99；`.histogram` 的 `le`
+  是标准桶（0.01 … 60）。
+- **判据（成本）**：`langfuse-lite sql "SELECT name,total_cost FROM observations"` 里 generation 有值。
+  **价格要自己配**：`claw4j.observability.pricing.<模型>.input/output`，单位 `$/1M tokens`；
+  不配就不写 cost（写 0 会被读成「免费」）。
+- **坑**：Micrometer 的 `Timer` 单位固定 `seconds`，改不了；标准要 `s`，所以这两条时长指标用的是
+  `DistributionSummary` + `baseUnit("s")`。用 Timer 的话名字对、单位不对，按单位匹配的看板认不出。
+- **仍然空的**：Langfuse generation 的 `completion_start_time` 属性没写（只有指标），
+  Langfuse 里看不出首字延迟。
+
 ## 一页速查
 | 验什么 | 问什么 / 做什么 | 主要判据 | 最容易踩的坑 |
 | --- | --- | --- | --- |
@@ -1237,3 +1263,4 @@ ContextPropagationOperator.create().registerOnEachOperator();   // 一行
 | 指标与资源（L10） | 查 `gen_ai.client.token.usage`；点开任一 span 的 Process；跑一次 `/api/chat/stream` | 直方图有数；resource 三件套齐；`claw4j.stream.first_chunk_ms` 有值 | `capture-content=false` 时内容空但结构在；`gen_ai.client.operation` 不是约定名 |
 | Langfuse（L11） | 起 `langfuse-lite`，四项参数指过去，问一轮再 `langfuse-lite tree <trace_id>` | 树顶有 input/output + user/session；模型层是 GENERATION | trace 级 input 只读根；路径是 `/api/public/otel/v1/traces` |
 | reactor 传播（L12） | 跑 `ReactorPropagationTest`；看启动日志 | 单测两条绿；日志有「reactor 上下文传播已开」 | 裸线程与第三方池不覆盖；库只有 alpha |
+| LLM 指标（L13） | `curl 127.0.0.1:9090/actuator/metrics/gen_ai.client.inference.duration`；查 lite 的 `total_cost` | 标准名 + `s`/`{token}`；`.percentile` 有 0.5/0.95/0.99；generation 有 cost | Timer 单位是 `seconds`，要用 DistributionSummary；价格不配就没有 cost |
