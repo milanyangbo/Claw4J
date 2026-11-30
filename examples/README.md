@@ -60,7 +60,7 @@
 语料越接近真实知识库的样子，这条能力才验得出意义。
 
 逐条验法（问什么、期望什么、答错时先看哪一行日志）在
-[`README-capability-tests.md`](../README-capability-tests.md) 的 B6。
+[`README-testing-capabilities.md`](../README-testing-capabilities.md) 的 B6。
 
 ## 技能里的脚本（原来的"脚本层"）
 

@@ -420,7 +420,7 @@ exec 工具内部：
 ### 每张票完工前都要过三条（缺一条不算完）
 
 1. **`./mvnw clean verify` 全绿**——含 checkstyle / spotbugs / 结构规则 / 覆盖率下限。
-2. **`README-capability-tests.md` 里对应的节按原样跑通**——它是 curl + 看 `claw4j.tool.calls` 指标的
+2. **`README-testing-capabilities.md` 里对应的节按原样跑通**——它是 curl + 看 `claw4j.tool.calls` 指标的
    端到端清单（真实模型、真实通道、真实指标），`verify` 覆盖不到。哪一节受本阶段影响，就在本阶段
    改那一节并重跑。
 3. **`docs/capability-tests.md` 里对应的行**（机器向全量回归，含库表断言与负向用例）同样跑通。
@@ -479,7 +479,7 @@ exec 工具内部：
   | `application-local.yml` | `claw4j.mcp.server` 段 |
   | `ApplicationAssemblyTest` | 断言那三个 bean 的用例 |
   | `claw4j-capability/pom.xml` | **依赖不动**：`spring-ai-starter-mcp-client` 传递引的 `mcp-core` 同时提供 client 与 server 侧类，client 还在用；改的是那段"client 与 server 两侧都用这一条"的注释 |
-  | 文档 | **只有四处**：`README.md`（特性列表那一条 + "当 MCP server 用"整节）、`GLOSSARY.md`（"反向 MCP"与"外部客户端身份"两条）、`docs/design/extension-points.md`（第八章与总结表那一行）、ADR-0020 的 P11 段。`docs/design/capability-layers.md`、`docs/capability-tests.md`、`README-capability-tests.md`、ADR-0014 讲的是 `capability.mcp.servers`（复数、入站），**一个字都不改**——全文搜 `mcp.server` 会把这些全带出来，因为 `mcp.servers` 里含这个子串 |
+  | 文档 | **只有四处**：`README.md`（特性列表那一条 + "当 MCP server 用"整节）、`GLOSSARY.md`（"反向 MCP"与"外部客户端身份"两条）、`docs/design/extension-points.md`（第八章与总结表那一行）、ADR-0020 的 P11 段。`docs/design/capability-layers.md`、`docs/capability-tests.md`、`README-testing-capabilities.md`、ADR-0014 讲的是 `capability.mcp.servers`（复数、入站），**一个字都不改**——全文搜 `mcp.server` 会把这些全带出来，因为 `mcp.servers` 里含这个子串 |
 
   注意别把**入站**那侧一起删：`McpServerProperties`（`claw4j.mcp.servers.*`）、`McpToolProvider`、`McpEndpoints`、`ProcessStdioMcpEndpoint` 都是"连别人的 MCP server"，与这条无关。
 

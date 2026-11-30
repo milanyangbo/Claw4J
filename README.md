@@ -145,7 +145,7 @@ curl -N -X POST http://localhost:8080/api/chat/stream \
 
 想先看它**串起来是什么样**（三场戏、每场五幕，从客户开口到事后审计）：
 **[`README-demonstration.md`](README-demonstration.md)**。加完东西要逐条验：
-**[`README-capability-tests.md`](README-capability-tests.md)**。
+**[`README-testing-capabilities.md`](README-testing-capabilities.md)**。
 
 | 你要加的东西 | 写什么 | 例子 |
 | --- | --- | --- |

@@ -1,7 +1,7 @@
 # 能力测试接口（机器向全量清单）
 
 > **这份是给 AI / 维护者跑回归用的**：每个工具、每个子 Agent、每个通道各一行，含库表断言与负向用例。
-> 刚加完一个能力、只想确认它生效没有的读者，看 [README-capability-tests.md](../README-capability-tests.md)
+> 刚加完一个能力、只想确认它生效没有的读者，看 [README-testing-capabilities.md](../README-testing-capabilities.md)
 > ——那八节与 [README-adding-capabilities.md](../README-adding-capabilities.md) 一一对应。
 > 两份的分工：这一份回答"全部能力逐条对没对上"，那一份回答"我加的那个能不能用"。
 
@@ -651,7 +651,7 @@ OpenClaw 在绑定时就按 kind 强制 null（`audit-event-store.ts:103`），�
 按 `sequence` 倒序、游标翻页（**字符串**，与 OpenClaw 同形）、`limit` 1–500（越界钳位），
 `after`/`before` 是 **Unix 毫秒闭区间**（`ledgers.md:25-26`）。没装查询时 404（能力不在场，不是库坏了）。
 手工验法（取执行编号、四种变体逐格比、三个 400、翻页、幂等探针、消息行开关、子 Agent 那一轮）
-在 `README-capability-tests.md` 的 I 节。
+在 `README-testing-capabilities.md` 的 I 节。
 `direction` 照 OpenClaw 的 `audit.activity.list`（`docs/gateway/protocol/ledgers.md:120-131`）——
 进来的与出去的混在一页里时，"今天发出去的送到没有"得先能只要 `outbound`。
 工具行在返回里带 `toolCallId`（可选，照 `audit-activity.ts:219`）；**没有按它过滤的参数**——
