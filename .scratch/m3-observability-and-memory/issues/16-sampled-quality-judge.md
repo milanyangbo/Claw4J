@@ -100,10 +100,10 @@ langfuse-lite `/v1/logs` → 501（实现里明写不支持）；Langfuse 官方
 | 没有 documents 时只判相关性，不判忠实度 | `QualityEvaluationTest#withoutDocumentsOnlyRelevanceRuns` ✅ | ❌ 同上 |
 | judge 抛错不外抛，只让失败计数加一 | `QualityEvaluationTest#judgeFailureIsCountedNotThrown` ✅ | ❌ 同上 |
 | 没有 utility 模型时跳过并计数，不报错 | `QualityEvaluationTest#skippedWithoutUtilityModel` ✅ | ❌ 同上 |
-| Scores 报文带 traceId、observationId、0/1 与 BOOLEAN | `QualityReportTest#scoreCarriesTraceAndObservation` ✅ | ❌ 同上 |
-| 事件名与四个属性名逐字对得上标准 | `QualityReportTest#eventFollowsSemconvNames` ✅ | ❌ 同上 |
+| Scores 报文带 traceId、observationId、0/1 与 BOOLEAN | `QualityEvaluationTest#scoreCarriesTraceAndObservation` ✅ | ❌ 同上 |
+| 事件名与四个属性名逐字对得上标准 | `QualityEvaluationTest#eventFollowsSemconvNames` ✅ | ❌ 同上 |
 
-**落在哪**：两个测试文件（`QualityEvaluationTest` 5 条判得对不对、`QualityReportTest` 2 条发得对不对），
+**落在哪**：一个测试文件（`QualityEvaluationTest` 7 条：5 条判得对不对、2 条发得对不对；2026-11-30 把 `QualityReportTest` 并了进来，两半守的是同一功能的两端），
 agent 的文件数从 18 到 20，正好等于 `verify.sh` 的上限（用户同日把它从 14 抬到 20）。
 
 复核：2026-11-30 `./mvnw -o clean verify`（带 `.env`）11 模块全绿。中途 `SlackFlowTest` 挂过一次

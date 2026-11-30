@@ -40,9 +40,11 @@
 | utility 完全没配则继承 main | `ModelRoleRoutingTest#unsetUtilityInheritsMain` | 启动失败或返回 null |
 | 默认注入的 `ChatModel` 仍是 main | `ModelRoleRoutingTest#primaryBeanIsMainRole` | 注入到 utility |
 | 指标带 `role` 标签 | `ModelRoleRoutingTest#metricsCarryRoleTag` | 只有 route |
-| DeepSeek 的命中数从 native usage 取到 | `CacheUsageTest#deepSeekCacheHitFromNativeUsage` | 恒为 null |
-| OpenAI 兼容侧从 `getCacheReadInputTokens()` 取到 | `CacheUsageTest#openAiCompatibleCacheReadRecorded` | 忽略该字段 |
-| 两边都没有就不记，不写 0 | `CacheUsageTest#missingCacheUsageRecordsNothing` | 记一条 0 |
+| DeepSeek 的命中数从 native usage 取到 | `MeteredChatModelTest#deepSeekCacheHitFromNativeUsage` | 恒为 null |
+| OpenAI 兼容侧从 `getCacheReadInputTokens()` 取到 | `MeteredChatModelTest#openAiCompatibleCacheReadRecorded` | 忽略该字段 |
+| 两边都没有就不记，不写 0 | `MeteredChatModelTest#missingCacheUsageRecordsNothing` | 记一条 0 |
+
+> 2026-11-30：这三条原先在 `CacheUsageTest` 里，与 `MeteredChatModelTest` 合并且属于同一份账本，合并后类名变了、用例名没变。
 
 ## 缺口
 

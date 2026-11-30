@@ -56,7 +56,7 @@ limit ?
 - [x] `engine=bm25` 但库里没有 `pg_search`：启动失败，消息里同时给出「换 ParadeDB 镜像」和「设回 substring」两条出路
       → `Bm25KeywordDocumentRetrieverTest.failsFastWhenPgSearchIsMissing`
 - [x] `engine=bm2`：启动即抛，消息列出允许值
-      → `RagPropertiesBindingTest.rejectsUnknownEngineAtStartup`（绑定期，不是运行期）
+      → `RagPropertiesTest#rejectsUnknownEngineAtStartup`（绑定期，不是运行期；2026-11-30 与原 `KeywordEngineTest` 合并后类名变更）
 - [x] 空查询 / 纯标点查询：返回空列表，不抛
       → 单测 3 种（空、空白、纯标点）+ 真容器 1 条
 - [x] 一轮 L1 对照（bm25 vs substring，同 68 题）——**这是决定要不要换默认的依据，但不作为本票的验收门**
@@ -98,7 +98,7 @@ limit ?
 | 建索引 | 同类的 `static ensureIndex(JdbcTemplate)`：先查 `pg_available_extensions`，再建扩展与索引；**失败即启动失败**，消息给两条出路 |
 | 装配 | `RagAutoConfiguration#keywordRetriever`（唯一一处判断引擎）+ `knowledgeIndexRunner` 按引擎建对应索引 |
 | 配置 | `claw4j.rag.keyword.engine`（`CLAW4J_RAG_KEYWORD_ENGINE`，默认 `substring`）；八项规则移到 `claw4j.rag.keyword.substring.*`，见下 |
-| 单测 | `KeywordEngineTest` 5、`Bm25KeywordDocumentRetrieverTest` 5、`RagPropertiesBindingTest` +3 |
+| 单测 | `RagPropertiesTest` 6（原 `KeywordEngineTest` 5 + `RagPropertiesBindingTest` 4，2026-11-30 合并后去掉 3 条被覆盖的）、`Bm25KeywordDocumentRetrieverTest` 5 |
 | 集成测试 | `claw4j-app/Bm25SearchTest` 3 条，默认跳过 |
 | 文档 | `docs/design/knowledge-retrieval.md` 新增「两个引擎」小节 + 配置节 |
 

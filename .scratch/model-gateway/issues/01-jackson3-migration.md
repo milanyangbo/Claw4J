@@ -27,7 +27,7 @@ Jackson 2 与 3 并存是「坏 JSON 认不出来」的根因之一（`ModelFail
 | 判什么行为 | 用例名 | 先红的样子 |
 | --- | --- | --- |
 | 各模块主代码里没有 Jackson 2 的 databind | `BuildContractTest#noJacksonTwoDatabindImports` | 在 `claw4j-agent/src/main` 放一个 import 它的类，扫描命中该行（已实测红过） |
-| 审批回调报文在 Jackson 3 下仍按注解绑定，缺字段落默认值 | `ApprovalRequestBodyTest#minimalBodyBindsToDefaults` / `#fullBodyKeepsEveryField` | `@JsonCreator` 不生效 → 构造失败；或 `always`/`reason` 变必填 → 400 |
+| 审批回调报文在 Jackson 3 下仍按注解绑定，缺字段落默认值 | `HttpEndpointsTest#minimalDecisionBodyBindsToDefaults` / `#fullDecisionBodyKeepsEveryField` | `@JsonCreator` 不生效 → 构造失败；或 `always`/`reason` 变必填 → 400 |
 
 ## 实施记录（两处与票面不一致，按实际改）
 
@@ -56,7 +56,7 @@ javadoc 已改成这个说法（原先写的"本仓自己用 Jackson 2"已不成
   删 `jackson-databind` 依赖。
 - channel：`ApprovalController` 只有注解 import，包名没变，**一行没改**（这正是要验的：注解仍被 3.x 认）。
 - 新增两条测试：`BuildContractTest#noJacksonTwoDatabindImports`（扫描；并进既有的构建契约类，
-  因为 `claw4j-app` 的测试文件名额正好卡在 14 个）、`ApprovalRequestBodyTest`（注解绑定 + 缺字段默认值）。
+  因为 `claw4j-app` 的测试文件名额正好卡在 14 个）、`ApprovalRequestBodyTest`（注解绑定 + 缺字段默认值；2026-11-30 并进 `HttpEndpointsTest`，两条用例改名为 `minimalDecisionBodyBindsToDefaults` / `fullDecisionBodyKeepsEveryField`）。
 
 ## 缺口
 
