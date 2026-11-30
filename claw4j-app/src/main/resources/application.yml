@@ -542,6 +542,19 @@ claw4j:
     min-similarity: ${CLAW4J_RAG_MIN_SIMILARITY:0.5}
     # 一块文档多少 token（不是字符）。
     chunk-size: 800
+    # 启动时的目录同步跑在哪（票 17）。同步是增量的，日常重启只花 0.1 秒；慢的是
+    # "库空 / 切块身份变了 / 批量导入"那几次——实测 111 份文档 177 秒。跑在启动线程上时，
+    # 那几分钟里进程对外就是"还没起来"，滚动发布会因此被判探针失败反复重启。
+    #   background  后台跑，启动不等它（默认）
+    #   blocking    同步跑，跑完才算启动完成（测试与"宁可慢也要一次成功"的部署用）
+    sync:
+      mode: ${CLAW4J_RAG_SYNC_MODE:background}
+      # 未就绪时问答请求怎么办：
+      #   wait    最多等 wait-timeout，等到了正常回答，等不到 503 + Retry-After（默认）
+      #   reject  立刻 503，交给 readiness 探针挡流量（集群部署用这个）
+      on-not-ready: ${CLAW4J_RAG_ON_NOT_READY:wait}
+      # 30 秒的由来见 RagProperties.Sync：覆盖"索引基本没变、只差最后几份"，又不至于让连接堆太久。
+      wait-timeout: ${CLAW4J_RAG_WAIT_TIMEOUT:30s}
 
     # 混合检索：向量 + 关键词（0.7 / 0.3）。
     hybrid:
@@ -718,6 +731,13 @@ management:
   server:
     port: 9090
     address: 127.0.0.1
+  endpoint:
+    health:
+      group:
+        # readiness 多带一个知识库探针：同步没完成时就不该派流量过来（票 17）。
+        # 不放进 liveness——同步慢不算"进程死了"，放进去会被反复重启，重启只会从头再同步一遍。
+        readiness:
+          include: readinessState,knowledgeIndex
   endpoints:
     web:
       exposure:

@@ -9,6 +9,7 @@ import io.github.claw4j.rag.config.RagProperties;
 import io.github.claw4j.rag.store.RagMetadata;
 import io.github.claw4j.rag.store.VectorStoreNames;
 import io.github.claw4j.rag.index.KnowledgeIndexer;
+import io.github.claw4j.rag.index.KnowledgeIndexState;
 import io.github.claw4j.rag.retrieval.KnowledgeRetrievalPipeline;
 import io.github.claw4j.rag.retrieval.HybridDocumentRetriever;
 import io.github.claw4j.rag.retrieval.WeightedScoreJoiner;
@@ -38,7 +39,10 @@ import org.springframework.ai.rag.retrieval.search.VectorStoreDocumentRetriever;
 import org.springframework.ai.chat.prompt.PromptTemplate;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -47,9 +51,11 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -583,6 +589,20 @@ public class RagAutoConfiguration {
     }
 
     /**
+     * 同步到哪一步了。请求过滤器与健康检查都读它，所以它必须独立于同步任务存在。
+     *
+     * <p>只在知识库打开（{@code claw4j.rag.enabled=true}）时装配：没开就没有同步，
+     * 也就没有"未就绪"这回事，请求过滤器据"这个 bean 在不在"直接放行。
+     *
+     * @return 初始为 {@code SYNCING} 的状态
+     */
+    @Bean
+    @ConditionalOnMissingBean(KnowledgeIndexState.class)
+    public KnowledgeIndexState knowledgeIndexState() {
+        return new KnowledgeIndexState();
+    }
+
+    /**
      * 启动后：先建这一路要用的索引，再同步一次目录。
      *
      * <p>索引在这里建，是因为 {@code vector_store} 由框架建，迁移跑的时候它还不存在，所以 V5 只建
@@ -598,23 +618,61 @@ public class RagAutoConfiguration {
      *
      * <p>{@code hybrid.enabled=false} 时两种都不建：全文那一路根本没装，建出来的索引没人用。
      *
-     * <p>同步失败会让启动失败：空知识库不该被当成"正常启动"。
+     * <p><b>同步跑在哪由 {@code claw4j.rag.sync.mode} 决定</b>（票 17）：
+     * {@code background}（默认）提交到 {@code applicationTaskExecutor} 后立即返回，
+     * 启动不再被那 177 秒的冷启动重建拖住；{@code blocking} 就是这里原来的行为。
+     *
+     * <p>失败的处理两条路不一样，但结论一样——空知识库不该被当成"正常启动"：
+     * 同步跑时直接抛、启动失败；后台跑时记 ERROR、把状态置 {@code FAILED}、再
+     * {@link SpringApplication#exit} 把进程收掉。不做静默降级：那会让"索引没建成"
+     * 与"知识库确实没这段"分不开。
      *
      * @param indexer    目录同步器
      * @param jdbc       JDBC 句柄，用来建索引
-     * @param properties 知识库配置，决定建哪一种索引
+     * @param properties 知识库配置，决定建哪一种索引、同步跑在哪
+     * @param state      同步状态，完成或失败都要置位
+     * @param executor   Boot 的 applicationTaskExecutor；按名字取，容器里还有一个 taskScheduler
+     * @param context    后台失败时用它收进程
      * @return 启动后跑一次的任务
      */
     @Bean
     public ApplicationRunner knowledgeIndexRunner(KnowledgeIndexer indexer, JdbcTemplate jdbc,
-                                                  RagProperties properties) {
-        return args -> {
+                                                  RagProperties properties, KnowledgeIndexState state,
+                                                  @Qualifier("applicationTaskExecutor")
+                                                  ObjectProvider<TaskExecutor> executor,
+                                                  ApplicationContext context) {
+        Runnable sync = () -> {
+            state.markStarted();
             if (properties.hybrid().enabled() && properties.keyword().isBm25()) {
                 Bm25KeywordDocumentRetriever.ensureIndex(jdbc);
             } else {
                 ensureTrigramIndex(jdbc);
             }
-            indexer.index();
+            state.markReady(indexer.index());
+        };
+        return args -> {
+            if (!properties.sync().isBackground()) {
+                // 同步：失败照旧抛出去，启动失败。测试与"宁可慢也要确定"的部署走这条。
+                sync.run();
+                return;
+            }
+            TaskExecutor pool = executor.getIfAvailable();
+            if (pool == null) {
+                // 拿不到执行器（没有 web 上下文）时退回同步：宁可慢，也不要在没有后台线程的地方"假装异步"。
+                sync.run();
+                return;
+            }
+            pool.execute(() -> {
+                try {
+                    sync.run();
+                } catch (RuntimeException failure) {
+                    // 用户裁决：后台失败仍然 fail-fast。不做静默降级——"起来了但检索是空的"
+                    // 与"知识库确实没这段"分不开，前者还不会有任何告警。
+                    state.markFailed(failure.getMessage());
+                    log.error("知识库同步失败，进程退出：{}", failure.getMessage(), failure);
+                    SpringApplication.exit(context, () -> 1);
+                }
+            });
         };
     }
 

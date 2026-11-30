@@ -311,7 +311,7 @@ class SearchSqlTest {
 
     private RagProperties properties() {
         // 块长 200 token：40 份短文档要切出足够多的块，"候选 15 条"才有区分度。
-        return new RagProperties(docs.toString(), 5, 0.5, 200, null, null, null, null, null, null);
+        return new RagProperties(docs.toString(), 5, 0.5, 200, null, null, null, null, null, null, null);
     }
 
     /** 检索与索引共用同一个 store：表由它建（迁移里不建），两个用例之间也不会重复启动。 */

@@ -35,7 +35,7 @@ import java.util.Locale;
 @ConfigurationProperties("claw4j.rag")
 public record RagProperties(String directory, Integer topK, Double minSimilarity, Integer chunkSize,
                             Hybrid hybrid, Keyword keyword, Rerank rerank, Parent parent, Rewrite rewrite,
-                            Answer answer) {
+                            Answer answer, Sync sync) {
 
     /**
      * 一次检索最终注入多少段，默认 10。
@@ -343,6 +343,7 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
         parent = parent == null ? Parent.defaults() : parent;
         rewrite = rewrite == null ? Rewrite.defaults() : rewrite;
         answer = answer == null ? Answer.defaults() : answer;
+        sync = sync == null ? Sync.defaults() : sync;
     }
 
     /** 开了就必须有目录：没有目录的知识库检索永远返回空，而"空"与"没有这段"分不开。 */
@@ -459,8 +460,75 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
         return Math.max(topK, rerank.candidates());
     }
 
+    /**
+     * 启动时的目录同步怎么跑（票 17）。
+     *
+     * <p>为什么要可配而不是一刀切异步：同步是增量的（内容哈希 + 切块身份），日常重启只花
+     * 0.1 秒；真正慢的是"库空 / 切块身份变了 / 批量导入"那几次，实测 111 份文档 177 秒。
+     * 同步跑在启动线程上时，那 177 秒里进程对外是"还没起来"，滚动发布会因此被 kubelet 判成
+     * 探针失败而反复重启。所以默认挪到后台；但留 {@code blocking} 给两类人——
+     * 测试（要确定性，不要时序）与"宁可慢也要一次成功"的部署。
+     *
+     * @param mode         {@code background} 后台跑（默认）/ {@code blocking} 同步跑（旧行为）
+     * @param onNotReady   未就绪时请求怎么办：{@code wait} 等一会儿（默认）/ {@code reject} 立刻 503
+     * @param waitTimeout   {@code wait} 最多等多久，默认 30 秒。等不到回 503 + Retry-After
+     */
+    public record Sync(String mode, String onNotReady, Duration waitTimeout) {
+
+        /** 后台跑：启动不等它。 */
+        public static final String BACKGROUND = "background";
+
+        /** 同步跑：启动等它跑完，失败即启动失败（票 17 之前的唯一行为）。 */
+        public static final String BLOCKING = "blocking";
+
+        /** 未就绪时等一会儿。 */
+        public static final String WAIT = "wait";
+
+        /** 未就绪时立刻 503。 */
+        public static final String REJECT = "reject";
+
+        /**
+         * 30 秒。
+         *
+         * <p>取值的理由：冷启动要 177 秒，等满它是不现实的（连接会堆、客户端先超时）；
+         * 而 30 秒已经覆盖"重启时索引基本没变、只差最后几份"的常见情形——那时同步通常
+         * 1–2 秒就完，等待方根本感觉不到。30 秒也大于多数客户端的首字节超时预期，
+         * 所以不存在"等到了但客户端已经走了"的白等。
+         */
+        public static final Duration DEFAULT_WAIT_TIMEOUT = Duration.ofSeconds(30);
+
+        public Sync {
+            mode = BLOCKING.equalsIgnoreCase(mode) ? BLOCKING : BACKGROUND;
+            onNotReady = REJECT.equalsIgnoreCase(onNotReady) ? REJECT : WAIT;
+            waitTimeout = (waitTimeout == null || waitTimeout.isZero() || waitTimeout.isNegative())
+                    ? DEFAULT_WAIT_TIMEOUT : waitTimeout;
+        }
+
+        /**
+         * 同步是否在后台跑。
+         *
+         * @return 后台跑返回 true
+         */
+        public boolean isBackground() {
+            return BACKGROUND.equals(mode);
+        }
+
+        /**
+         * 未就绪时是否等待。
+         *
+         * @return 等待返回 true，立刻拒绝返回 false
+         */
+        public boolean isWait() {
+            return WAIT.equals(onNotReady);
+        }
+
+        static Sync defaults() {
+            return new Sync(null, null, null);
+        }
+    }
+
     /** 全部走默认值，但 {@code directory} 为空——这时 {@code hasDirectory()} 为 false。 */
     public static RagProperties defaults() {
-        return new RagProperties(null, null, null, null, null, null, null, null, null, null);
+        return new RagProperties(null, null, null, null, null, null, null, null, null, null, null);
     }
 }

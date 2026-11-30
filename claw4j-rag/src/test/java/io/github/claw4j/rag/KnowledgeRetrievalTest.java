@@ -599,7 +599,7 @@ class KnowledgeRetrievalTest {
     }
 
     private static RagProperties props(Path docs) {
-        return new RagProperties(docs.toString(), 5, 0.5, 200, null, null, null, null, null, null);
+        return new RagProperties(docs.toString(), 5, 0.5, 200, null, null, null, null, null, null, null);
     }
 
     @Test
