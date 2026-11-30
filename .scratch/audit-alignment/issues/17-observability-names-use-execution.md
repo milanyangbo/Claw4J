@@ -40,6 +40,9 @@ Blocked by: —
 `ATTR_EXECUTION_ID` 的值改回旧名，`oneTurnIsOneTraceWithActionsNestedUnderTheirTurn` 红在
 "属性取到 null"。
 
+> 2026-11-30 注：上面那条反例里的用例已随 `execution` span 一起消失（见「缺口」），
+> 现在同一个反例落在 `TraceExportTest` 上——属性值改回旧名，导出的 span 上没有那一格。
+
 ## 缺口
 
 - **两条 span 用例随 `execution` 这个 span 一起没了（2026-11-30 补记）**：M3 票 07/08 重做链路时，
