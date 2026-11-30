@@ -436,7 +436,7 @@ class BuildContractTest {
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("pgvector/pgvector:pg16");
 
     @Test
-    @DisplayName("跨 jar 的迁移按版本号合并：七份基线全跑到，六个 schema 都在")
+    @DisplayName("跨 jar 的迁移按版本号合并：八份脚本全跑到，六个 schema 都在")
     void migrationsFromEveryModuleLandInOneHistory() {
         var flyway = flyway();
         flyway.migrate();
@@ -444,16 +444,18 @@ class BuildContractTest {
         // 断言跑完之后历史里有什么，而不是这一次执行了几条：同一份容器被两条用例共用，
         // 谁先跑都会把迁移做完。
         //
-        // 七份基线，一个 schema 一份：会话（含进度卡与事件条件意图）、知识库、审批/定时/审计/白名单、
-        // 入站队列、工具检索的向量（票 07）、以及示例插件的业务库（V1 建表 + V2 种子）。改表结构的地方
-        // 直接改对应的那一份，不往上叠补丁——补丁串读不出"现在的形状"，而这张表正是为了让人一眼看见它。
+        // 八份脚本，一个 schema 一份：会话（含进度卡与事件条件意图）、知识库、审批/定时/审计/白名单、
+        // 入站队列、工具检索的向量与描述译文（票 07 / 票 16）、以及示例插件的业务库（V1 建表 + V2 种子）。
+        // 改表结构的地方直接改对应的那一份，不往上叠补丁——补丁串读不出"现在的形状"，
+        // 而这张表正是为了让人一眼看见它。
         //
-        // 唯一的例外是 V7（2026-11-25，删会话身份层那四张表）：它是**删**，而 V3 已经在开发库与
-        // 验收库里跑过了——回头改 V3 会让那些库的 Flyway 校验和对不上，连迁移都跑不起来。
-        // 所以这一条留在补丁里，等下一次重建基线时并回 V3。
+        // **2026-11-30 重建基线**：原来 V7 是一条"删会话身份层四张表"的补丁，之所以不并回 V3，
+        // 是因为 V3 已经在开发库与验收库里跑过、改它会让那些库的校验和对不上。这次连同基线一起
+        // 重建（本地开发库重建，其余环境本来就是新库），那四张表从 V3 里直接没建过，V7 一并删掉、
+        // 后面的号顺次补齐。所以现在版本是连续的 1–8。
         assertThat(flyway.info().applied())
                 .extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
 
         var jdbc = new JdbcTemplate(dataSource());
 
@@ -480,7 +482,7 @@ class BuildContractTest {
                 .containsExactly("ai_session", "ai_session_event", "session_progress_cards",
                         "standing_intents");
 
-        // V9 的工具描述译文表：它必须存在，否则翻译每轮重译、评测分数跟着抖（票 16）。
+        // V8 的工具描述译文表：它必须存在，否则翻译每轮重译、评测分数跟着抖（票 16）。
         // 只断表在，不断列——列由迁移脚本定义，改列是那次改动自己的事。
         assertThat(jdbc.queryForList(
                 "select table_name from information_schema.tables"
