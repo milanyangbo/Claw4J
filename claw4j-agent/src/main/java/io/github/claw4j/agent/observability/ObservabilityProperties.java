@@ -3,8 +3,14 @@ package io.github.claw4j.agent.observability;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.nio.charset.StandardCharsets;
+import java.time.DayOfWeek;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
 
@@ -37,8 +43,9 @@ import java.util.OptionalDouble;
  * @param langfuse Langfuse 出口。不给就是关，见 {@link Langfuse}
  * @param providerName 标准指标里 {@code gen_ai.provider.name} 的值。必填，且必须是标准枚举里的一个
  *     （{@code deepseek} / {@code openai} / {@code anthropic} …）
- * @param pricing 各模型的单价（{@code $/1M tokens}），用来算 {@code gen_ai.usage.cost}。空表示不算成本
- *     ——宁可没有，也不写一个编出来的价
+ * @param pricing 各模型的单价（{@code $/1M tokens}），用来算 {@code gen_ai.usage.cost}。填的是**标价**
+ *     （高峰档），时段折扣见 {@link #pricingWindows}。空表示不算成本——宁可没有，也不写一个编出来的价
+ * @param pricingWindows 折扣时段（ADR-0047）：命中哪个窗口，这一轮的单价就整体乘它的因子。空 = 不分时段
  * @param logsEndpoint OTel 事件（logs）的出口。空 = 不发：今天没有一个后端收 logs
  * @param quality 质量评估：1% 采样的相关性与忠实度判定，见 {@link Quality}
  */
@@ -55,6 +62,7 @@ public record ObservabilityProperties(Boolean enabled,
                                       Langfuse langfuse,
                                       String providerName,
                                       Map<String, ModelPrice> pricing,
+                                      List<PricingWindow> pricingWindows,
                                       String logsEndpoint,
                                       Quality quality) {
 
@@ -104,6 +112,7 @@ public record ObservabilityProperties(Boolean enabled,
         providerName = providerName == null || providerName.isBlank()
                 ? DEFAULT_PROVIDER_NAME : providerName.strip();
         pricing = pricing == null ? Map.of() : Map.copyOf(pricing);
+        pricingWindows = pricingWindows == null ? List.of() : List.copyOf(pricingWindows);
         logsEndpoint = logsEndpoint == null ? "" : logsEndpoint.strip();
         quality = quality == null ? Quality.disabled() : quality;
     }
@@ -115,7 +124,7 @@ public record ObservabilityProperties(Boolean enabled,
      */
     public static ObservabilityProperties defaults() {
         return new ObservabilityProperties(false, null, null, null, null, null, null, null, null, null,
-                null, null, null, null);
+                null, null, null, null, null);
     }
 
     /**
@@ -131,9 +140,11 @@ public record ObservabilityProperties(Boolean enabled,
      * @param inputTokens        输入 token 数，<b>含</b>命中缓存的那部分
      * @param cachedInputTokens  其中命中缓存的 token 数，可为 0
      * @param outputTokens       输出 token 数
+     * @param at                 这一轮完成的时刻，用来查时段费率；为 null 时按标价
      * @return 成本；模型未配置单价时为空
      */
-    public OptionalDouble costOf(String model, long inputTokens, long cachedInputTokens, long outputTokens) {
+    public OptionalDouble costOf(String model, long inputTokens, long cachedInputTokens, long outputTokens,
+                                 Instant at) {
         if (model == null || model.isBlank()) {
             return OptionalDouble.empty();
         }
@@ -147,7 +158,28 @@ public record ObservabilityProperties(Boolean enabled,
         double cost = (inputTokens - cached) * price.input()
                 + cached * cacheReadPrice
                 + outputTokens * price.output();
-        return OptionalDouble.of(cost / 1_000_000.0);
+        return OptionalDouble.of(cost * factorAt(at) / 1_000_000.0);
+    }
+
+    /**
+     * 这个时刻该用哪个折扣因子（ADR-0047）。
+     *
+     * <p>按配置顺序取**第一个**命中的窗口；都不命中就是 1.0（标价）。一律按 UTC 判断：
+     * 供应商的峰谷表本来就是 UTC 的，按服务器时区判断会在换机器时静默错两个小时。
+     *
+     * @param at 时刻，可为 null（返回 1.0）
+     * @return 折扣因子
+     */
+    public double factorAt(Instant at) {
+        if (at == null) {
+            return 1.0;
+        }
+        for (PricingWindow window : pricingWindows) {
+            if (window.covers(at)) {
+                return window.factor();
+            }
+        }
+        return 1.0;
     }
 
     /**
@@ -256,6 +288,65 @@ public record ObservabilityProperties(Boolean enabled,
             input = input == null ? 0.0 : Math.max(0.0, input);
             output = output == null ? 0.0 : Math.max(0.0, output);
             cacheRead = cacheRead == null ? null : Math.max(0.0, cacheRead);
+        }
+    }
+
+    /**
+     * 一个折扣时段（ADR-0047）：在这个窗口里，单价整体乘 {@code factor}。
+     *
+     * <p>为什么是因子而不是另写一套价：提供商的政策通常是「错峰一律半价」，一条规则覆盖所有模型；
+     * 每个模型抄三档价，改价那天就会漏掉一个。
+     *
+     * @param label  名字，只用来让人读懂（{@code off-peak}）
+     * @param factor 因子，{@code 0.5} 表示半价；null 当 1.0
+     * @param utc    命中的时间段（UTC）；空表示永不命中
+     */
+    public record PricingWindow(String label, Double factor, List<UtcRange> utc) {
+
+        public PricingWindow {
+            label = label == null || label.isBlank() ? "unnamed" : label.strip();
+            factor = factor == null ? 1.0 : Math.max(0.0, factor);
+            utc = utc == null ? List.of() : List.copyOf(utc);
+        }
+
+        /**
+         * 这个时刻在其一时段里吗。
+         *
+         * @param at 时刻
+         * @return 命中为真
+         */
+        boolean covers(Instant at) {
+            ZonedDateTime inUtc = at.atZone(ZoneOffset.UTC);
+            DayOfWeek day = inUtc.getDayOfWeek();
+            LocalTime time = inUtc.toLocalTime();
+            return utc.stream().anyMatch(range -> range.covers(day, time));
+        }
+
+        /**
+         * 一周里的一个时间段。
+         *
+         * @param days 生效的星期几；空表示每天
+         * @param from 起点（含），null 当 00:00
+         * @param to   终点（不含），null 表示到当天结束
+         */
+        public record UtcRange(List<DayOfWeek> days, LocalTime from, LocalTime to) {
+
+            public UtcRange {
+                days = days == null || days.isEmpty() ? List.of(DayOfWeek.values()) : List.copyOf(days);
+                from = from == null ? LocalTime.MIDNIGHT : from;
+                if (to != null && !to.isAfter(from)) {
+                    // 跨午夜的窗口写成一段必然是笔误：拆成两段语义清楚，隐式推断会让人算错边界。
+                    throw new IllegalArgumentException(
+                            "时段 " + from + "–" + to + " 的终点不在起点之后；跨午夜请拆成两段");
+                }
+            }
+
+            boolean covers(DayOfWeek day, LocalTime time) {
+                if (!days.contains(day) || time.isBefore(from)) {
+                    return false;
+                }
+                return to == null || time.isBefore(to);
+            }
         }
     }
 

@@ -35,7 +35,10 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.observation.ChatModelObservationContext;
 import org.springframework.ai.chat.prompt.Prompt;
 
+import java.time.DayOfWeek;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -45,6 +48,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 /**
  * 票 13：LLM 指标的名字、单位、桶是否按 OTel GenAI 语义约定。
@@ -133,6 +138,36 @@ class GenAiMetricsTest {
     }
 
     @Test
+    @DisplayName("成本按请求完成时刻查时段费率：高峰标价、错峰半价、边界左闭右开（票 22）")
+    void costFollowsTimeWindowRate() {
+        ObservabilityProperties props = properties("deepseek-chat", 0.30, 1.20, 0.006, List.of(offPeak()));
+
+        assertThat(props.costOf("deepseek-chat", 100, 0, 20, Instant.parse("2026-11-30T02:00:00Z")))
+                .as("周一 02:00 UTC 在高峰窗口内，按标价")
+                .hasValueCloseTo((100 * 0.30 + 20 * 1.20) / 1_000_000.0, within(1e-12));
+        assertThat(props.costOf("deepseek-chat", 100, 80, 20, Instant.parse("2026-11-30T00:30:00Z")))
+                .as("周一 00:30 错峰：命中档与其余两档一起减半，不是只打一档")
+                .hasValueCloseTo(((100 - 80) * 0.30 + 80 * 0.006 + 20 * 1.20) * 0.5 / 1_000_000.0,
+                        within(1e-12));
+        assertThat(props.costOf("deepseek-chat", 100, 0, 0, Instant.parse("2026-11-30T01:00:00Z")))
+                .as("01:00 整是高峰的起点：区间左闭右开")
+                .hasValueCloseTo(100 * 0.30 / 1_000_000.0, within(1e-12));
+        assertThat(props.costOf("deepseek-chat", 100, 0, 0, Instant.parse("2026-12-05T02:00:00Z")))
+                .as("周六同一钟点不在工作日窗口里，整天错峰")
+                .hasValueCloseTo(100 * 0.30 * 0.5 / 1_000_000.0, within(1e-12));
+    }
+
+    @Test
+    @DisplayName("窗口终点早于起点在构造期就被拒：跨午夜要拆两段（票 22）")
+    void rejectsWindowEndingBeforeItStarts() {
+        assertThatThrownBy(() -> new ObservabilityProperties.PricingWindow.UtcRange(
+                List.of(DayOfWeek.MONDAY), LocalTime.of(22, 0), LocalTime.of(2, 0)))
+                .as("写成一段必然是笔误：隐式推断跨午夜，边界一定有人算错")
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("跨午夜");
+    }
+
+    @Test
     @DisplayName("没配命中价就按输入价；命中数超过输入数不出负数（票 21）")
     void costFallsBackToInputPriceAndClampsCacheHits() {
         Run noCachePrice = new Run(priced("deepseek-chat", 0.30, 1.20));
@@ -188,9 +223,27 @@ class GenAiMetricsTest {
 
     private static ObservabilityProperties pricedWithCache(String model, double input, double output,
                                                           Double cacheRead) {
+        return properties(model, input, output, cacheRead, List.of());
+    }
+
+    /** DeepSeek 的错峰：工作日 00:00–01:00 与周末整天（这里只取足以区分的两段）。 */
+    private static ObservabilityProperties.PricingWindow offPeak() {
+        return new ObservabilityProperties.PricingWindow("off-peak", 0.5, List.of(
+                new ObservabilityProperties.PricingWindow.UtcRange(
+                        List.of(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY,
+                                DayOfWeek.THURSDAY, DayOfWeek.FRIDAY),
+                        LocalTime.MIDNIGHT, LocalTime.of(1, 0)),
+                new ObservabilityProperties.PricingWindow.UtcRange(
+                        List.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), LocalTime.MIDNIGHT, null)));
+    }
+
+    private static ObservabilityProperties properties(String model, double input, double output,
+                                                     Double cacheRead,
+                                                     List<ObservabilityProperties.PricingWindow> windows) {
         return new ObservabilityProperties(true, "", "claw4j", 1.0, Duration.ofSeconds(5), 64,
                 "", "", true, null, "deepseek",
-                Map.of(model, new ObservabilityProperties.ModelPrice(input, output, cacheRead)), null, null);
+                Map.of(model, new ObservabilityProperties.ModelPrice(input, output, cacheRead)),
+                windows, null, null);
     }
 
     /** 跑一次模型调用，把指标与 span 都收下来。 */

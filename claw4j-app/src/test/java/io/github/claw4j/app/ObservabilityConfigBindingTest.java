@@ -13,6 +13,7 @@ import org.springframework.util.ClassUtils;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,24 +33,37 @@ class ObservabilityConfigBindingTest {
 
     private static final ConfigurableEnvironment ENV = load();
 
+    /** 周一 02:00 UTC：DeepSeek 的高峰窗口内。 */
+    private static final Instant PEAK = Instant.parse("2026-11-30T02:00:00Z");
+
+    /** 周一 00:30 UTC：高峰之外，错峰半价。 */
+    private static final Instant OFF_PEAK = Instant.parse("2026-11-30T00:30:00Z");
+
     @Test
     @DisplayName("yml 里的价目表能绑进 pricing：两个模型都有价，没配的模型仍然是「不知道」")
     void pricingBindsFromApplicationYml() {
         ObservabilityProperties properties = bind();
 
-        assertThat(properties.costOf("deepseek-flash", 1_000_000, 0, 0))
+        assertThat(properties.costOf("deepseek-flash", 1_000_000, 0, 0, PEAK))
                 .as("deepseek-flash 输入 $0.30/1M（官方页 2026-11-30 峰时价）")
                 .hasValueCloseTo(0.30, within(1e-9));
-        assertThat(properties.costOf("deepseek-flash", 0, 0, 1_000_000))
+        assertThat(properties.costOf("deepseek-flash", 0, 0, 1_000_000, PEAK))
                 .as("输出 $1.20/1M")
                 .hasValueCloseTo(1.20, within(1e-9));
-        assertThat(properties.costOf("deepseek-v4-pro", 1_000_000, 0, 0))
+        assertThat(properties.costOf("deepseek-v4-pro", 1_000_000, 0, 0, PEAK))
                 .as("pro 输入 $1.32/1M")
                 .hasValueCloseTo(1.32, within(1e-9));
-        assertThat(properties.costOf("deepseek-flash", 1_000_000, 1_000_000, 0))
+        assertThat(properties.costOf("deepseek-flash", 1_000_000, 1_000_000, 0, PEAK))
                 .as("全部命中缓存时是命中价 $0.006/1M（票 21）")
                 .hasValueCloseTo(0.006, within(1e-9));
-        assertThat(properties.costOf("没配过的模型", 1_000, 0, 1_000))
+        assertThat(properties.costOf("deepseek-flash", 1_000_000, 0, 0, OFF_PEAK))
+                .as("错峰时段半价：yml 里的 pricing-windows 真的绑上了（票 22）")
+                .hasValueCloseTo(0.15, within(1e-9));
+        assertThat(properties.costOf("deepseek-flash", 1_000_000, 0, 0,
+                Instant.parse("2026-12-05T02:00:00Z")))
+                .as("周六整天算错峰，哪怕时刻落在工作日的高峰窗口里")
+                .hasValueCloseTo(0.15, within(1e-9));
+        assertThat(properties.costOf("没配过的模型", 1_000, 0, 1_000, PEAK))
                 .as("没配价就返回空：不写 0，也不拿别的模型的价估算")
                 .isEmpty();
     }
