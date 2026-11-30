@@ -113,7 +113,10 @@ for module in $MODULES; do
     files=$(find "$module/src/test" -name '*.java' | wc -l | tr -d ' ')
     max_methods=0
     for file in $(find "$module/src/test" -name '*.java'); do
-        n=$(awk '/@Test|@ArchTest/ { c++ } END { print c + 0 }' "$file")
+        # 只认独占一行的注解：早先写 `@Test|@ArchTest` 会把 `@TestConfiguration`
+        # 也算成一个方法（它含 `@Test` 这个子串），于是带内嵌配置的测试类被多算 1——
+        # ApplicationAssemblyTest 就是这么被顶到 27 的，而它实际是 26 条。
+        n=$(awk '/^[[:space:]]*@Test$|^[[:space:]]*@ArchTest$/ { c++ } END { print c + 0 }' "$file")
         [ "$n" -gt "$max_methods" ] && max_methods=$n
     done
 

@@ -27,6 +27,8 @@ import io.github.claw4j.channel.http.HttpChatController;
 import io.github.claw4j.channel.http.HttpPrincipalResolver;
 import io.github.claw4j.channel.dingtalk.DingtalkReplySender;
 import io.github.claw4j.channel.dingtalk.client.DingtalkChannel;
+import io.github.claw4j.channel.slack.SlackReplySender;
+import io.github.claw4j.channel.slack.client.SlackChannel;
 import io.github.claw4j.channel.wecom.WecomReplySender;
 import io.github.claw4j.channel.wecom.client.WecomChannel;
 import io.github.claw4j.domain.principal.Principal;
@@ -157,6 +159,19 @@ class ApplicationAssemblyTest {
 
     private static final String DINGTALK_USER = "assembly-dingtalk";
 
+    // ---- Slack 那份配置（P13）：同上。签名用单独的 secret，验的是 HMAC-SHA256 over 原始报文 ----
+
+    private static final String SLACK_SIGNING_SECRET = "assembly-slack-signing-secret";
+
+    private static final String SLACK_BOT_TOKEN = "xoxb-assembly-token";
+
+    private static final String SLACK_USER = "U0ASM1234";
+
+    private static final String SLACK_CHANNEL = "C0ASM1234";
+
+    /** 频道消息的 ts：答案要作为这条消息的线程回复。 */
+    private static final String SLACK_TS = "1515449522.000016";
+
     /** 容器要在 Spring 建上下文之前起好：DynamicPropertySource 要读它的端口。 */
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("pgvector/pgvector:pg16");
 
@@ -192,6 +207,11 @@ class ApplicationAssemblyTest {
         registry.add("claw4j.guard.sensitive-words-file",
                 () -> ExamplesSubagentsTest.repositoryFile("examples/guard/sensitive-words.txt").toString());
         registry.add("claw4j.channel.dingtalk.users[0]", () -> DINGTALK_USER);
+        // Slack（P13）：两样齐了通道才装配。回推同样换成记录器（ChannelProbes.SLACK_SENT），
+        // 不会真去连 Slack，但验签、解析、编排、回推这一整条链是真的。
+        registry.add("claw4j.channel.slack.signing-secret", () -> SLACK_SIGNING_SECRET);
+        registry.add("claw4j.channel.slack.bot-token", () -> SLACK_BOT_TOKEN);
+        registry.add("claw4j.channel.slack.users[0]", () -> SLACK_USER);
         // 这份装配有三个不同的人在敲（http / 企业微信 / 钉钉各一个），所以私聊边界必须是
         // per-channel-peer：默认的 main 会把三个人的私聊并成一段，SessionBoundaryCheck 直接拒绝启动
         // （ADR-0032）。这条不是为了让用例通过而加的补丁——它就是"多人可及的部署该怎么配"的示范。
@@ -443,6 +463,84 @@ class ApplicationAssemblyTest {
                 .as("真模型算完之后，答案从编排层推回同一个人。**不判内容**：写什么由模型定")
                 .startsWith(DINGTALK_USER + "|")
                 .isNotEqualTo(DINGTALK_USER + "|" + DingtalkChannel.RECEIPT_REPLY);
+    }
+
+    // ---------------------------------------------------------------- Slack（P13）
+
+    /**
+     * 真模型闭环（P13）：Slack 频道里 @ 一句，回调进来、验签过、真模型算完、结果落回那条线程。
+     *
+     * <p>与企业微信、钉钉两条同形，但验的那道门不同：Slack 的签名覆盖**整个原始报文**
+     * （{@code v0:timestamp:body}），不只是时间戳和几个字段。所以报文必须作为一个字符串原样发出去，
+     * 反序列化再拼回去、字段顺序变了就验不过。
+     *
+     * <p>签名照协议另写一份（见 {@link #slackSign}）：用生产那份去签再用它去验，两边一起错也照样绿。
+     *
+     * <p>这条原本单独一个类（{@code SlackFlowTest}），理由是那个类方法数顶格；现在有位置了，
+     * 并进来是为了共用这一份容器与上下文——它单跑要 57 秒，而 25 条用例加起来才 42 秒，
+     * 大头是它独占的那套基础设施，不是模型。
+     */
+    @Test
+    @DisplayName("真模型闭环：Slack 频道里 @ 一句（真签名），答案落回那条消息的线程")
+    void aSlackMentionIsAnsweredThroughTheCallback() throws Exception {
+        ChannelProbes.SLACK_SENT.clear();
+        String body = "{\"type\":\"event_callback\",\"event_id\":\"assembly-slack-1\",\"event_time\":1700000000,"
+                + "\"event\":{\"type\":\"app_mention\",\"user\":\"" + SLACK_USER + "\","
+                + "\"text\":\"<@U0LAN2Q65> " + QUESTION + "\",\"ts\":\"" + SLACK_TS + "\","
+                + "\"channel\":\"" + SLACK_CHANNEL + "\"}}";
+
+        String ack = slackCallback(body);
+
+        assertThat(ack).as("回调必须当场回空串：Slack 3 秒收不到 2xx 就算一次投递失败").isEmpty();
+        awaitSlackSends(2);
+        assertThat(ChannelProbes.SLACK_SENT.getFirst())
+                .as("先一句回执：那十几秒里用户至少知道有人接了，而且它也在线程里")
+                .isEqualTo(SLACK_CHANNEL + "|" + SLACK_TS + "|" + SlackChannel.RECEIPT_REPLY);
+        assertThat(ChannelProbes.SLACK_SENT.get(1))
+                .as("答案要落回原消息的线程（thread_ts 是它的 ts），不是新开一条。**不判内容**：写什么由模型定")
+                .startsWith(SLACK_CHANNEL + "|" + SLACK_TS + "|")
+                .isNotEqualTo(SLACK_CHANNEL + "|" + SLACK_TS + "|" + SlackChannel.RECEIPT_REPLY);
+    }
+
+    /**
+     * 发一条 Slack 回调，返回平台的应答文本。
+     *
+     * <p>走真 HTTP：{@code @LocalServerPort} 那个端口上挂着真正的控制器。签名放在 header 里，
+     * 时间戳是**秒**，照抄钉钉的毫秒会让每一条回调都被判成过期。
+     */
+    private String slackCallback(String body) throws Exception {
+        String timestamp = String.valueOf(System.currentTimeMillis() / 1000);
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port
+                        + "/api/slack/events"))
+                .header("Content-Type", "application/json")
+                .header("X-Slack-Request-Timestamp", timestamp)
+                .header("X-Slack-Signature", slackSign(timestamp, body))
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .timeout(Duration.ofSeconds(20))
+                .build();
+        return new String(http.send(request, HttpResponse.BodyHandlers.ofByteArray()).body(),
+                StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Slack 的签名：{@code "v0=" + hex(HmacSHA256(key=signingSecret, data="v0:" + timestamp + ":" + body))}。
+     *
+     * <p>两处容易写错，写在这里备查：basestring 里是冒号 {@code v0:}，签名头里是等号 {@code v0=}；
+     * 而 body 必须是<b>原始</b>字符串——反序列化再序列化一遍，字段顺序变了就验不过。
+     */
+    private static String slackSign(String timestamp, String body) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(SLACK_SIGNING_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] digest = mac.doFinal(("v0:" + timestamp + ":" + body).getBytes(StandardCharsets.UTF_8));
+        return "v0=" + HexFormat.of().formatHex(digest);
+    }
+
+    private static void awaitSlackSends(int count) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
+        while (System.nanoTime() < deadline && ChannelProbes.SLACK_SENT.size() < count) {
+            Thread.sleep(100);
+        }
+        assertThat(ChannelProbes.SLACK_SENT).as("等不到第 %d 条推送", count).hasSizeGreaterThanOrEqualTo(count);
     }
 
     private String ask(String user, String question) throws Exception {
@@ -1147,6 +1245,9 @@ class ApplicationAssemblyTest {
 
         static final List<String> DINGTALK_SENT = Collections.synchronizedList(new ArrayList<>());
 
+        /** Slack 的落点是「频道|线程 ts」，不是某个人：断言里要能看出答案落回了哪条线程。 */
+        static final List<String> SLACK_SENT = Collections.synchronizedList(new ArrayList<>());
+
         @Bean
         WecomReplySender wecomReplySender() {
             return (userId, text) -> WECOM_SENT.add(userId + "|" + text);
@@ -1155,6 +1256,11 @@ class ApplicationAssemblyTest {
         @Bean
         DingtalkReplySender dingtalkReplySender() {
             return (userId, text) -> DINGTALK_SENT.add(userId + "|" + text);
+        }
+
+        @Bean
+        SlackReplySender slackReplySender() {
+            return (conversationId, text) -> SLACK_SENT.add(conversationId + "|" + text);
         }
     }
 }
