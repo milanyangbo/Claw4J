@@ -51,9 +51,8 @@
 
 ## 缺口
 
-- **成本仍按一档输入价算**：命中部分现在能看见了（两个标准 Counter），但
-  `ObservabilityProperties.ModelPrice` 只有 `input` / `output` 两档，`costOf` 也不知道命中数。
-  要算准得给缓存命中价——这是配置里的数，不是代码里的常数，等定价。
+- ~~**成本仍按一档输入价算**~~：票 21 已补——`ModelPrice` 多一档 `cache-read`，`costOf` 把命中
+  部分单拎出来按它算，yml 里两个模型都填了高峰档价（0.006 / 0.044）。
 - **缓存的直方图不发**：语义约定只给 input/output 定义了 `operation.*` 直方图，缓存那两个只有 Counter。
 
 ## 裁决

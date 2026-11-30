@@ -782,7 +782,10 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
         }
         long input = usage.getPromptTokens() == null ? 0 : usage.getPromptTokens();
         long output = usage.getCompletionTokens() == null ? 0 : usage.getCompletionTokens();
-        OptionalDouble cost = properties.costOf(modelNameOf(model), input, output);
+        // 命中那部分是输入的子集（标准原话 "including cached tokens"），单拎出来按命中价算。
+        Long cached = CacheUsage.readInputTokens(usage);
+        OptionalDouble cost = properties.costOf(modelNameOf(model), input,
+                cached == null ? 0L : cached, output);
         cost.ifPresent(value -> span.tag(LF_COST, value));
     }
 

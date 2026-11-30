@@ -37,16 +37,19 @@ class ObservabilityConfigBindingTest {
     void pricingBindsFromApplicationYml() {
         ObservabilityProperties properties = bind();
 
-        assertThat(properties.costOf("deepseek-flash", 1_000_000, 0))
+        assertThat(properties.costOf("deepseek-flash", 1_000_000, 0, 0))
                 .as("deepseek-flash 输入 $0.30/1M（官方页 2026-11-30 峰时价）")
                 .hasValueCloseTo(0.30, within(1e-9));
-        assertThat(properties.costOf("deepseek-flash", 0, 1_000_000))
+        assertThat(properties.costOf("deepseek-flash", 0, 0, 1_000_000))
                 .as("输出 $1.20/1M")
                 .hasValueCloseTo(1.20, within(1e-9));
-        assertThat(properties.costOf("deepseek-v4-pro", 1_000_000, 0))
+        assertThat(properties.costOf("deepseek-v4-pro", 1_000_000, 0, 0))
                 .as("pro 输入 $1.32/1M")
                 .hasValueCloseTo(1.32, within(1e-9));
-        assertThat(properties.costOf("没配过的模型", 1_000, 1_000))
+        assertThat(properties.costOf("deepseek-flash", 1_000_000, 1_000_000, 0))
+                .as("全部命中缓存时是命中价 $0.006/1M（票 21）")
+                .hasValueCloseTo(0.006, within(1e-9));
+        assertThat(properties.costOf("没配过的模型", 1_000, 0, 1_000))
                 .as("没配价就返回空：不写 0，也不拿别的模型的价估算")
                 .isEmpty();
     }

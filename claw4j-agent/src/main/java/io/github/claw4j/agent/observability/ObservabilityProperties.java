@@ -127,12 +127,13 @@ public record ObservabilityProperties(Boolean enabled,
      *
      * <p>单价单位是 {@code $/1M tokens}，与各家定价页一致；这里除一次 1e6。
      *
-     * @param model        模型名（与 {@code gen_ai.request.model} 同一个值）
-     * @param inputTokens  输入 token 数
-     * @param outputTokens 输出 token 数
+     * @param model              模型名（与 {@code gen_ai.request.model} 同一个值）
+     * @param inputTokens        输入 token 数，<b>含</b>命中缓存的那部分
+     * @param cachedInputTokens  其中命中缓存的 token 数，可为 0
+     * @param outputTokens       输出 token 数
      * @return 成本；模型未配置单价时为空
      */
-    public OptionalDouble costOf(String model, long inputTokens, long outputTokens) {
+    public OptionalDouble costOf(String model, long inputTokens, long cachedInputTokens, long outputTokens) {
         if (model == null || model.isBlank()) {
             return OptionalDouble.empty();
         }
@@ -140,7 +141,13 @@ public record ObservabilityProperties(Boolean enabled,
         if (price == null) {
             return OptionalDouble.empty();
         }
-        return OptionalDouble.of((inputTokens * price.input() + outputTokens * price.output()) / 1_000_000.0);
+        // 命中数是输入的子集。夹一下：厂商报来脏数（命中 > 输入）时不能靠负数把成本冲掉。
+        long cached = Math.min(Math.max(cachedInputTokens, 0L), Math.max(inputTokens, 0L));
+        double cacheReadPrice = price.cacheRead() == null ? price.input() : price.cacheRead();
+        double cost = (inputTokens - cached) * price.input()
+                + cached * cacheReadPrice
+                + outputTokens * price.output();
+        return OptionalDouble.of(cost / 1_000_000.0);
     }
 
     /**
@@ -231,12 +238,24 @@ public record ObservabilityProperties(Boolean enabled,
      * @param input  输入（prompt）每百万 token 的价格
      * @param output 输出（completion）每百万 token 的价格
      */
-    public record ModelPrice(Double input, Double output) {
+    /**
+     * 一个模型的三档单价（{@code $/1M tokens}）：未命中、输出、命中缓存。
+     *
+     * <p>{@code cacheRead} 可以为空——那时命中部分按 {@code input} 算，也就是「不分档」，
+     * 与没有这一档之前的行为一致。不设成「不知道」：模型这一条已经在价目表里了，
+     * 只是没区分命中，这与「整个模型没配价」是两件事。
+     *
+     * @param input     未命中缓存的输入价
+     * @param output    输出价
+     * @param cacheRead 命中缓存的输入价，可为 null（按 {@code input} 算）
+     */
+    public record ModelPrice(Double input, Double output, Double cacheRead) {
 
         /** 负价没有意义；null 当 0，但整个模型没出现在 map 里时仍然是「不知道」。 */
         public ModelPrice {
             input = input == null ? 0.0 : Math.max(0.0, input);
             output = output == null ? 0.0 : Math.max(0.0, output);
+            cacheRead = cacheRead == null ? null : Math.max(0.0, cacheRead);
         }
     }
 

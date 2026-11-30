@@ -120,6 +120,35 @@ class GenAiMetricsTest {
     }
 
     @Test
+    @DisplayName("缓存命中那部分按命中价算（票 21）")
+    void costCountsCacheHitsAtCachePrice() {
+        Run run = new Run(pricedWithCache("deepseek-chat", 0.30, 1.20, 0.006));
+        // 100 输入里 80 是供应商缓存来的，20 输出。
+        run.executeWithCache(100, 20, 80L, null);
+
+        // (20 × 0.30 + 80 × 0.006 + 20 × 1.20) / 1M；不分档会算成 (100 × 0.30 + 20 × 1.20)
+        assertThat(run.spanAttribute("gen_ai.usage.cost"))
+                .as("命中价是未命中的 1/50，混着算会把输入成本高估四倍多")
+                .isEqualTo(((100 - 80) * 0.30 + 80 * 0.006 + 20 * 1.20) / 1_000_000.0);
+    }
+
+    @Test
+    @DisplayName("没配命中价就按输入价；命中数超过输入数不出负数（票 21）")
+    void costFallsBackToInputPriceAndClampsCacheHits() {
+        Run noCachePrice = new Run(priced("deepseek-chat", 0.30, 1.20));
+        noCachePrice.executeWithCache(100, 20, 80L, null);
+        assertThat(noCachePrice.spanAttribute("gen_ai.usage.cost"))
+                .as("没配第三档时与今天完全一样：不引「部分不知道」这种中间态")
+                .isEqualTo((100 * 0.30 + 20 * 1.20) / 1_000_000.0);
+
+        Run bogus = new Run(pricedWithCache("deepseek-chat", 0.30, 1.20, 0.006));
+        bogus.executeWithCache(100, 20, 500L, null);
+        assertThat(bogus.spanAttribute("gen_ai.usage.cost"))
+                .as("厂商报来 500 > 输入 100 时夹到 100，不能靠负数把成本冲掉")
+                .isEqualTo((0 * 0.30 + 100 * 0.006 + 20 * 1.20) / 1_000_000.0);
+    }
+
+    @Test
     @DisplayName("未配价格就不写 cost：不编 0，也不按别的模型估（票 13）")
     void noPricingMeansNoCost() {
         Run run = new Run(ObservabilityProperties.defaults());
@@ -154,9 +183,14 @@ class GenAiMetricsTest {
 
     /** 一份只给一个模型定价的配置。 */
     private static ObservabilityProperties priced(String model, double input, double output) {
+        return pricedWithCache(model, input, output, null);
+    }
+
+    private static ObservabilityProperties pricedWithCache(String model, double input, double output,
+                                                          Double cacheRead) {
         return new ObservabilityProperties(true, "", "claw4j", 1.0, Duration.ofSeconds(5), 64,
                 "", "", true, null, "deepseek",
-                Map.of(model, new ObservabilityProperties.ModelPrice(input, output)), null, null);
+                Map.of(model, new ObservabilityProperties.ModelPrice(input, output, cacheRead)), null, null);
     }
 
     /** 跑一次模型调用，把指标与 span 都收下来。 */
