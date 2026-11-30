@@ -16,6 +16,7 @@ import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import io.opentelemetry.sdk.trace.export.SpanExporter;
+import io.opentelemetry.sdk.trace.samplers.Sampler;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClientRequest;
@@ -30,6 +31,7 @@ import org.springframework.ai.chat.observation.ChatModelObservationContext;
 import org.springframework.ai.chat.prompt.Prompt;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -132,6 +134,152 @@ class GenAiMetricsTest {
     }
 
     /** 跑一次模型调用，把指标与 span 都收下来。 */
+    // ---------------------------------------------------------------- 出口自监控（票 17）
+    //
+    // 每条出口一个组件名，两条出口（通用 / Langfuse）在指标上要分得开。
+    //
+    // 上面几条管"名字对不对"，这几条管"数据到底出去没有"：后端挂掉时导出失败只在日志里
+    // 留一句，看板上表现为"这段时间没有请求"——和业务真的没量长得一样。
+
+    private static final String COMPONENT = "otlp_http_span_exporter/0";
+
+    @Test
+    @DisplayName("导出成功记 otel.sdk.exporter.span.exported，且不带 error.type")
+    void successIsCountedWithoutErrorType() {
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        SpanExporter wrapped = ExportHealthSpanExporter.wrap(new Fixed(true), meters, COMPONENT);
+
+        wrapped.export(List.of(spanData())).join(1, TimeUnit.SECONDS);
+
+        Counter ok = exported(meters, false);
+        assertThat(ok.count()).isEqualTo(1.0);
+        assertThat(ok.getId().getBaseUnit()).as("单位按约定是 {span}").isEqualTo("{span}");
+        assertThat(exported(meters, true).count())
+                .as("成功时不许带 error.type：那一份必须是 0，否则分不清成功与失败")
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("导出失败记同一个计数器，带 error.type=rejected")
+    void failureIsCountedWithErrorType() {
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        SpanExporter wrapped = ExportHealthSpanExporter.wrap(new Fixed(false), meters, COMPONENT);
+
+        wrapped.export(List.of(spanData())).join(1, TimeUnit.SECONDS);
+
+        assertThat(exported(meters, true).count())
+                .as("CompletableResultCode 不带原因，按约定用 rejected").isEqualTo(1.0);
+        assertThat(exported(meters, false).count())
+                .as("失败那一批不能再记一次成功").isZero();
+    }
+
+    @Test
+    @DisplayName("计的是 span 条数不是批次：一批三条就该加三")
+    void countsSpansNotBatches() {
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        SpanExporter wrapped = ExportHealthSpanExporter.wrap(new Fixed(true), meters, COMPONENT);
+
+        wrapped.export(List.of(spanData(), spanData(), spanData())).join(1, TimeUnit.SECONDS);
+
+        assertThat(exported(meters, false).count())
+                .as("记成 1 的话，「丢了多少条」会少一个数量级").isEqualTo(3.0);
+    }
+
+    @Test
+    @DisplayName("flush 与 shutdown 透传到底层：漏一个就是退出前丢一批")
+    void flushAndShutdownDelegate() {
+        Fixed delegate = new Fixed(true);
+        SpanExporter wrapped = ExportHealthSpanExporter.wrap(delegate, new SimpleMeterRegistry(), COMPONENT);
+
+        wrapped.flush().join(1, TimeUnit.SECONDS);
+        wrapped.shutdown().join(1, TimeUnit.SECONDS);
+
+        assertThat(delegate.flushed).isEqualTo(1);
+        assertThat(delegate.shutDown).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("没有注册表时整层退化成直通：观测没开就不该多一层壳")
+    void withoutRegistryItIsAPassthrough() {
+        Fixed delegate = new Fixed(true);
+
+        assertThat(ExportHealthSpanExporter.wrap(delegate, null, COMPONENT))
+                .isSameAs(delegate);
+    }
+
+    /**
+     * 取那一份计数：{@code failed=false} 是成功那份（不带 error.type），否则是失败那份。
+     *
+     * <p>按 tag 有没有 error.type 分，而不是拿 {@code registry.get(...).counter()}——
+     * 后者在有多个同 id 前缀的 meter 时会取到"第一个"，恰好是失败那份。
+     */
+    private static Counter exported(SimpleMeterRegistry meters, boolean failed) {
+        return meters.find(ExportHealthSpanExporter.EXPORTED).counters().stream()
+                .filter(counter -> (counter.getId().getTag("error.type") != null) == failed)
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** 一条真实的 SpanData：包装层的入参就是它，用真对象才验得到"条数"。 */
+    private static SpanData spanData() {
+        List<SpanData> collected = new ArrayList<>();
+        SdkTracerProvider provider = SdkTracerProvider.builder()
+                .setSampler(Sampler.alwaysOn())
+                .addSpanProcessor(SimpleSpanProcessor.create(new SpanExporter() {
+
+                    @Override
+                    public CompletableResultCode export(Collection<SpanData> batch) {
+                        collected.addAll(batch);
+                        return CompletableResultCode.ofSuccess();
+                    }
+
+                    @Override
+                    public CompletableResultCode flush() {
+                        return CompletableResultCode.ofSuccess();
+                    }
+
+                    @Override
+                    public CompletableResultCode shutdown() {
+                        return CompletableResultCode.ofSuccess();
+                    }
+                }))
+                .build();
+        provider.get("export-health-test").spanBuilder("turn").startSpan().end();
+        provider.close();
+        return collected.getFirst();
+    }
+
+    /** 结果由构造时决定、并记下 flush / shutdown 被调了几次。 */
+    private static final class Fixed implements SpanExporter {
+
+        private final boolean succeeds;
+
+        private int flushed;
+
+        private int shutDown;
+
+        private Fixed(boolean succeeds) {
+            this.succeeds = succeeds;
+        }
+
+        @Override
+        public CompletableResultCode export(Collection<SpanData> spans) {
+            return succeeds ? CompletableResultCode.ofSuccess() : CompletableResultCode.ofFailure();
+        }
+
+        @Override
+        public CompletableResultCode flush() {
+            flushed++;
+            return CompletableResultCode.ofSuccess();
+        }
+
+        @Override
+        public CompletableResultCode shutdown() {
+            shutDown++;
+            return CompletableResultCode.ofSuccess();
+        }
+    }
+
     private static final class Run {
 
         private final List<SpanData> spans = new CopyOnWriteArrayList<>();

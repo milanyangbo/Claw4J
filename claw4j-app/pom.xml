@@ -80,6 +80,15 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
+        <!--
+          Prometheus 出口（票 17）：有它才有 /actuator/prometheus，部署侧才能 scrape。
+          只到这里——抓取配置、TSDB、告警规则是部署侧的事，本仓不接。
+          少了这条，指标只在进程内存里：/actuator/metrics 能看，重启归零、无历史。
+        -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>

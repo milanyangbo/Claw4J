@@ -3,6 +3,7 @@ package io.github.claw4j.agent.observability.quality;
 import com.sun.net.httpserver.HttpServer;
 import io.github.claw4j.agent.FixedChatModel;
 import io.github.claw4j.agent.observability.GenerationRefs;
+import io.github.claw4j.agent.observability.ObservabilityAutoConfiguration;
 import io.github.claw4j.agent.observability.ObservabilityProperties;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.common.AttributeKey;
@@ -14,6 +15,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.task.SyncTaskExecutor;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -67,6 +70,24 @@ class QualityEvaluationTest {
         if (server != null) {
             server.stop(0);
         }
+    }
+
+    @Test
+    @DisplayName("容器里有两个 TaskExecutor 时装配仍建得起来：按名字取，不按类型")
+    void wiringSurvivesTwoTaskExecutors() {
+        // 2026-11-30 的启动事故：quality 默认打开之后，这个 bean 才第一次被创建，
+        // 而它按类型要 TaskExecutor——applicationTaskExecutor 与 taskScheduler 两个都算。
+        new ApplicationContextRunner()
+                .withUserConfiguration(ObservabilityAutoConfiguration.class)
+                .withBean("applicationTaskExecutor", SyncTaskExecutor.class)
+                .withBean("taskScheduler", SyncTaskExecutor.class)
+                .withPropertyValues(
+                        "claw4j.observability.enabled=true",
+                        "claw4j.observability.quality.enabled=true")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(QualityEvaluation.class);
+                });
     }
 
     // ---------------------------------------------------------------- 判得对不对

@@ -673,12 +673,24 @@ claw4j:
     # 配上了（collector / Loki 那类）代码就会按语义约定把 gen_ai.evaluation.result 发出去。
     logs-endpoint: ${OTLP_LOGS_ENDPOINT:}
     # 质量评估（票 16）：对 1% 的轮次异步判一次「答案有没有回应问题」与「答案有没有超出检索原文」。
-    # 默认关——判一次要多打一次模型，开不开是部署方的成本决定。
-    # 打开后判分模型取 utility 角色；该角色关掉时跳过并计数，不报错。
+    # 默认开（票 17）：判一次只多打 1% 的模型调用，而"这一版是不是变差了"没有别的在线信号。
+    # 判分模型取 utility 角色；该角色关掉时跳过并计数（claw4j.quality.skipped{name=no_judge}），不报错。
     quality:
-      enabled: ${CLAW4J_QUALITY_ENABLED:false}
+      enabled: ${CLAW4J_QUALITY_ENABLED:true}
       # 1% 是行业里在线 judge 的常见档位：全量等于把模型成本翻倍，1% 已够看出趋势。
       sample-ratio: ${CLAW4J_QUALITY_SAMPLE_RATIO:0.01}
+    # 各模型的单价（$/1M tokens），用来算 gen_ai.usage.cost（票 13 的指标、票 17 填的数）。
+    # 没配的模型 —— 不写那个字段，也不拿别的模型的价估算：错的成本比没有成本更坏。
+    # 取峰时价（DeepSeek 官方定价页，2026-11-30）：峰时是北京时间 09:00–12:00 与 14:00–18:00
+    # 的工作日，正好是这套系统的主要使用时段；谷时恰好是它的一半，所以夜里这个价偏高——宁可高估。
+    # 官方页在调价，换价目时把日期一起改掉，别让读的人以为这是今天的价。
+    pricing:
+      deepseek-flash:
+        input: 0.30
+        output: 1.20
+      deepseek-v4-pro:
+        input: 1.32
+        output: 3.96
 
   # ---- 靠"配了目录"打开的几层，这里不写默认值 ----
   # 给了默认目录就等于默认打开，所以只在这里列名字，怎么开见 README-adding-capabilities.md：
@@ -709,8 +721,9 @@ management:
   endpoints:
     web:
       exposure:
-        # 只开这两个。env / beans 那类会把配置与内部结构整份吐出来，要用时临时打开。
-        include: health,metrics
+        # 只开这三个。env / beans 那类会把配置与内部结构整份吐出来，要用时临时打开。
+        # prometheus 是给部署侧的抓取端点（票 17）：只到这里，scrape 与告警是部署的事。
+        include: health,metrics,prometheus
   metrics:
     tags:
       # 每个指标都带这个标签：以后接了第二个服务，数据不会混在一起。

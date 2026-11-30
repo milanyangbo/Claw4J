@@ -30,6 +30,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.BeanFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.BeanFactoryAware;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanPostProcessor;
@@ -38,7 +39,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
-import org.springframework.core.task.AsyncTaskExecutor;
+import org.springframework.core.task.TaskExecutor;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -116,7 +117,9 @@ public class ObservabilityAutoConfiguration {
      */
     @Bean(destroyMethod = "")
     @Conditional(SinkConfiguredCondition.class)
-    public SdkTracerProvider sdkTracerProvider(ObservabilityProperties properties) {
+    public SdkTracerProvider sdkTracerProvider(ObservabilityProperties properties,
+                                               ObjectProvider<MeterRegistry> meters) {
+        MeterRegistry registry = meters.getIfAvailable();
         SdkTracerProviderBuilder builder = SdkTracerProvider.builder()
                 .setResource(Resource.getDefault().merge(Resource.create(resourceAttributes(properties))))
                 .setSampler(Sampler.parentBased(Sampler.traceIdRatioBased(properties.sampleRatio())))
@@ -127,7 +130,7 @@ public class ObservabilityAutoConfiguration {
             builder.addSpanProcessor(batch(properties, OtlpHttpSpanExporter.builder()
                     .setEndpoint(properties.tracesEndpoint())
                     .setTimeout(properties.timeout())
-                    .build()));
+                    .build(), registry, "otlp_http_span_exporter/0"));
         }
         ObservabilityProperties.Langfuse langfuse = properties.langfuse();
         if (langfuse.exporting()) {
@@ -138,7 +141,7 @@ public class ObservabilityAutoConfiguration {
                     .addHeader("Authorization", langfuse.authorization())
                     // 不带这个头，v4 的数据模型最多延迟十分钟才可见；带了是实时。
                     .addHeader("x-langfuse-ingestion-version", "4")
-                    .build()));
+                    .build(), registry, "otlp_http_span_exporter/1"));
         }
         return builder.build();
     }
@@ -178,7 +181,11 @@ public class ObservabilityAutoConfiguration {
      *
      * @param properties     观测配置（质量开关、Langfuse 出口、logs 出口）
      * @param loggerProvider 事件的 provider，没配 logs 出口时不存在
-     * @param executor       Boot 的 applicationTaskExecutor，可为空
+     * @param executor       Boot 的 applicationTaskExecutor，可为空。
+     *                       按<b>名字</b>取而不是按类型：容器里 `applicationTaskExecutor` 与
+     *                       `taskScheduler` 都实现 {@code TaskExecutor}，按类型取会以
+     *                       "required a single bean, but 2 were found" 直接启动失败——
+     *                       2026-11-30 把质量评估默认打开才暴露出来（关着时这个 bean 不创建）
      * @param roles          按角色取模型，可为空
      * @param meters         指标注册表，可为空
      * @return 评估器
@@ -186,7 +193,8 @@ public class ObservabilityAutoConfiguration {
     @Bean
     public QualityEvaluation qualityEvaluation(ObservabilityProperties properties,
                                                ObjectProvider<SdkLoggerProvider> loggerProvider,
-                                               ObjectProvider<AsyncTaskExecutor> executor,
+                                               @Qualifier("applicationTaskExecutor")
+                                               ObjectProvider<TaskExecutor> executor,
                                                ObjectProvider<ModelRoles> roles,
                                                ObjectProvider<MeterRegistry> meters) {
         List<QualityScoreSink> sinks = new ArrayList<>();
@@ -210,12 +218,15 @@ public class ObservabilityAutoConfiguration {
      *
      * <p>抽出来是因为两条出口除 exporter 外完全一样：队列上限用同一个配置项，超了丢的策略也一致。
      *
-     * @param properties 观测配置（取队列上限）
-     * @param exporter   这一条出口的 exporter
+     * @param properties    观测配置（取队列上限）
+     * @param exporter      这一条出口的 exporter
+     * @param meters        指标注册表；为空时不包计数（观测没开就没有可看的地方）
+     * @param componentName 这条出口在指标上的名字，两条出口要分得开
      * @return 配好的批量处理器
      */
-    private static BatchSpanProcessor batch(ObservabilityProperties properties, OtlpHttpSpanExporter exporter) {
-        return BatchSpanProcessor.builder(exporter)
+    private static BatchSpanProcessor batch(ObservabilityProperties properties, OtlpHttpSpanExporter exporter,
+                                            MeterRegistry meters, String componentName) {
+        return BatchSpanProcessor.builder(ExportHealthSpanExporter.wrap(exporter, meters, componentName))
                 .setMaxQueueSize(properties.maxQueueSize())
                 .build();
     }

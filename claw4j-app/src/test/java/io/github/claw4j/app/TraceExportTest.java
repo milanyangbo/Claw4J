@@ -4,10 +4,13 @@ import com.sun.net.httpserver.HttpServer;
 import io.github.claw4j.agent.observability.ObservabilityProperties;
 import io.github.claw4j.agent.observability.ObservabilityAutoConfiguration;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -70,10 +73,18 @@ class TraceExportTest {
         collector.stop(0);
     }
 
+    /**
+     * 没有指标注册表时的 {@link ObjectProvider}：这几条验的是"送没送到"，出口计数在
+     * {@code GenAiMetricsTest} 里验，这里不需要多一层。
+     */
+    private static ObjectProvider<MeterRegistry> noMeters() {
+        return new DefaultListableBeanFactory().getBeanProvider(MeterRegistry.class);
+    }
+
     @Test
     @DisplayName("导出真的发出：collector 在 /v1/traces 上收到一段 protobuf（P14）")
     void spansReachTheCollectorAsOtlpHttp() {
-        SdkTracerProvider provider = new ObservabilityAutoConfiguration().sdkTracerProvider(properties(1.0));
+        SdkTracerProvider provider = new ObservabilityAutoConfiguration().sdkTracerProvider(properties(1.0), noMeters());
         try {
             var span = provider.get("io.github.claw4j").spanBuilder("execution")
                     .setAttribute("claw4j.execution.id", "exec-1")
@@ -97,7 +108,7 @@ class TraceExportTest {
     @DisplayName("关掉之前先 flush：还没到批次时间的 span 一条都不留在手里（P14）")
     void closingFlushesWhatIsStillInTheQueue() {
         // 默认的批次间隔是 5 秒，而这一段在毫秒内就结束了——不 flush 的话它们全丢。
-        SdkTracerProvider provider = new ObservabilityAutoConfiguration().sdkTracerProvider(properties(1.0));
+        SdkTracerProvider provider = new ObservabilityAutoConfiguration().sdkTracerProvider(properties(1.0), noMeters());
         try {
             for (int i = 0; i < 3; i++) {
                 var span = provider.get("io.github.claw4j").spanBuilder("model.turn")
@@ -118,7 +129,7 @@ class TraceExportTest {
     @Test
     @DisplayName("采样比例 0：一条都不导，队列里也不留（P14）")
     void aZeroRatioExportsNothing() {
-        SdkTracerProvider provider = new ObservabilityAutoConfiguration().sdkTracerProvider(properties(0.0));
+        SdkTracerProvider provider = new ObservabilityAutoConfiguration().sdkTracerProvider(properties(0.0), noMeters());
         try {
             var span = provider.get("io.github.claw4j").spanBuilder("execution").startSpan();
             span.setAttribute("claw4j.outcome", "ok");
@@ -187,7 +198,7 @@ class TraceExportTest {
                 Duration.ofSeconds(5), 64, "1.2.3", "test", true,
                 new ObservabilityProperties.Langfuse(true, base, "pk-lf-test", "sk-lf-test"),
                 null, null, null, null);
-        SdkTracerProvider provider = new ObservabilityAutoConfiguration().sdkTracerProvider(properties);
+        SdkTracerProvider provider = new ObservabilityAutoConfiguration().sdkTracerProvider(properties, noMeters());
         try {
             var span = provider.get("io.github.claw4j").spanBuilder("spring_ai chat_client").startSpan();
             span.end();
