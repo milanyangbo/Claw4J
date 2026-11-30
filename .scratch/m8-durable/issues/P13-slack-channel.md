@@ -234,6 +234,10 @@ Slack 把应用自己发的消息也当 `message` 事件推给你（如果订阅
 - [x] **真模型闭环**：app 层一条，真回调（真签名）→ 真模型 → 记录器收到答案。回推那一层换替身，
       断言"答案里有 ```128400```，且请求体里的 `thread_ts` 是原消息的 ts"（与 P06 / P12 那两条同形）。
       证据：`SlackFlowTest#aSlackMentionIsAnsweredThroughTheCallback`：真签名 → 真模型 → 记录器收到两条，答案含 `128400` 且落回 `C0FLOW1234|1515449522.000016`。
+      **2026-11-30 变更**：这个用例并进了 `ApplicationAssemblyTest`（`aSlackMentionIsAnsweredThroughTheCallback`），
+      与企微、钉钉两条同形共用一份容器与上下文——它单跑 57 秒，而那个类 25 条加起来 42 秒，
+      大头是独占总基础设施。同时**不再判 `128400`**：与企微、钉钉一致（换个模型那句话就换说法），
+      业务数字的判据由同一类的「查数工具真的查得到 business 库」承担。签名、当场回空串、答案落回线程三条不变。
 
 - [x] `./scripts/verify.sh` 全绿，跳过 0，行覆盖率不低于 60%。
       证据：2026-11-03 跑过：**623 条用例、失败 0、跳过 0**。覆盖率 core 90.2% / channel 75.8% / capability 85.6% / agent 63.7% / example-sales 93.8% / example-mcp-server 75.0%。
