@@ -11,7 +11,12 @@ import io.micrometer.tracing.otel.bridge.OtelBaggageManager;
 import io.micrometer.tracing.otel.bridge.OtelCurrentTraceContext;
 import io.micrometer.tracing.otel.bridge.OtelTracer;
 import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.logs.Logger;
 import io.opentelemetry.sdk.common.CompletableResultCode;
+import io.opentelemetry.sdk.logs.SdkLoggerProvider;
+import io.opentelemetry.sdk.logs.data.LogRecordData;
+import io.opentelemetry.sdk.logs.export.LogRecordExporter;
+import io.opentelemetry.sdk.logs.export.SimpleLogRecordProcessor;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
@@ -143,6 +148,8 @@ class GenAiMetricsTest {
 
     private static final String COMPONENT = "otlp_http_span_exporter/0";
 
+    private static final String LOG_COMPONENT = "otlp_http_log_record_exporter/0";
+
     @Test
     @DisplayName("导出成功记 otel.sdk.exporter.span.exported，且不带 error.type")
     void successIsCountedWithoutErrorType() {
@@ -207,6 +214,97 @@ class GenAiMetricsTest {
                 .isSameAs(delegate);
     }
 
+    @Test
+    @DisplayName("logs 出口成功也记 exported，且不许带 error.type（票 19）")
+    void logExportIsCountedWithoutErrorType() {
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        LogRecordExporter wrapped = ExportHealthLogRecordExporter.wrap(new FixedLog(true), meters, LOG_COMPONENT);
+
+        wrapped.export(logRecords(2)).join(1, TimeUnit.SECONDS);
+
+        assertThat(logExported(meters, false).count())
+                .as("按条数计：一批两条就是 2").isEqualTo(2.0);
+        assertThat(logExported(meters, true).count())
+                .as("成功那份不许带 error.type，否则看板上会凭空多出一堆失败").isZero();
+    }
+
+    @Test
+    @DisplayName("logs 出口失败记同一个计数器，带 error.type=rejected")
+    void logExportFailureCarriesErrorType() {
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        LogRecordExporter wrapped = ExportHealthLogRecordExporter.wrap(new FixedLog(false), meters, LOG_COMPONENT);
+
+        wrapped.export(logRecords(1)).join(1, TimeUnit.SECONDS);
+
+        assertThat(logExported(meters, true).count())
+                .as("这是「分数没送到」唯一能被发现的信号").isEqualTo(1.0);
+        assertThat(logExported(meters, false).count())
+                .as("失败那一批不能再记一次成功").isZero();
+    }
+
+    @Test
+    @DisplayName("计的是 log record 条数不是批次：一批三条就该加三")
+    void logExportCountsRecordsNotBatches() {
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        LogRecordExporter wrapped = ExportHealthLogRecordExporter.wrap(new FixedLog(true), meters, LOG_COMPONENT);
+
+        wrapped.export(logRecords(3)).join(1, TimeUnit.SECONDS);
+
+        assertThat(logExported(meters, false).count())
+                .as("记成 1 的话，「丢了多少条分数」会少一个数量级").isEqualTo(3.0);
+    }
+
+    @Test
+    @DisplayName("logs 出口没有注册表时同样退化成直通")
+    void logExportWithoutRegistryIsPassthrough() {
+        FixedLog delegate = new FixedLog(true);
+
+        assertThat(ExportHealthLogRecordExporter.wrap(delegate, null, LOG_COMPONENT))
+                .isSameAs(delegate);
+    }
+
+    /**
+     * 取 logs 那一份计数：{@code failed=false} 是成功那份（不带 error.type），否则是失败那份。
+     * 与 {@link #exported} 同一套按 tag 有无来分的取法，理由见那里。
+     */
+    private static Counter logExported(SimpleMeterRegistry meters, boolean failed) {
+        return meters.find(ExportHealthLogRecordExporter.EXPORTED).counters().stream()
+                .filter(counter -> (counter.getId().getTag("error.type") != null) == failed)
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** {@code count} 条真实的 LogRecordData：包装层的入参就是它，用真对象才验得到"条数"。 */
+    private static List<LogRecordData> logRecords(int count) {
+        List<LogRecordData> collected = new ArrayList<>();
+        SdkLoggerProvider provider = SdkLoggerProvider.builder()
+                .addLogRecordProcessor(SimpleLogRecordProcessor.create(new LogRecordExporter() {
+
+                    @Override
+                    public CompletableResultCode export(Collection<LogRecordData> batch) {
+                        collected.addAll(batch);
+                        return CompletableResultCode.ofSuccess();
+                    }
+
+                    @Override
+                    public CompletableResultCode flush() {
+                        return CompletableResultCode.ofSuccess();
+                    }
+
+                    @Override
+                    public CompletableResultCode shutdown() {
+                        return CompletableResultCode.ofSuccess();
+                    }
+                }))
+                .build();
+        Logger logger = provider.get("export-health-test");
+        for (int i = 0; i < count; i++) {
+            logger.logRecordBuilder().setBody("probe-" + i).emit();
+        }
+        provider.close();
+        return collected;
+    }
+
     /**
      * 取那一份计数：{@code failed=false} 是成功那份（不带 error.type），否则是失败那份。
      *
@@ -264,6 +362,37 @@ class GenAiMetricsTest {
 
         @Override
         public CompletableResultCode export(Collection<SpanData> spans) {
+            return succeeds ? CompletableResultCode.ofSuccess() : CompletableResultCode.ofFailure();
+        }
+
+        @Override
+        public CompletableResultCode flush() {
+            flushed++;
+            return CompletableResultCode.ofSuccess();
+        }
+
+        @Override
+        public CompletableResultCode shutdown() {
+            shutDown++;
+            return CompletableResultCode.ofSuccess();
+        }
+    }
+
+    /** logs 出口的替身：结果由构造时决定、并记下 flush / shutdown 被调了几次。 */
+    private static final class FixedLog implements LogRecordExporter {
+
+        private final boolean succeeds;
+
+        private int flushed;
+
+        private int shutDown;
+
+        private FixedLog(boolean succeeds) {
+            this.succeeds = succeeds;
+        }
+
+        @Override
+        public CompletableResultCode export(Collection<LogRecordData> records) {
             return succeeds ? CompletableResultCode.ofSuccess() : CompletableResultCode.ofFailure();
         }
 

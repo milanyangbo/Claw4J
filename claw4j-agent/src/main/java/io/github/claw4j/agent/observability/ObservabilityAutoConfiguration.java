@@ -21,6 +21,7 @@ import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
 import io.opentelemetry.instrumentation.reactor.v3_1.ContextPropagationOperator;
 import io.opentelemetry.sdk.logs.SdkLoggerProvider;
 import io.opentelemetry.sdk.logs.export.BatchLogRecordProcessor;
+import io.opentelemetry.sdk.logs.export.LogRecordExporter;
 import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.SdkTracerProviderBuilder;
@@ -154,18 +155,26 @@ public class ObservabilityAutoConfiguration {
      * <p>与 {@link #sdkTracerProvider} 用同一个 resource：同一次运行里，`service.name` 在 trace
      * 与事件上必须是同一个值，否则后端按服务名聚合时会把它们算成两个服务。
      *
+     * <p>出口外面包一层 {@link ExportHealthLogRecordExporter}（票 19），与 span 那两个出口同形：
+     * 没有它，事件全丢与「这一小时没事件」在看板上是同一件事。
+     *
      * @param properties 观测配置（取 logs 地址、超时、队列上限）
+     * @param meters     指标注册表，可为空（那时整层直通）
      * @return 带 OTLP 批量出口的 logger provider
      */
     @Bean(destroyMethod = "")
     @Conditional(LogsConfiguredCondition.class)
-    public SdkLoggerProvider sdkLoggerProvider(ObservabilityProperties properties) {
+    public SdkLoggerProvider sdkLoggerProvider(ObservabilityProperties properties,
+                                               ObjectProvider<MeterRegistry> meters) {
+        LogRecordExporter exporter = ExportHealthLogRecordExporter.wrap(
+                OtlpHttpLogRecordExporter.builder()
+                        .setEndpoint(properties.logsEndpoint())
+                        .setTimeout(properties.timeout())
+                        .build(),
+                meters.getIfAvailable(), "otlp_http_log_record_exporter/0");
         return SdkLoggerProvider.builder()
                 .setResource(Resource.getDefault().merge(Resource.create(resourceAttributes(properties))))
-                .addLogRecordProcessor(BatchLogRecordProcessor.builder(OtlpHttpLogRecordExporter.builder()
-                                .setEndpoint(properties.logsEndpoint())
-                                .setTimeout(properties.timeout())
-                                .build())
+                .addLogRecordProcessor(BatchLogRecordProcessor.builder(exporter)
                         .setMaxQueueSize(properties.maxQueueSize())
                         .build())
                 .build();
