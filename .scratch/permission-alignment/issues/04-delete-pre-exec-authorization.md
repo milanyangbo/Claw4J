@@ -123,9 +123,9 @@ McpToolProvider#install                    callbacks 与 declared 两处同步
 | 只带 `X-Claw4j-User` 能正常对话 | `HttpChatChannelTest#userHeaderAloneIsEnough` | ✅ |
 | 缺用户标识仍然拒 | `HttpChatChannelTest#missingOrBlankUserIsRejected`、`#unlistedUserIsRejected` | ✅ |
 | 企微：白名单里的人能进 | `WecomChannelTest#aTextMessageIsHandedToTheAgent` | ✅ |
-| 企微：白名单外的成员被拒 | `WecomChannelTest#anUnregisteredMemberIsRefusedWithoutCallingTheModel` | ✅ |
+| 企微：白名单外的成员被拒 | `WecomChannelTest#wiresTheChannelSpecificConstants` | ✅ |
 | 企微：白名单为空时谁都不进 | —— | ⏳ 只在飞书上有（`FeishuChannelWiringTest#anEmptyAllowlistLetsNobodyIn`），四份是复制粘贴来的，其余四份没写 |
-| 其余四通道同样三条 | 飞书齐（`#onlyListedUsersResolveToAPrincipal`、`#anEmptyAllowlistLetsNobodyIn`）；钉钉有"未登记被拒"（`DingtalkChannelTest#anUnregisteredUserIsRefusedWithoutCallingTheModel`、`#aMessageWithoutStaffIdIsNotMistakenForAnUnregisteredUser`）；slack 补了"未登记被拒"（`SlackChannelTest#anUnlistedUserIsRefusedWithoutCallingTheAgent`，本票新增） | ✅ |
+| 其余四通道同样三条 | 飞书齐（`#onlyListedUsersResolveToAPrincipal`、`#anEmptyAllowlistLetsNobodyIn`）；钉钉有"未登记被拒"（`DingtalkChannelTest#wiresTheChannelSpecificConstants` 里的"没登记"那一段，2026-11-30 三条同名用例合并成一条接线用例；另有 `#aMessageWithoutStaffIdIsNotMistakenForAnUnregisteredUser`）；slack 补了"未登记被拒"（`SlackChannelTest#anUnlistedUserIsRefusedWithoutCallingTheAgent`，本票新增） | ✅ |
 | MCP 配置里不再有 `permission` / `tools` 两个键 | —— | ⏳ 键删了，但没有"配上去不会被静默接受"的用例（`McpServersConfigTest` 里没有这条） |
 | 定时任务：要人批的工具建任务时被拒 | `ScheduleToolsTest#aToolThatAlwaysNeedsApprovalIsRefused`、`ScheduleFlowTest#aTaskOnAToolThatNeedsApprovalIsRefusedOnTheSpot` | ✅ |
 | 定时任务：不需要审批的照常建 | `ScheduleToolsTest#createsATaskAndSaysWhenItWillRunNext` | ✅ |
