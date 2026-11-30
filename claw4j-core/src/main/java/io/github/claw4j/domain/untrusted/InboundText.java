@@ -12,8 +12,8 @@ import java.util.regex.Pattern;
  * <p>为什么不是删掉：删了之后"用户说了什么"就不可追溯了，而且给了攻击者一个"把这句删掉就能通过"
  * 的假象。加括号之后那句话仍然在，只是不再像系统标记。
  *
- * <p>与 {@link ExternalContent#detect} 的分工：检测表里也有这两个模式，但那里<b>只记日志</b>；
- * 这里是<b>真的改内容</b>。两处都要，因为"记下来"和"中和掉"是两件事。
+ * <p>与 {@link ExternalContent#suspicion} 的分工：那里把伪造的系统标记算作"系统标记伪造"这个信号、
+ * 只记日志与指标；这里是<b>真的改内容</b>。两处都要，因为"记下来"和"中和掉"是两件事。
  */
 public final class InboundText {
 
