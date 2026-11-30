@@ -3,6 +3,7 @@ package io.github.claw4j.agent.observability;
 import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.domain.principal.Principal;
 import io.github.claw4j.model.observation.ModelReasoning;
+import io.github.claw4j.model.usage.CacheUsage;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -134,6 +135,19 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
 
     /** 单次调用的输入 token 分布：标准 Histogram，单位 {@code {token}}。 */
     private static final String METRIC_INPUT_TOKENS_DIST = "gen_ai.client.inference.operation.input_tokens";
+
+    /**
+     * 缓存命中的输入 token：标准 Counter，单位 {@code {token}}。
+     *
+     * <p>它是 input 的子集，标准原话是 input "including cached tokens"——所以这里多发一份，
+     * 不从 input 里减掉。看板要「命中率」时用这一条除 input，而不是拿两者相加。
+     */
+    private static final String METRIC_CACHE_READ_TOKENS =
+            "gen_ai.client.inference.usage.cache_read.input_tokens";
+
+    /** 写入供应商缓存的输入 token：标准 Counter，单位 {@code {token}}。只有部分厂商有。 */
+    private static final String METRIC_CACHE_WRITE_TOKENS =
+            "gen_ai.client.inference.usage.cache_write.input_tokens";
 
     /** 单次调用的输出 token 分布：标准 Histogram，单位 {@code {token}}。 */
     private static final String METRIC_OUTPUT_TOKENS_DIST = "gen_ai.client.inference.operation.output_tokens";
@@ -627,6 +641,24 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
         String modelName = modelNameOf(model);
         recordTokens(METRIC_INPUT_TOKENS, METRIC_INPUT_TOKENS_DIST, usage.getPromptTokens(), modelName);
         recordTokens(METRIC_OUTPUT_TOKENS, METRIC_OUTPUT_TOKENS_DIST, usage.getCompletionTokens(), modelName);
+        // 命中数怎么取见 CacheUsage：不在这里再写一遍「先看框架字段、再看 DeepSeek 原生 usage」。
+        recordTokenCounter(METRIC_CACHE_READ_TOKENS, CacheUsage.readInputTokens(usage), modelName);
+        recordTokenCounter(METRIC_CACHE_WRITE_TOKENS, usage.getCacheWriteInputTokens(), modelName);
+    }
+
+    /**
+     * 记一档只有 Counter 的 token 用量。缓存那两个标准只定义了 Counter，没有 operation 直方图。
+     *
+     * @param counterName 标准 counter 名
+     * @param tokens      数量，可为 null（没有就不记 0——0 会被读成「真的没命中」）
+     * @param model       模型名
+     */
+    private void recordTokenCounter(String counterName, Long tokens, String model) {
+        if (meters == null || tokens == null || tokens <= 0) {
+            return;
+        }
+        Counter.builder(counterName).baseUnit("{token}").tags(tags(model, true))
+                .register(meters).increment(tokens);
     }
 
     /**

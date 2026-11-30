@@ -163,28 +163,10 @@ public class MeteredChatModel implements ChatModel {
         }
         tokens("prompt", usage.getPromptTokens());
         tokens("completion", usage.getCompletionTokens());
-        // 缓存命中：OpenAI 适配器把 cachedTokens 填进了 cacheReadInputTokens；
-        // DeepSeek 适配器不填，值在 native usage 的 promptTokensDetails.cachedTokens 里（票 12）。
-        Long cacheRead = usage.getCacheReadInputTokens() != null
-                ? usage.getCacheReadInputTokens() : nativeCachedTokens(usage);
-        tokens("cache-read", cacheRead);
+        // 命中数怎么取见 CacheUsage：OpenAI 填在框架字段里，DeepSeek 在原生 usage 里（票 12）。
+        tokens("cache-read", CacheUsage.readInputTokens(usage));
+        // 写入只有 Anthropic 那类「写缓存也计费」的厂商有，取不到就不记。
         tokens("cache-write", usage.getCacheWriteInputTokens());
-    }
-
-    /**
-     * 从厂商原生 usage 里取缓存命中数。
-     *
-     * @param usage 框架的 usage
-     * @return 命中数；取不到时为 null（不估算、不写 0）
-     */
-    private static Long nativeCachedTokens(Usage usage) {
-        if (usage.getNativeUsage() instanceof org.springframework.ai.deepseek.api.DeepSeekApi.Usage deep) {
-            var details = deep.promptTokensDetails();
-            if (details != null && details.cachedTokens() != null) {
-                return details.cachedTokens().longValue();
-            }
-        }
-        return null;
     }
 
     private void tokens(String kind, Integer amount) {

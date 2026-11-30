@@ -24,7 +24,8 @@ M2 已经能在飞书里问答，但这条链路现在是**黑盒**：
 
 ## Solution
 
-十九张票，顺序有依赖（07–17 是 01 落地后按实际排障需要补的，18–19 是 16/17 的缺口）：
+二十张票，顺序有依赖（07–17 是 01 落地后按实际排障需要补的，18–19 是 16/17 的缺口，
+20 是 12 的缺口）：
 
 | 票 | 事 | 依赖 | 状态 |
 | --- | --- | --- | --- |
@@ -47,6 +48,7 @@ M2 已经能在飞书里问答，但这条链路现在是**黑盒**：
 | 17 | 成本配价、质量默认开、导出自监控、Prometheus 出口 | 16 | resolved |
 | 18 | 流式那一轮也判忠实度：换 `.stream().chatClientResponse()` | 16 | resolved |
 | 19 | logs 出口也包一层导出计数（`otel.sdk.exporter.log.exported`） | 17 | resolved |
+| 20 | 缓存 token 按标准名发 Counter（`gen_ai.client.inference.usage.cache_read.*`） | 12 | resolved |
 
 ## 边界与判据
 

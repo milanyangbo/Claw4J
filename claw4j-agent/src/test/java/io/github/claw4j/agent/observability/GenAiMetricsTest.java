@@ -73,6 +73,27 @@ class GenAiMetricsTest {
     }
 
     @Test
+    @DisplayName("缓存命中与写入也走标准 Counter，且不把命中从输入里减掉（票 20）")
+    void cacheTokensUseStandardCounters() {
+        Run run = new Run(priced("deepseek-chat", 0.28, 0.42));
+        // 100 输入里有 80 是从供应商缓存来的；这一轮没有写入缓存。
+        run.executeWithCache(100, 20, 80L, null);
+
+        Counter cacheRead = run.counter("gen_ai.client.inference.usage.cache_read.input_tokens");
+        assertThat(cacheRead).as("标准名：cache_read 是 input 的一个子集，单独发一份")
+                .isNotNull();
+        assertThat(cacheRead.count()).isEqualTo(80.0);
+        assertThat(cacheRead.getId().getBaseUnit()).isEqualTo("{token}");
+        assertThat(run.counter("gen_ai.client.inference.usage.input_tokens").count())
+                .as("标准写明 input_tokens 'including cached tokens'，所以不减去命中的 80")
+                .isEqualTo(100.0);
+
+        assertThat(run.counter("gen_ai.client.inference.usage.cache_write.input_tokens"))
+                .as("没有写入就不发这条：0 会被读成「真的没写」，与「没拿到」混成一个数")
+                .isNull();
+    }
+
+    @Test
     @DisplayName("推理时长进标准 histogram，单位秒（票 13）")
     void inferenceDurationUsesStandardName() {
         Run run = new Run(priced("deepseek-chat", 0.28, 0.42));
@@ -443,12 +464,16 @@ class GenAiMetricsTest {
     }
 
         void execute(int inputTokens, int completionTokens) {
+            executeWithCache(inputTokens, completionTokens, null, null);
+        }
+
+        void executeWithCache(int inputTokens, int completionTokens, Long cacheRead, Long cacheWrite) {
             Prompt prompt = new Prompt(List.of(new UserMessage("上周成交额多少")));
             ChatModelObservationContext model = ChatModelObservationContext.builder()
                     .prompt(prompt)
                     .provider("deepseek")
                     .build();
-            model.setResponse(response(inputTokens, completionTokens));
+            model.setResponse(response(inputTokens, completionTokens, cacheRead, cacheWrite));
 
             Observation observation = Observation.createNotStarted("chat deepseek-chat",
                     (Supplier<ChatModelObservationContext>) () -> model, registry);
@@ -519,11 +544,17 @@ class GenAiMetricsTest {
 
         /** 一次带 usage 的模型返回。 */
         private static ChatResponse response(int inputTokens, int completionTokens) {
+            return response(inputTokens, completionTokens, null, null);
+        }
+
+        private static ChatResponse response(int inputTokens, int completionTokens,
+                                             Long cacheRead, Long cacheWrite) {
             return ChatResponse.builder()
                     .generations(List.of(new Generation(new AssistantMessage("答"))))
                     .metadata(org.springframework.ai.chat.metadata.ChatResponseMetadata.builder()
                             .model("deepseek-chat")
-                            .usage(new DefaultUsage(inputTokens, completionTokens))
+                            .usage(new DefaultUsage(inputTokens, completionTokens, inputTokens + completionTokens,
+                                    null, cacheRead, cacheWrite))
                             .build())
                     .build();
         }
