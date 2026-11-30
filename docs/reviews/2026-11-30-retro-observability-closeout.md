@@ -121,11 +121,22 @@ metadata 里确实有原文**。一条错误结论，扩散到三个载体，用
 | # | 缺口 | 为什么停在这里 |
 | --- | --- | --- |
 | 1 | 真断流（异常终止）不评估：`evaluateQuality` 在 try 里 `blockLast()` 之后，异常走 catch 直接抛 | 产品问题：半截答案本身不完整，判出来的低分未必是模型的问题，要人拍 |
-| 2 | `no_context` 未计数：看板上「没判」与「判了但没原文」分不开 | 等有第二个出口要区分时再加，现在只有一个消费者 |
-| 3 | logs 出口的 partial success 被算成成功 | `CompletableResultCode` 不带这个信息，要读响应体，属另一件事 |
-| 4 | 成本只有一档输入价，命中缓存的 token 按全价算 | 要 provider 在响应里给命中数，当前没有 |
-| 5 | 内部调用（工具描述翻译、会话压缩）混在 `gen_ai.*` 计数里 | 要加属性区分，属新票；现在看「成本涨了」得知道有这个成分 |
+| 2 | 两类「没评」没有单独计数：采样未命中、异常终止 | 前者可由 `judged` 与请求量之比看出；后者要动流式主路径加一行计数，等下次有别的理由一起改 |
+| 3 | logs 出口的 partial success 被算成成功 | **上游做不到**：1.68 的 OTLP 导出器完全不解析 `partialSuccess`（全仓源码里 `partial` 只出现在 gRPC 分片字节流），logs 侧连自监控都没接（`OtlpHttpLogRecordExporterBuilder` 没有 `setMeterProvider`，`LogProcessorInstrumentation` 只有 span 那份）。要修得等上游或改成经 collector 中转 |
+| 4 | 成本只有一档输入价：命中部分能看见了，但计费不分档 | 缺的是价不是码——`ModelPrice` 只有 `input` / `output` 两档，命中价得由定价方给 |
+| 5 | 内部调用（工具描述翻译、会话压缩）混在 `gen_ai.*` 计数里 | `claw4j.model.*` 已经带 `role`，能分；`gen_ai.*` 要把角色从 router 传到 observation context，跨三层，且标准里没有对应属性 |
 | 6 | 告警链路未接 | 用户裁「先不接」，代码与 `/actuator/prometheus` 出口已就位 |
+
+**这一轮的结论是：六条里没有一条需要「大变动」。** 六条里能直接补的只有一条——缓存 token 一直
+只发自定义名 `claw4j.model.tokens`，而 GenAI 语义约定定义了
+`gen_ai.client.inference.usage.cache_read.input_tokens` / `cache_write` 两个 Counter，已补（票 20）。
+第 3 条查到底是上游缺功能，不是我们少做；第 5 条代价大于收益；第 4 条缺一个数。
+
+**曾经想过但没做的一条**：把两个自研导出装饰器换成 OTel SDK 自带的自监控。查过——1.68 的 span
+导出器有 `setMeterProvider`，但要用上得先有 OTel `MeterProvider`，而 OTel→Micrometer 只有
+`opentelemetry-micrometer-meter-provider:1.62.1-alpha`（依赖 `api-incubator:1.67.0-alpha`），
+本仓钉 1.68。换来的只有 span 侧四个指标（logs 侧根本没这功能），风险是一个 alpha 依赖加两个
+小版本的错位，不划算。要用就等它发正式版。
 
 这六条都不是「还没写」：第 1、2 条要人拍，第 3 条要换读法且不在本票范围，第 5 条要新票，
 第 6 条是用户裁决。它们的正确状态是票面缺口一节 + 归哪张票。
