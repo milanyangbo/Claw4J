@@ -30,8 +30,8 @@ Blocked by: —
 
 | 判什么 | 用例名 | 先红的样子 | 结果 |
 | --- | --- | --- | --- |
-| 根 span 叫 `execution`，属性 `claw4j.execution.id` 等于这一轮的编号 | `ObservabilityTest#oneTurnIsOneTraceWithActionsNestedUnderTheirTurn` | 只改名不配合：`spanOf("execution")` 取不到 → 空指针；只改常量不改值：属性取到 null | ✅ |
-| 失败那一轮的根 span 状态仍正确 | `ObservabilityTest#failuresEndTheirSpanAsErrors` | 同上（span 名对不上时取不到那个 span） | ✅ |
+| 根 span 叫 `execution`，属性 `claw4j.execution.id` 等于这一轮的编号 | `ObservabilityTest#oneTurnIsOneTraceWithActionsNestedUnderTheirTurn` ⏳ | 只改名不配合：`spanOf("execution")` 取不到 → 空指针；只改常量不改值：属性取到 null |
+| 失败那一轮的根 span 状态仍正确 | `ObservabilityTest#failuresEndTheirSpanAsErrors` ⏳ | 同上（span 名对不上时取不到那个 span） |
 | trace 导出里只有这一套名字 | `TraceExportTest` 整类 | 属性名写错时导出的 span 上没有那一格 | ✅ |
 
 ## 复核
@@ -42,6 +42,13 @@ Blocked by: —
 
 ## 缺口
 
+- **两条 span 用例随 `execution` 这个 span 一起没了（2026-11-30 补记）**：M3 票 07/08 重做链路时，
+  根 span 换成 Boot 的 `http.server.requests`（生产里的根就是它，Langfuse 的 trace 级 input/output
+  只从根读），`execution` 那一层不再存在——`claw4j-agent` 的 main 里已经搜不到这个名字。
+  行为由 `ObservabilityTest#queryAndAnswerLandOnRootSpan`（根上带 input/output/session/user）
+  与 `TraceExportTest` 覆盖，`claw4j.execution.id` 属性仍在 ChatClient 那条 span 上，
+  由 `LlmContentObservationHandler` 写。**不再补新用例**：判的对象已经换了，硬造一条只会是
+  "断言一个不存在的 span 名"。
 - **外部看板与告警要一起改**：`claw4j.execution.delivery` / `claw4j.execution.id` 是新的查询名，
   按旧名写的看板不会报错，只是静默查空。
 - **span 名进的是 trace 后端**：已经导出的历史 span 仍叫 `run`，跨改名时间的查询要两段并查。

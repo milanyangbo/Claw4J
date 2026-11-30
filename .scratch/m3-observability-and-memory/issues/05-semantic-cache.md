@@ -6,7 +6,9 @@
 **Blocked by:** 01 —— 省下的 token 与命中率都要在指标里看得见，否则这个功能只是增加了一层
 不确定的行为，没有人能判断它值不值。
 
-**Status:** resolved（2026-11-09 换用官方 `SemanticCacheAdvisor` 后重新收口，见文末实现记录）
+**Status:** resolved
+
+> 2026-11-09 换用官方 `SemanticCacheAdvisor` 后重新收口，见文末实现记录。
 
 ## 方案变更（2026-11-09）：改用官方 `SemanticCacheAdvisor`
 

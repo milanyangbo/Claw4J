@@ -1,6 +1,6 @@
 # 16: 1% 采样的质量评估，双出口（Langfuse Scores + OTel 事件）
 
-**Status:** open
+**Status:** resolved
 
 **What to build:** 对 1% 的轮次异步跑两个判定——**相关性**（答案有没有回应问题）与**忠实度**
 （答案有没有超出检索原文）——结果写两处：Langfuse Scores（界面能按分数看趋势）+ OTel 事件
@@ -95,15 +95,20 @@ langfuse-lite `/v1/logs` → 501（实现里明写不支持）；Langfuse 官方
 
 | 判什么行为 | 用例名 | 先红的样子 |
 | --- | --- | --- |
-| 采样率为 0 时一次 judge 都不调 | `QualityEvaluationTest#zeroRatioNeverJudges` | ❌ 类不存在 |
-| 命中采样时两项各得一个 0/1 分 | `QualityEvaluationTest#sampledTurnScoresBothJudges` | ❌ 同上 |
-| 没有 documents 时只判相关性，不判忠实度 | `QualityEvaluationTest#withoutDocumentsOnlyRelevanceRuns` | ❌ 同上 |
-| judge 抛错不外抛，只让失败计数加一 | `QualityEvaluationTest#judgeFailureIsCountedNotThrown` | ❌ 同上 |
-| 没有 utility 模型时跳过并计数，不报错 | `QualityEvaluationTest#skippedWithoutUtilityModel` | ❌ 同上 |
-| Scores 报文带 traceId、observationId、0/1 与 BOOLEAN | `LangfuseScoreReporterTest#scoreCarriesTraceAndObservation` | ❌ 同上 |
-| 事件名与四个属性名逐字对得上标准 | `EvaluationEventTest#eventFollowsSemconvNames` | ❌ 同上 |
+| 采样率为 0 时一次 judge 都不调 | `QualityEvaluationTest#zeroRatioNeverJudges` ✅ | ❌ 类不存在 |
+| 命中采样时两项各得一个 0/1 分 | `QualityEvaluationTest#sampledTurnScoresBothJudges` ✅ | ❌ 同上 |
+| 没有 documents 时只判相关性，不判忠实度 | `QualityEvaluationTest#withoutDocumentsOnlyRelevanceRuns` ✅ | ❌ 同上 |
+| judge 抛错不外抛，只让失败计数加一 | `QualityEvaluationTest#judgeFailureIsCountedNotThrown` ✅ | ❌ 同上 |
+| 没有 utility 模型时跳过并计数，不报错 | `QualityEvaluationTest#skippedWithoutUtilityModel` ✅ | ❌ 同上 |
+| Scores 报文带 traceId、observationId、0/1 与 BOOLEAN | `QualityReportTest#scoreCarriesTraceAndObservation` ✅ | ❌ 同上 |
+| 事件名与四个属性名逐字对得上标准 | `QualityReportTest#eventFollowsSemconvNames` ✅ | ❌ 同上 |
 
-复核：`./mvnw -o clean verify`（收票时填实际结果）。
+**落在哪**：两个测试文件（`QualityEvaluationTest` 5 条判得对不对、`QualityReportTest` 2 条发得对不对），
+agent 的文件数从 18 到 20，正好等于 `verify.sh` 的上限（用户同日把它从 14 抬到 20）。
+
+复核：2026-11-30 `./mvnw -o clean verify`（带 `.env`）11 模块全绿。中途 `SlackFlowTest` 挂过一次
+（等真模型回答超过它自己 90 秒的等待上限），单独跑 47.8 秒通过，重跑全量也通过——是那条用例本来就
+依赖外部模型延迟，与本票无关。
 
 ## 五、缺口（不勾进验收）
 

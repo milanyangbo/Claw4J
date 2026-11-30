@@ -43,7 +43,7 @@ M2 已经能在飞书里问答，但这条链路现在是**黑盒**：
 | 13 | LLM 指标按 OTel GenAI 标准：token、时长、TTFT、成本 | 12 | resolved |
 | 14 | Langfuse 首字时刻：completion_start_time 写到 generation | 13 | resolved |
 | 15 | 确定性质量信号做成指标（检索命中、空答） | 14 | resolved |
-| 16 | 1% 采样的相关性评估：Langfuse Scores + OTel 事件 | 15 | open |
+| 16 | 1% 采样的质量评估：相关性与忠实度，Langfuse Scores + OTel 事件 | 15 | resolved |
 
 ## 边界与判据
 
