@@ -1,9 +1,11 @@
 # 能力测试接口（机器向全量清单）
 
 > **这份是给 AI / 维护者跑回归用的**：每个工具、每个子 Agent、每个通道各一行，含库表断言与负向用例。
-> 刚加完一个能力、只想确认它生效没有的读者，看 [README-testing-capabilities.md](../README-testing-capabilities.md)
-> ——那八节与 [README-adding-capabilities.md](../README-adding-capabilities.md) 一一对应。
-> 两份的分工：这一份回答"全部能力逐条对没对上"，那一份回答"我加的那个能不能用"。
+>
+> 三份不是逐节对应：[README-testing-capabilities.md](../README-testing-capabilities.md) 按**验什么**分组
+> （装配 / 能力 / 权限 / 故障 / 流式 / 审计 …），[README-adding-capabilities.md](../README-adding-capabilities.md)
+> 按**加什么**分节，这一份按能力类别铺开、另加流式与审计这类横切面。
+> 所以同一个能力会落在两处：加一个 Java 工具，用户向跑 A1 与 B1，这一份看 §1。
 
 所有能力**共用一个接口**，测哪个功能取决于你发哪句话：
 
