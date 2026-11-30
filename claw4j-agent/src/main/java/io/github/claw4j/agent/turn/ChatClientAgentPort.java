@@ -610,8 +610,8 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 非流式那一轮的检索段落，从 {@link ChatResponse#getMetadata()} 读。RAG advisor 在
-     * {@code after} 里把它们写进 metadata，这条路上没有聚合器重建响应，所以写得进去也留得住。
+     * 非流式那一轮的检索段落，读 {@link ChatResponse#getMetadata()}。RAG advisor 在 {@code after}
+     * 里写进 metadata，这条路上没有「没人调 after」的问题：非流式一定会跑到 after。
      *
      * <p>没开知识库时这个键不存在，返回空列表：那时没有「忠实于什么」可判。
      *
@@ -622,23 +622,22 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         if (response == null || response.getMetadata() == null) {
             return List.of();
         }
-        return documentsOfValue(response.getMetadata().get(RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT))
-                .orElse(List.of());
+        return documentsOfValue(response.getMetadata().get(RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT));
     }
 
     /**
-     * 流式这一帧的检索段落，从 {@link ChatClientResponse#context()} 读。与 {@link #documentsOf}
-     * 的差别不只是读哪个字段：context 每一帧都带着（{@code ChatModelStreamAdvisor} 把 request
-     * context 原样复制到每一帧），metadata 那条则要等 {@code after()} 跑过、并且不被流式那条路上的
-     * 聚合器重建响应时丢掉。
+     * 流式这一帧的检索段落，读 {@link ChatClientResponse#context()}。
+     *
+     * <p>为什么流式不能像非流式那样读 metadata：原文是 RAG advisor 在 {@code after} 里写进 metadata 的，
+     * 而流式那一路 {@code after} 只在带 finishReason 的帧上被调——上游断流时它永远不跑。context 不同：
+     * {@code ChatModelStreamAdvisor} 把整个 request context 复制到每一帧，第一帧就有。
      *
      * @param response 流里的一帧，可为 null
-     * @return 检索段落；这一帧的 context 里没有这个键时为空——「没有键」与「有键但是空列表」
-     *         对调用方是同一件事：没有可判的原文
+     * @return 检索段落；没有时为空列表（对调用方，「没这个键」与「有键但空」都是没有原文）
      */
-    private static Optional<List<Document>> documentsOfContext(ChatClientResponse response) {
+    private static List<Document> documentsOfContext(ChatClientResponse response) {
         if (response == null) {
-            return Optional.empty();
+            return List.of();
         }
         return documentsOfValue(response.context().get(RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT));
     }
@@ -647,24 +646,13 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
      * 把 context / metadata 里那个值还原成文档列表。
      *
      * @param value 存进去的那个对象，可能是任何东西（键是字符串约定的，没有类型保证）
-     * @return 文档列表；不是列表时为空
+     * @return 文档列表；不是列表时为空列表
      */
-    private static Optional<List<Document>> documentsOfValue(Object value) {
+    private static List<Document> documentsOfValue(Object value) {
         if (!(value instanceof List<?> items)) {
-            return Optional.empty();
+            return List.of();
         }
-        return Optional.of(items.stream().filter(Document.class::isInstance).map(Document.class::cast).toList());
-    }
-
-    /**
-     * 流式一帧里的正文。{@link #textOf} 用 null 表示「没有 generation」，因为非流式拿它当
-     * 「模型说没说」的判据；这里要的是「这一帧有没有正文」，所以空串兜底。
-     *
-     * @param response 流里的一帧，可为 null
-     * @return 正文，没有时为空串
-     */
-    private static String chunkTextOf(ChatResponse response) {
-        return Objects.requireNonNullElse(textOf(response), "");
+        return items.stream().filter(Document.class::isInstance).map(Document.class::cast).toList();
     }
 
     /** 真正的流式那一轮。锁由 {@link #stream} 拿——放在这里就晚了，run 已经开出来了。 */
@@ -723,16 +711,19 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                             .chatClientResponse()
                             // 每一块都带 executionId：调用方可能只收到最后一块，收到中间块的也要能认出同一批
                             .doOnNext(response -> {
-                                // 从 context 取，不从 metadata 取：context 每帧都带，metadata 在流式这条路上
-                                // 会被聚合器重建响应时丢掉（票 18 实测）。
+                                // 从 context 取而不是 metadata：两者的差别不在可靠性上（带 finishReason 的那帧
+                                // metadata 里也有原文），而在**断流**——after() 不跑，metadata 就没有；
+                                // context 由 ChatModelStreamAdvisor 逐帧复制，一帧就在。
                                 if (retrievedDocuments.get().isEmpty()) {
-                                    documentsOfContext(response).ifPresent(retrievedDocuments::set);
+                                    retrievedDocuments.set(documentsOfContext(response));
                                 }
-                                String chunk = chunkTextOf(response.chatResponse());
+                                // textOf 用 null 表示「没有 generation」；这一层要的是「这一帧有没有正文」，
+                                // 空串兜底——收尾帧只有 finishReason，那不是没有回答，是没有更多正文。
+                                String chunk = Objects.requireNonNullElse(textOf(response.chatResponse()), "");
                                 if (chunk.isEmpty()) {
                                     // 防御性的一句：实测这条链上（ToolCallingAdvisor 那层）空文本帧到不了这里，
-                                    // 所以删掉它两条用例都不红。留着是因为 advisor 链一换就可能来了——
-                                    // 那时它会变成「每轮多发一条空气泡」，而且没人会想到是这里。
+                                    // 删掉它没有任何用例会红。留着是因为 advisor 链一换就可能来——那时它会
+                                    // 变成「每轮多发一条空气泡」，而没人会想到是这里。见票 18 的缺口。
                                     return;
                                 }
                                 if (firstChunkAt.compareAndSet(0L, System.nanoTime())) {

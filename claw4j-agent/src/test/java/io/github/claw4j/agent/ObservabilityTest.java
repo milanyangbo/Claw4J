@@ -201,7 +201,6 @@ class ObservabilityTest {
                 .build();
     }
 
-
     private static ChatClientAgentPort port(ChatClient client, QualityEvaluation quality) {
         // 不装审计：本用例只看「交给评估的那份原文」，审计在 ChatPipelineTest 那边钉着。
         return ChatClientAgentPort.builder(client)

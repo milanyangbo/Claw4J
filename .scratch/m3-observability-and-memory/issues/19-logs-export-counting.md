@@ -18,6 +18,12 @@ logs 出口没有对应的一份。质量分数那条事件走的就是 logs（`
 
 ## 事实
 
+- **先找现成的（2026-11-30 查证）**：OTel SDK 1.68 自带自监控钩子
+  （`SdkLoggerProviderBuilder#setMeterProvider(Supplier<MeterProvider>)`，`javap` 有），开了它
+  SDK 自己就发 `otel.sdk.exporter.log.exported` 那一套。不用它的理由与票 17 对 span 的决定同一条：
+  它要一个 **OTel** `MeterProvider`，而 OTel→Micrometer 只有
+  `io.opentelemetry.contrib:opentelemetry-micrometer-meter-provider:1.62.1-alpha`，本仓钉 1.68，
+  为这件事再引一个 alpha 不划算。于是在 exporter 上包一层，只做 spec 允许的那件事。
 - 名称与单位来自 OTel semconv 的 SDK 自监控条目：`otel.sdk.exporter.log.exported`
   （Counter，单位 `{log_record}`），与 `otel.sdk.exporter.span.exported`（`{span}`）成对；
   失败 MUST 带 `error.type`，成功 MUST NOT 带；无拒绝原因时用 `rejected`
@@ -53,8 +59,12 @@ logs 出口没有对应的一份。质量分数那条事件走的就是 logs（`
 
 **2026-11-30 代码评审后补的**：评审指出两条——(a) 票面没有上游检索记录，补进了「事实」第 1 条；
 (b) 两个装饰器（span / logs）几乎逐字重复，于是把计数规则抽成 `ExportHealth`，
-`ExportHealthSpanExporter` 与 `ExportHealthLogRecordExporter` 各自只剩 `wrap` + `export` 三行。
+`ExportHealthSpanExporter` 与 `ExportHealthLogRecordExporter` 各自只剩类型适配（`wrap` / `export` / `flush` / `shutdown` 四处委托，后两个是接口要求，省不掉）。
 重构后 `GenAiMetricsTest` 15 条仍全绿（span 那 5 条与 logs 那 4 条都没动断言）。
+**第二次复评**又指出 `create(meters, metric, unit, componentType, componentName, description)`
+是 Data Clump（三个字符串每 signal 一起走、位置互换编译器不报），于是把它们收进
+`ExportHealth.Signal` 枚举：一条 signal 的名字 / 单位 / component.type / 描述只写一处，
+`create(meters, signal, componentName)` 三个参数。
 
 **一处踩坑记在这里**：`-pl claw4j-agent` 不带 `-am` 时，`claw4j-model` 从 `~/.m2` 的旧 jar 解析，
 `LlmContentObservationHandler` 找不到 `ModelReasoning`，6 条老用例报 `NoClassDefFoundError`。

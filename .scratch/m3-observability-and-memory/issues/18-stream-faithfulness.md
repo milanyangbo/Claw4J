@@ -15,15 +15,18 @@
 
 ## 事实（`spring-ai-client-chat:2.0.2` / `spring-ai-rag:2.0.2` 源码 + 官方文档核对）
 
-- **流式的原文丢在哪一步（两层）**：`content()` 的实现是
+- **流式为什么读不到**：`content()` 的实现是
   `chatResponse().map(取文本).filter(StringUtils::hasLength)`，带 finishReason、正文为空的收尾帧
-  被它滤掉；而 `RetrievalAugmentationAdvisor.after()` 又只在 `AdvisorUtils.onFinishReason()` 为真时
-  才被调（`BaseAdvisor#adviseStream`），原文就写在那一帧上。更狠的是即使拿到了那一帧，
-  `ChatResponse.metadata` 里的原文也已经被 `ChatClientMessageAggregator` 重建响应时丢掉
-  （2026-11-30 打印实测：只剩 `id / usage / rateLimit`）。
-- **非流式为什么读 metadata 就够**：那条路是 `ChatModelCallAdvisor`，没有聚合器重建响应，
-  `after()` 写进 metadata 的原文留得住。所以同一个 `DOCUMENT_CONTEXT`，两条路的读法不同：
-  非流式读 metadata，流式只能读 `context()`。
+  被它滤掉；而原文是 `RetrievalAugmentationAdvisor.after()` 写进 `ChatResponse.metadata` 的，
+  `after()` 又只在 `AdvisorUtils.onFinishReason()` 为真时被调（`BaseAdvisor#adviseStream`）——
+  就写在被滤掉的那一帧上。**断流时那一帧根本不来，metadata 里也就永远没有原文。**
+- **同一个 metadata，两条路的可靠性不同**：非流式一定跑到 `after()`（`ChatModelCallAdvisor`），
+  所以读 metadata 就够；流式只有正常收尾才有那一帧，所以只能读 `context()`。
+  这不是风格选择，是「断流也要能判」这条需求决定的。
+- **一处曾经的误判（记下来免得再犯）**：我一度以为流式的 metadata 是被
+  `ChatClientMessageAggregator` 重建响应时丢掉的，依据是打印出来只剩 `id / usage / rateLimit`。
+  2026-11-30 复评时用变异验了一遍——把读法换成 metadata，**带 finishReason 的场景照样通过**，
+  只有断流那条红。原因是 `ChatResponseMetadata#toString()` 不打印自定义键，我读错了证据。
 - **更稳的读法在 `context()` 里**：`ChatModelStreamAdvisor#adviseStream` 给**每一帧**都建
   `ChatClientResponse.builder().context(Map.copyOf(chatClientRequest.context()))`，而
   `DOCUMENT_CONTEXT` 是 `RetrievalAugmentationAdvisor.before()` 放进 context 的 →
@@ -69,20 +72,26 @@
 用例并进 `ObservabilityTest`（不新开文件：`claw4j-agent` 测试文件数卡在上限）：两种流写成**一条**用例的
 两个场景，因为「有 finishReason」与「断流」验的是同一件事——原文到底从哪个字段来。
 一开始这两条放在 `ChatPipelineTest`，把那个文件顶到 28 个方法（上限 26），于是按「拆功能不拆文件」
-搬到了 `ObservabilityTest`（21 → 22）。后两条辅助用例写了、跑了、也验了反例，发现**改坏了不红**，见「缺口」。
+搬到了 `ObservabilityTest`（该文件 22 → 23 个用例）。后两条辅助用例写了、跑了、也验了反例，发现**改坏了不红**，见「缺口」。
 
 复核：2026-11-30 `./mvnw -o -pl claw4j-agent -am test -Dtest=ObservabilityTest,ChatPipelineTest`
 （先 `source .env`）全绿：49 run / 0 failure / 0 error；`./scripts/verify.sh` 也全绿
 （失败 0 / 错误 0 / 跳过 0，agent 20 文件 / 26 方法 / 67.4%）。
 
 反例验过一条，而且是本票最想钉的那条：把 `documentsOfContext(response)` 换回
-`documentsOf(response.chatResponse())`（即改读 metadata），流式那条**两个场景都红**。
+`documentsOf(response.chatResponse())`（即改读 metadata），**断流那个场景红**——带 finishReason
+的场景照样绿，因为那一帧的 metadata 里确实有原文（这条差别第一次评审判错了，见「事实」最后一条）。
 
 **2026-11-30 代码评审后补的**：评审指出「票面事实自相矛盾、且非流式原文传递零覆盖」——
 矛盾是真的（上面已拆成「流式丢两层 / 非流式留得住」两条），覆盖也是真的缺。补了
 `nonStreamingTurnHandsRetrievedDocumentsToEvaluation`，并把断流那个场景从 `hasSize(1)`
 改成比对正文（只数条数证明不了是那条原文）。反例：把 `documentsOf` 改成恒返回空列表，新用例红。
 同轮按评审清掉四处注释问题（变更史、过期 `@param`、Javadoc 里的 Markdown 加粗）。
+
+**第二次复评（同一天）**：上一轮我在「事实」里写下「metadata 被聚合器丢掉」，这次被要求就地验证——
+变异后只有断流那条红，说明带 finishReason 的帧 metadata 里**有**原文，我当初是被
+`ChatResponseMetadata#toString()` 不打印自定义键骗了。票面与代码注释都已改正，误判本身也记在
+「事实」最后一条，免得下次再有人顺着那个错结论去改。
 
 ## 缺口
 
