@@ -575,7 +575,7 @@ class ApprovalFlowTest {
         /** 默认名单：这些用例里点按钮的都是这两个人之一。 */
         private static final Set<String> APPROVERS = Set.of("approver-1", "approver-2");
 
-        private final ScriptedModel model;
+        private final ScriptedChatModel model;
 
         private final List<ToolCallback> tools = new ArrayList<>();
 
@@ -594,7 +594,7 @@ class ApprovalFlowTest {
         private ChatClientAgentPort port;
 
         private Harness(ChatResponse... script) {
-            this.model = new ScriptedModel(script);
+            this.model = new ScriptedChatModel(script);
         }
 
         private RecordingTool withApprovalRequiredTool() {
@@ -651,7 +651,7 @@ class ApprovalFlowTest {
         }
 
         private List<String> prompts() {
-            return model.prompts;
+            return model.prompts();
         }
 
         private InboundMessage mailer(String text) {
@@ -664,50 +664,6 @@ class ApprovalFlowTest {
         private InboundMessage reader(String text) {
             return new InboundMessage(new Principal("u-analyst"),
                     "chat-ap", text, Instant.now(), null, CHANNEL);
-        }
-    }
-
-    /** 固定脚本的模型桩：按顺序交出预先写好的响应，把收到的提示词留下来。 */
-    private static final class ScriptedModel implements ChatModel {
-
-        private final Deque<ChatResponse> script = new ArrayDeque<>();
-
-        private final List<String> prompts = new ArrayList<>();
-
-        private final ToolCallingChatOptions options = ToolCallingChatOptions.builder()
-                .model("scripted")
-                .temperature(0.0)
-                .build();
-
-        private ScriptedModel(ChatResponse... responses) {
-            script.addAll(List.of(responses));
-        }
-
-        @Override
-        public ChatResponse call(Prompt prompt) {
-            prompts.add(textOf(prompt));
-            ChatResponse next = script.poll();
-            // 脚本用完还调模型，是"这次改动多调了一次"的信号。返回一句话而不是 null，
-            // 让它在那条断言上显式地红，而不是在别处炸出一句看不懂的 NPE。
-            return next == null ? answer("（脚本用完了）") : next;
-        }
-
-        @Override
-        public Flux<ChatResponse> stream(Prompt prompt) {
-            return Flux.just(call(prompt));
-        }
-
-        @Override
-        public ChatOptions getOptions() {
-            return options;
-        }
-
-        private static String textOf(Prompt prompt) {
-            StringBuilder text = new StringBuilder();
-            for (Message message : prompt.getInstructions()) {
-                text.append(message.getText()).append('\n');
-            }
-            return text.toString();
         }
     }
 

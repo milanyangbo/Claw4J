@@ -146,12 +146,33 @@ class WecomChannelTest {
                 .isTrue();
     }
 
+    /**
+     * 接线：这三条规则本身在 {@code InboundDispatcher} 里（见 {@code InboundDispatchTest} 的
+     * 「认人失败的两条路…」与「回执：先出门…」），企业微信这一侧要证明的只有一件事——
+     * 构造编排器时接进去的**是自己那三个常量**：回执话术、通道名、非文本的提示。
+     *
+     * <p>2026-11-30 由三条用例合并（回执顺序、没登记、图片语音）：它们红起来的原因都是同一处，
+     * 即 {@code controller()} 里传错一个常量，而缺的只是"这个常量属于企业微信"的证据。
+     */
     @Test
-    @DisplayName("先回执再答案：用户在那十几秒里至少知道“有人接了”")
-    void theReceiptArrivesBeforeTheAnswer() {
+    @DisplayName("接线：回执在前、拒绝理由带“企业微信”、非文本回“打成文字”")
+    void wiresTheChannelSpecificConstants() {
         post(controller(), textXml("msg-2", USER, QUESTION));
+        assertThat(sent).as("回执在先、答案在后：那十几秒里用户至少知道有人接了")
+                .containsExactly(USER + "|" + WecomChannel.RECEIPT_REPLY, USER + "|答复");
+        int askedOnce = answers.get();
 
-        assertThat(sent).containsExactly(USER + "|" + WecomChannel.RECEIPT_REPLY, USER + "|答复");
+        sent.clear();
+        post(controller(), textXml("msg-6", "stranger", QUESTION));
+        assertThat(answers).as("没登记的人不进模型：一次都不该调").hasValue(askedOnce);
+        assertThat(sent).as("拒绝理由要说清是哪个通道、找谁开通").hasSize(1);
+        assertThat(sent.getFirst()).contains("没有权限").contains("企业微信");
+
+        sent.clear();
+        post(controller(), imageXml("msg-8", USER));
+        assertThat(answers).hasValue(askedOnce);
+        assertThat(sent).as("不猜内容，只请人打成文字").hasSize(1);
+        assertThat(sent.getFirst()).contains("打成文字");
     }
 
     @Test
@@ -165,31 +186,6 @@ class WecomChannelTest {
         assertThat(secondResponse).as("重推也要照常 ACK，否则平台会一直重推").isEmpty();
         assertThat(answers).as("模型只该跑一次：重推不是第二次提问").hasValue(1);
         assertThat(sent).as("回执也不该重复：那会让人以为问了两遍").hasSize(2);
-    }
-
-    @Test
-    @DisplayName("没登记的人：回“没有权限”，这句话不经过模型、也不花 token，连回执都不发")
-    void anUnregisteredMemberIsRefusedWithoutCallingTheModel() {
-        post(controller(), textXml("msg-4", "wangwu", QUESTION));
-
-        assertThat(answers).hasValue(0);
-        assertThat(sent).hasSize(1);
-        assertThat(sent.getFirst()).as("拒绝理由要说清是哪个通道、找谁开通").contains("没有权限").contains("企业微信");
-    }
-
-    @Test
-    @DisplayName("图片语音这类：不猜内容，回一句“打成文字”")
-    void anUnsupportedMessageGetsATextRequest() {
-        String image = "<xml><ToUserName><![CDATA[" + CORP_ID + "]]></ToUserName>"
-                + "<FromUserName><![CDATA[" + USER + "]]></FromUserName>"
-                + "<CreateTime>1700000000</CreateTime><MsgType><![CDATA[image]]></MsgType>"
-                + "<PicUrl><![CDATA[https://example.invalid/a.png]]></PicUrl><MsgId>msg-5</MsgId></xml>";
-
-        post(controller(), image);
-
-        assertThat(answers).hasValue(0);
-        assertThat(sent).hasSize(1);
-        assertThat(sent.getFirst()).contains("打成文字");
     }
 
     @Test
@@ -396,6 +392,15 @@ class WecomChannelTest {
                 + "<MsgId>" + msgId + "</MsgId>"
                 + "<AgentID>1000002</AgentID></xml>";
     }
+
+    private static String imageXml(String msgId, String user) {
+        return "<xml><ToUserName><![CDATA[" + CORP_ID + "]]></ToUserName>"
+                + "<FromUserName><![CDATA[" + user + "]]></FromUserName>"
+                + "<CreateTime>1700000000</CreateTime><MsgType><![CDATA[image]]></MsgType>"
+                + "<PicUrl><![CDATA[https://example.invalid/a.png]]></PicUrl>"
+                + "<MsgId>" + msgId + "</MsgId></xml>";
+    }
+
 
     // ---- 下面这两个是"另一份实现"，故意不调用生产代码（见类注释） ----
 

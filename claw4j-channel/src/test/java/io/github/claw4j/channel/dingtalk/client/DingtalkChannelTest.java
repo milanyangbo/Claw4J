@@ -123,14 +123,6 @@ class DingtalkChannelTest {
     }
 
     @Test
-    @DisplayName("先回执再答案：用户在那十几秒里至少知道“有人接了”")
-    void theReceiptArrivesBeforeTheAnswer() {
-        post(controller(), textBody("msg-2", USER, QUESTION));
-
-        assertThat(sent).containsExactly(USER + "|" + DingtalkChannel.RECEIPT_REPLY, USER + "|答复");
-    }
-
-    @Test
     @DisplayName("签名不对但报文完全合法：丢弃、回空串（不是 5xx）、不调模型、不花 token")
     void aWrongSignatureIsDroppedEvenWhenTheBodyLooksRight() {
         // 报文是真的，签名是别人的：这正是"只验报文不验签"会放过去的那一条
@@ -168,15 +160,33 @@ class DingtalkChannelTest {
         assertThat(sent).as("回执也不该重复：那会让人以为问了两遍").hasSize(2);
     }
 
+    /**
+     * 接线：这三条规则本身在 {@code InboundDispatcher} 里（见 {@code InboundDispatchTest} 的
+     * 「认人失败的两条路…」与「回执：先出门…」），钉钉这一侧要证明的只有一件事——
+     * 构造编排器时接进去的**是自己那三个常量**：回执话术、通道名、非文本的提示。
+     *
+     * <p>2026-11-30 由三条用例合并（回执顺序、没登记、图片语音）：它们红起来的原因都是同一处，
+     * 即 {@code controller()} 里传错一个常量，而缺的只是"这个常量属于钉钉"的证据。
+     */
     @Test
-    @DisplayName("没登记的人：回“没有权限”，这句话不经过模型、也不花 token，连回执都不发")
-    void anUnregisteredUserIsRefusedWithoutCallingTheModel() {
-        post(controller(), textBody("msg-6", "stranger", QUESTION));
+    @DisplayName("接线：回执在前、拒绝理由带“钉钉”、非文本回“打成文字”")
+    void wiresTheChannelSpecificConstants() {
+        post(controller(), textBody("msg-2", USER, QUESTION));
+        assertThat(sent).as("回执在先、答案在后：那十几秒里用户至少知道有人接了")
+                .containsExactly(USER + "|" + DingtalkChannel.RECEIPT_REPLY, USER + "|答复");
+        int askedOnce = answers.get();
 
-        assertThat(answers).hasValue(0);
-        assertThat(sent).hasSize(1);
-        assertThat(sent.getFirst()).as("拒绝理由要说清是哪个通道、找谁开通")
-                .contains("没有权限").contains("钉钉");
+        sent.clear();
+        post(controller(), textBody("msg-6", "stranger", QUESTION));
+        assertThat(answers).as("没登记的人不进模型：一次都不该调").hasValue(askedOnce);
+        assertThat(sent).as("拒绝理由要说清是哪个通道、找谁开通").hasSize(1);
+        assertThat(sent.getFirst()).contains("没有权限").contains("钉钉");
+
+        sent.clear();
+        post(controller(), imageBody("msg-8", USER));
+        assertThat(answers).hasValue(askedOnce);
+        assertThat(sent).as("不猜内容，只请人打成文字").hasSize(1);
+        assertThat(sent.getFirst()).contains("打成文字");
     }
 
     @Test
@@ -192,20 +202,6 @@ class DingtalkChannelTest {
         assertThat(sent).hasSize(1);
         assertThat(sent.getFirst()).as("第一版只在单聊作答，这个裁剪要让用户看得见")
                 .contains("私聊").contains("按人算");
-    }
-
-    @Test
-    @DisplayName("图片语音这类：不猜内容，回一句“打成文字”")
-    void anUnsupportedMessageGetsATextRequest() {
-        String image = "{\"msgId\":\"msg-8\",\"senderStaffId\":\"" + USER + "\","
-                + "\"conversationType\":\"1\",\"msgtype\":\"picture\","
-                + "\"content\":{\"downloadCode\":\"xyz\"},\"createAt\":1700000000000}";
-
-        post(controller(), image);
-
-        assertThat(answers).hasValue(0);
-        assertThat(sent).hasSize(1);
-        assertThat(sent.getFirst()).contains("打成文字");
     }
 
     @Test
@@ -377,6 +373,12 @@ class DingtalkChannelTest {
                 + "\"conversationType\":\"1\",\"msgtype\":\"text\","
                 + "\"text\":{\"content\":\"" + content + "\"},"
                 + "\"createAt\":1700000000000}";
+    }
+
+    private static String imageBody(String msgId, String user) {
+        return "{\"msgId\":\"" + msgId + "\",\"senderStaffId\":\"" + user + "\","
+                + "\"conversationType\":\"1\",\"msgtype\":\"picture\","
+                + "\"content\":{\"downloadCode\":\"xyz\"},\"createAt\":1700000000000}";
     }
 
     // ---- 下面这个是"另一份实现"，故意不调用生产代码（见类注释） ----

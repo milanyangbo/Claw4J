@@ -1,6 +1,7 @@
 package io.github.claw4j.agent.observability.quality;
 
 import com.sun.net.httpserver.HttpServer;
+import io.github.claw4j.agent.FixedChatModel;
 import io.github.claw4j.agent.observability.GenerationRefs;
 import io.github.claw4j.agent.observability.ObservabilityProperties;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -17,11 +18,9 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
-import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.document.Document;
 import org.springframework.core.task.SyncTaskExecutor;
-import reactor.core.publisher.Flux;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -29,8 +28,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -77,13 +74,13 @@ class QualityEvaluationTest {
     @Test
     @DisplayName("采样率为 0 时一次判分都不调：开关开着不等于每轮都花钱")
     void zeroRatioNeverJudges() {
-        StubModel judge = yesModel();
+        FixedChatModel judge = yesModel();
         QualityEvaluation evaluation = evaluation(new ObservabilityProperties.Quality(true, 0.0), judge,
                 new Collecting(), new SimpleMeterRegistry());
 
         evaluation.maybeEvaluate("怎么退货", "点申请退货", EXECUTION, List.of(document()));
 
-        assertThat(judge.calls.get()).as("ratio=0 时连一次都不该打模型").isZero();
+        assertThat(judge.prompts()).as("ratio=0 时连一次都不该打模型").isEmpty();
     }
 
     @Test
@@ -123,7 +120,7 @@ class QualityEvaluationTest {
     @DisplayName("判分模型抛错不外抛，只记一次失败：它是旁路，不是业务链路")
     void judgeFailureIsCountedNotThrown() {
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
-        ChatModel broken = new StubModel(prompt -> {
+        ChatModel broken = new FixedChatModel(prompt -> {
             throw new IllegalStateException("judge 挂了");
         });
         QualityEvaluation evaluation = evaluation(new ObservabilityProperties.Quality(true, 1.0), broken,
@@ -230,37 +227,9 @@ class QualityEvaluationTest {
     }
 
     /** 一律答 YES 的判分模型。 */
-    private static StubModel yesModel() {
-        return new StubModel(prompt -> ChatResponse.builder()
+    private static FixedChatModel yesModel() {
+        return new FixedChatModel(prompt -> ChatResponse.builder()
                 .generations(List.of(new Generation(new AssistantMessage("YES"))))
                 .build());
-    }
-
-    /** 只实现同步那一半的模型桩：两个评估器都走 {@code call}。 */
-    private static class StubModel implements ChatModel {
-
-        private final Function<Prompt, ChatResponse> onCall;
-
-        private final AtomicInteger calls = new AtomicInteger();
-
-        StubModel(Function<Prompt, ChatResponse> onCall) {
-            this.onCall = onCall;
-        }
-
-        @Override
-        public ChatResponse call(Prompt prompt) {
-            calls.incrementAndGet();
-            return onCall.apply(prompt);
-        }
-
-        @Override
-        public Flux<ChatResponse> stream(Prompt prompt) {
-            return Flux.just(call(prompt));
-        }
-
-        @Override
-        public ChatOptions getOptions() {
-            return ChatOptions.builder().model("judge-stub").build();
-        }
     }
 }

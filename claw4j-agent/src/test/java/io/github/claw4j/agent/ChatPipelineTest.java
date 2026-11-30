@@ -1011,64 +1011,6 @@ class ChatPipelineTest {
     }
 }
 
-/**
- * 固定文本的模型桩。它只做两件事：把预设文本交出去，把收到的 Prompt 留下来。
- * 断言的对象（链、预算、工具、结束信号）都不在它身上，所以它可以是假的。
- */
-class FixedChatModel implements ChatModel {
-
-    private final List<Prompt> prompts = new CopyOnWriteArrayList<>();
-    private final Function<Prompt, ChatResponse> onCall;
-    private final Function<Prompt, Flux<ChatResponse>> onStream;
-    private final ToolCallingChatOptions options = ToolCallingChatOptions.builder()
-            .model("fixed-model")
-            .temperature(0.0)
-            .build();
-
-    FixedChatModel(String text) {
-        this(prompt -> ChatPipelineTest.answer(text), List.of(text));
-    }
-
-    FixedChatModel(Function<Prompt, ChatResponse> onCall) {
-        this(onCall, List.of());
-    }
-
-    FixedChatModel(Function<Prompt, ChatResponse> onCall, List<String> onStream) {
-        this.onCall = onCall;
-        this.onStream = prompt -> Flux.fromIterable(onStream).map(ChatPipelineTest::answer);
-    }
-
-    /**
-     * 流式块由调用方决定。鉴权要验"流式路径上看到工具调用怎么办"，
-     * 而 {@link #FixedChatModel(Function, List)} 只会流纯文本，看见工具调用这条路根本走不到。
-     */
-    FixedChatModel(Function<Prompt, ChatResponse> onCall, Function<Prompt, Flux<ChatResponse>> onStream) {
-        this.onCall = onCall;
-        this.onStream = onStream;
-    }
-
-    @Override
-    public ChatResponse call(Prompt prompt) {
-        prompts.add(prompt);
-        return onCall.apply(prompt);
-    }
-
-    @Override
-    public Flux<ChatResponse> stream(Prompt prompt) {
-        prompts.add(prompt);
-        return onStream.apply(prompt);
-    }
-
-    @Override
-    public ChatOptions getOptions() {
-        return options;
-    }
-
-    List<Prompt> prompts() {
-        return List.copyOf(prompts);
-    }
-}
-
 /** 记录被真正执行了几次的工具桩。鉴权要证明"没被执行"，工具循环要证明"执行了几次"。 */
 class RecordingTool implements ToolCallback {
 

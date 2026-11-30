@@ -127,7 +127,7 @@ class ScheduleFlowTest {
         Recorder delivery = new Recorder();
         String id = dueTask(DAILY_NINE, NotifyPolicy.SILENT);
 
-        scannerWith(new ScriptedModel("上周华东 128400"), delivery).scan();
+        scannerWith(new ScriptedChatModel("上周华东 128400"), delivery).scan();
 
         // 归属分两格（ADR-0037 第三批）：actor 记执行者（agent），人记在 requested_by 上。
         Map<String, Object> started = jdbc.queryForMap(
@@ -161,9 +161,9 @@ class ScheduleFlowTest {
         // 两个"实例"各有一份 store（各用自己的连接），同一时刻扫同一张表
         List<Thread> workers = List.of(
                 new Thread(() -> scanTogether(gate,
-                        scannerWith(new ScriptedModel("a"), delivery))),
+                        scannerWith(new ScriptedChatModel("a"), delivery))),
                 new Thread(() -> scanTogether(gate, new ScheduleScanner(
-                        store(), port(new ScriptedModel("b")), authorization(), List.of(delivery),
+                        store(), port(new ScriptedChatModel("b")), authorization(), List.of(delivery),
                         ScheduleProperties.defaults(), null))));
         workers.forEach(Thread::start);
         workers.forEach(ScheduleFlowTest::join);
@@ -180,7 +180,7 @@ class ScheduleFlowTest {
         Instant planned = nextRunAt(id);
         // 还没到点：两个"实例"先后扫描都不跑，时间点也不动
         for (int i = 0; i < 2; i++) {
-            scannerWith(new ScriptedModel("不该跑"), delivery).scan();
+            scannerWith(new ScriptedChatModel("不该跑"), delivery).scan();
         }
         assertThat(count("select count(*) from claw4j_run.audit_event"
                 + " where action = 'agent.run.started'")).as("没跑就没有这一轮").isZero();
@@ -188,7 +188,7 @@ class ScheduleFlowTest {
 
         // 时间到了：换一个"刚启动的实例"，它照样知道该跑（时间点在库里，不在进程里）
         makeDue(id);
-        scannerWith(new ScriptedModel("到了"), delivery).scan();
+        scannerWith(new ScriptedChatModel("到了"), delivery).scan();
 
         assertThat(count("select count(*) from claw4j_run.audit_event"
                 + " where action = 'agent.run.started'")).isEqualTo(1);
@@ -203,7 +203,7 @@ class ScheduleFlowTest {
         // 每一次都让模型炸：三次扫描 = 三个到点
         for (int i = 0; i < 3; i++) {
             makeDue(id);
-            scannerWith(new BrokenModel("模型服务 503"), delivery).scan();
+            scannerWith(ScriptedChatModel.failing("模型服务 503"), delivery).scan();
         }
 
         Schedule after = schedule(id);
@@ -226,12 +226,12 @@ class ScheduleFlowTest {
 
         for (int i = 0; i < 2; i++) {
             makeDue(id);
-            scannerWith(new BrokenModel("超时"), delivery).scan();
+            scannerWith(ScriptedChatModel.failing("超时"), delivery).scan();
         }
         makeDue(id);
-        scannerWith(new ScriptedModel("好了"), delivery).scan();
+        scannerWith(new ScriptedChatModel("好了"), delivery).scan();
         makeDue(id);
-        scannerWith(new BrokenModel("又超时"), delivery).scan();
+        scannerWith(ScriptedChatModel.failing("又超时"), delivery).scan();
 
         Schedule after = schedule(id);
         assertThat(after.enabled()).isTrue();
@@ -246,7 +246,7 @@ class ScheduleFlowTest {
         Recorder delivery = new Recorder();
         String id = brokenCronTask("每天九点");
 
-        scannerWith(new ScriptedModel("不该跑"), delivery).scan();
+        scannerWith(new ScriptedChatModel("不该跑"), delivery).scan();
 
         Schedule after = schedule(id);
         assertThat(after.enabled()).isFalse();
@@ -266,7 +266,7 @@ class ScheduleFlowTest {
         jdbc.update("update claw4j_run.agent_schedule set next_run_at = now() - interval '3 days'"
                 + " where id = ?", id);
 
-        scannerWith(new ScriptedModel("补一份"), delivery).scan();
+        scannerWith(new ScriptedChatModel("补一份"), delivery).scan();
 
         assertThat(count("select count(*) from claw4j_run.audit_event"
                 + " where action = 'agent.run.started'")).isEqualTo(1);
@@ -283,7 +283,7 @@ class ScheduleFlowTest {
         String id = dueTask(DAILY_NINE, NotifyPolicy.SILENT);
         jdbc.update("update claw4j_run.agent_schedule set enabled = false where id = ?", id);
 
-        scannerWith(new ScriptedModel("不该跑"), delivery).scan();
+        scannerWith(new ScriptedChatModel("不该跑"), delivery).scan();
 
         assertThat(count("select count(*) from claw4j_run.audit_event"
                 + " where action = 'agent.run.started'")).as("没跑就没有这一轮").isZero();
@@ -339,7 +339,7 @@ class ScheduleFlowTest {
         // 运维改了配置：这个工具从此每次执行都要人批
         approvals.add(TOOL);
 
-        scannerWith(new ScriptedModel("不该跑"), delivery).scan();
+        scannerWith(new ScriptedChatModel("不该跑"), delivery).scan();
 
         Schedule after = schedule(id);
         assertThat(after.enabled()).isFalse();
@@ -364,7 +364,7 @@ class ScheduleFlowTest {
                         + "  null, '{}', now() - interval '1 second')",
                 id, Recorder.CHANNEL, GOAL, SHANGHAI.getId());
 
-        scannerWith(new ScriptedModel("不该跑"), delivery).scan();
+        scannerWith(new ScriptedChatModel("不该跑"), delivery).scan();
 
         Schedule after = schedule(id);
         assertThat(after.enabled()).isFalse();
@@ -404,7 +404,7 @@ class ScheduleFlowTest {
     void eachFiringOwnsASessionApartFromTheCreator() {
         Recorder delivery = new Recorder();
         String id = dueTask(DAILY_NINE, NotifyPolicy.DEFAULT);
-        ScriptedModel model = new ScriptedModel("用户那句话的回答", "任务这一轮的回答");
+        ScriptedChatModel model = new ScriptedChatModel("用户那句话的回答", "任务这一轮的回答");
 
         // 创建者在这段 chatId 里先说一句：它落在用户自己的会话上
         port(model).reply(new InboundMessage(OWNER_PRINCIPAL, "oc_sched", "早上好"));
@@ -623,58 +623,9 @@ class ScheduleFlowTest {
         }
     }
 
-    /** 固定脚本的模型桩：按顺序交出预先写好的回答。 */
-    private static final class ScriptedModel implements ChatModel {
+    
 
-        private final Deque<String> script = new ArrayDeque<>();
-
-        private final ToolCallingChatOptions options = ToolCallingChatOptions.builder()
-                .model("scripted").temperature(0.0).build();
-
-        private ScriptedModel(String... answers) {
-            script.addAll(List.of(answers));
-        }
-
-        @Override
-        public ChatResponse call(Prompt prompt) {
-            String next = script.poll();
-            return answer(next == null ? "（脚本用完了）" : next);
-        }
-
-        @Override
-        public Flux<ChatResponse> stream(Prompt prompt) {
-            return Flux.just(call(prompt));
-        }
-
-        @Override
-        public ChatOptions getOptions() {
-            return options;
-        }
-    }
-
-    /** 每次调用都炸的模型：定时任务失败那条链要的就是一个稳定的失败源。 */
-    private static final class BrokenModel implements ChatModel {
-        private final String message;
-
-        private BrokenModel(String message) {
-            this.message = message;
-        }
-
-        @Override
-        public ChatResponse call(Prompt prompt) {
-            throw new IllegalStateException(message);
-        }
-
-        @Override
-        public Flux<ChatResponse> stream(Prompt prompt) {
-            return Flux.error(new IllegalStateException(message));
-        }
-
-        @Override
-        public ChatOptions getOptions() {
-            return ToolCallingChatOptions.builder().model("broken").build();
-        }
-    }
+    
 
     private static ChatResponse answer(String text) {
         return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
