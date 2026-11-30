@@ -15,6 +15,7 @@ import io.github.claw4j.agent.audit.ToolCallAudit;
 import io.github.claw4j.agent.observability.FirstChunkTimes;
 import io.github.claw4j.agent.observability.ObservabilityProperties;
 import io.github.claw4j.agent.observability.SessionBaggageSpanProcessor;
+import io.github.claw4j.agent.observability.quality.QualityEvaluation;
 import io.github.claw4j.agent.channel.ConversationDelivery;
 import io.github.claw4j.agent.channel.DeliveryTarget;
 import io.github.claw4j.agent.persona.AgentProperties;
@@ -33,10 +34,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.document.Document;
 import org.springframework.ai.model.tool.ToolCallLimitExceededException;
+import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -130,6 +134,11 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     private final String providerName;
 
     /**
+     * 质量评估。没装时为 null——观测关着时它不存在，那时一个问题都不该多问一次模型。
+     */
+    private final QualityEvaluation quality;
+
+    /**
      * 只连 ChatClient 的门：无压缩、无投递、无观测、无审计。
      *
      * <p>给测试与最小例子用。它等价于 {@code builder(chatClient).build()}，留着是因为「一个
@@ -155,6 +164,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         this.messageAudit = builder.messageAudit == null ? MessageAudit.NONE : builder.messageAudit;
         this.observations = builder.observations;
         this.meters = builder.meters;
+        this.quality = builder.quality;
         this.providerName = builder.providerKey == null || builder.providerKey.isBlank()
                 ? ObservabilityProperties.DEFAULT_PROVIDER_NAME : builder.providerKey;
     }
@@ -195,6 +205,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         private ObservationRegistry observations = ObservationRegistry.NOOP;
 
     private MeterRegistry meters;
+        private QualityEvaluation quality;
         private Clock clock = Clock.systemUTC();
 
         private Builder(ChatClient chatClient) {
@@ -276,6 +287,17 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
          */
         public Builder meters(MeterRegistry value) {
             this.meters = value;
+            return this;
+        }
+
+        /**
+         * 质量评估。给 null 表示这个部署不做在线评估（观测关着、或质量开关关着）。
+         *
+         * @param value 评估器，可为 null
+         * @return 这个 builder
+         */
+        public Builder quality(QualityEvaluation value) {
+            this.quality = value;
             return this;
         }
 
@@ -481,6 +503,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                         .chatResponse();
                 text = cappedText(response);
                 recordEmptyAnswer(text, message.channel());
+                evaluateQuality(parsed.text(), text, executionId, documentsOf(response));
                 // 日志敢打全文，是因为脱敏已经在 Advisor 链上做完；哪天有人在链路之外打日志，
                 // 这里会立刻出现原始值。
                 log.debug("出站回答 chatId={} executionId={} text={}", message.chatId(), executionId, text);
@@ -570,6 +593,41 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                 .increment();
     }
 
+    /**
+     * 交给质量评估。没装评估器就什么都不做——观测关着时这是常态，不是异常。
+     *
+     * @param question    用户原话
+     * @param answer      这一轮的最终回答
+     * @param executionId 这一轮的编号（评估要从它取 generation 的 trace/span）
+     * @param documents   这一轮注入的检索段落；流式那条拿不到，传空
+     */
+    private void evaluateQuality(String question, String answer, String executionId, List<Document> documents) {
+        if (quality != null) {
+            quality.maybeEvaluate(question, answer, executionId, documents);
+        }
+    }
+
+    /**
+     * 这一轮注入的检索段落。RAG advisor 在 {@code before} 里把它们放进请求 context，
+     * 在 {@code after} 里又写进 {@link ChatResponse#getMetadata()}——所以这里读的是框架
+     * 已经摆好的东西，不是我们自己另外存的一份。
+     *
+     * <p>没开知识库时这个键不存在，返回空列表：那时没有「忠实于什么」可判。
+     *
+     * @param response 模型响应，可为 null
+     * @return 检索段落；没有时为空列表
+     */
+    private static List<Document> documentsOf(ChatResponse response) {
+        if (response == null || response.getMetadata() == null) {
+            return List.of();
+        }
+        Object value = response.getMetadata().get(RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT);
+        if (!(value instanceof List<?> items)) {
+            return List.of();
+        }
+        return items.stream().filter(Document.class::isInstance).map(Document.class::cast).toList();
+    }
+
     /** 真正的流式那一轮。锁由 {@link #stream} 拿——放在这里就晚了，run 已经开出来了。 */
     private void streamInLane(InboundMessage message, Consumer<OutboundMessage> onChunk) {
         String owner = SessionKeys.ownerOf(message.principal());
@@ -652,6 +710,11 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                     // 所以 token 传 null 而不是 0：0 会被读成「这一轮没花钱」，
                     // 而这是「没有数」。代价是流式的用量不计入目标预算（见票 04 的「没做」一节）。
                     recordEmptyAnswer(answer.toString(), message.channel());
+                    // 流式这一条拿不到检索原文（手上是 Flux<String>，documents 在
+                    // ChatClientResponse.context 里被 content() 转换丢掉了），所以只判相关性。
+                    // 要判忠实度得把整条链换成 .stream().chatClientResponse()——改流式主路径，
+                    // 见票 16 的缺口。
+                    evaluateQuality(parsed.text(), answer.toString(), executionId, List.of());
                     recorder.closeTurn(auditScope, answer.toString(),
                             TurnRecorder.pushTargetOf(TurnRecorder.addressOf(message), message),
                             message.notifyPolicy());

@@ -473,6 +473,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
             recordDuration(context, model);
             recordCost(model, span);
             tagCompletionStart(context, span);
+            rememberGeneration(context, span);
         }
         if (context instanceof ChatClientObservationContext client) {
             if (langfuse && captureContent) {
@@ -695,7 +696,25 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     }
 
     /**
-     * 首块到达的时刻，落到 generation 上（Langfuse 用它算 TTFT）。
+     * 记下这一条 generation 的 trace/span，供异步质量评估把分数挂回它。
+     *
+     * <p>**不看 {@code langfuse} 开关**：质量评估与 Langfuse 出口是两件事，
+     * 前者在只有通用 OTLP 出口时同样要能工作。没开观测时这个方法根本不会被调到
+     * （handler 压根不存在），所以这里不需要再判开关。
+     *
+     * <p>后写覆盖：一轮里工具循环会打好几次模型，用户看到的是最后那一代的答案，
+     * 被评估的也是它。
+     *
+     * @param context 观察上下文（取 {@link #EXECUTION_KEY}）
+     * @param span    这一条 generation 的 span
+     */
+    private void rememberGeneration(Observation.Context context, Span span) {
+        if (context.get(EXECUTION_KEY) instanceof String executionId) {
+            GenerationRefs.mark(executionId, span.context().traceId(), span.context().spanId());
+        }
+    }
+
+    /**
      *
      * <p>值来自 {@link FirstChunkTimes}：首块只有流式那一层看得见，而这一层在 {@code onStart}
      * 已经按父 span 把 executionId 接过来了。没收到任何分块就不写——Langfuse 会把空值当「不是流式」，

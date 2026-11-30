@@ -1,5 +1,11 @@
 package io.github.claw4j.agent.observability;
 
+import io.github.claw4j.agent.observability.quality.LangfuseScoreSink;
+import io.github.claw4j.agent.observability.quality.OtelEventSink;
+import io.github.claw4j.agent.observability.quality.QualityEvaluation;
+import io.github.claw4j.agent.observability.quality.QualityScoreSink;
+import io.github.claw4j.model.catalog.ModelRole;
+import io.github.claw4j.model.routing.ModelRoles;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.tracing.Tracer;
@@ -10,8 +16,11 @@ import io.micrometer.tracing.otel.bridge.OtelTracer;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.common.AttributesBuilder;
+import io.opentelemetry.exporter.otlp.http.logs.OtlpHttpLogRecordExporter;
 import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
 import io.opentelemetry.instrumentation.reactor.v3_1.ContextPropagationOperator;
+import io.opentelemetry.sdk.logs.SdkLoggerProvider;
+import io.opentelemetry.sdk.logs.export.BatchLogRecordProcessor;
 import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.SdkTracerProviderBuilder;
@@ -19,15 +28,19 @@ import io.opentelemetry.sdk.trace.export.BatchSpanProcessor;
 import io.opentelemetry.sdk.trace.samplers.Sampler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.BeanFactoryAware;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.core.task.AsyncTaskExecutor;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -128,6 +141,68 @@ public class ObservabilityAutoConfiguration {
                     .build()));
         }
         return builder.build();
+    }
+
+    /**
+     * 事件的出口。**只有配了 {@code logs-endpoint} 才建**：Jaeger 的 {@code /v1/logs} 是 404、
+     * langfuse-lite 是 501、Langfuse 官方只收 traces，默认往那儿发等于每个部署白开一条队列，
+     * 而队列满时的丢包日志看起来像「观测出问题了」。
+     *
+     * <p>与 {@link #sdkTracerProvider} 用同一个 resource：同一次运行里，`service.name` 在 trace
+     * 与事件上必须是同一个值，否则后端按服务名聚合时会把它们算成两个服务。
+     *
+     * @param properties 观测配置（取 logs 地址、超时、队列上限）
+     * @return 带 OTLP 批量出口的 logger provider
+     */
+    @Bean(destroyMethod = "")
+    @Conditional(LogsConfiguredCondition.class)
+    public SdkLoggerProvider sdkLoggerProvider(ObservabilityProperties properties) {
+        return SdkLoggerProvider.builder()
+                .setResource(Resource.getDefault().merge(Resource.create(resourceAttributes(properties))))
+                .addLogRecordProcessor(BatchLogRecordProcessor.builder(OtlpHttpLogRecordExporter.builder()
+                                .setEndpoint(properties.logsEndpoint())
+                                .setTimeout(properties.timeout())
+                                .build())
+                        .setMaxQueueSize(properties.maxQueueSize())
+                        .build())
+                .build();
+    }
+
+    /**
+     * 质量评估。三个协作者都是可选的：判分模型（{@code utility} 角色）、异步执行器、分数去处。
+     * 缺哪个就少一个能力，不启动失败——它是可观测性的旁路，不该成为起不来的原因。
+     *
+     * <p>分数去处在这里手工攒而不是靠容器收集：两个出口各有自己的配置条件（Langfuse 要 key 齐、
+     * 事件要 logs 地址），写成 {@code List<QualityScoreSink>} 注入就得再写两个 Condition 类，
+     * 而这里两行 if 更直白，也不会多出「条件成立但 bean 不存在」的第二种失败方式。
+     *
+     * @param properties     观测配置（质量开关、Langfuse 出口、logs 出口）
+     * @param loggerProvider 事件的 provider，没配 logs 出口时不存在
+     * @param executor       Boot 的 applicationTaskExecutor，可为空
+     * @param roles          按角色取模型，可为空
+     * @param meters         指标注册表，可为空
+     * @return 评估器
+     */
+    @Bean
+    public QualityEvaluation qualityEvaluation(ObservabilityProperties properties,
+                                               ObjectProvider<SdkLoggerProvider> loggerProvider,
+                                               ObjectProvider<AsyncTaskExecutor> executor,
+                                               ObjectProvider<ModelRoles> roles,
+                                               ObjectProvider<MeterRegistry> meters) {
+        List<QualityScoreSink> sinks = new ArrayList<>();
+        ObservabilityProperties.Langfuse langfuse = properties.langfuse();
+        if (langfuse.exporting()) {
+            sinks.add(new LangfuseScoreSink(langfuse.endpoint(), langfuse.publicKey(), langfuse.secretKey()));
+        }
+        SdkLoggerProvider logs = loggerProvider.getIfAvailable();
+        if (logs != null) {
+            sinks.add(new OtelEventSink(logs));
+        }
+        ModelRoles byRole = roles.getIfAvailable();
+        ChatModel judge = byRole != null && byRole.enabled(ModelRole.utility)
+                ? byRole.forRole(ModelRole.utility) : null;
+        return new QualityEvaluation(properties.quality(),
+                executor.getIfAvailable(), judge, sinks, meters.getIfAvailable());
     }
 
     /**

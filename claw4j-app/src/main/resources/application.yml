@@ -668,6 +668,17 @@ claw4j:
       endpoint: ${LANGFUSE_HOST:http://localhost:3000}
       public-key: ${LANGFUSE_PUBLIC_KEY:}
       secret-key: ${LANGFUSE_SECRET_KEY:}
+    # OTel 事件的出口（票 16）。默认空 = 不发：今天没有一个后端收 logs——
+    # Jaeger 的 /v1/logs 是 404，langfuse-lite 是 501，Langfuse 官方只收 traces。
+    # 配上了（collector / Loki 那类）代码就会按语义约定把 gen_ai.evaluation.result 发出去。
+    logs-endpoint: ${OTLP_LOGS_ENDPOINT:}
+    # 质量评估（票 16）：对 1% 的轮次异步判一次「答案有没有回应问题」与「答案有没有超出检索原文」。
+    # 默认关——判一次要多打一次模型，开不开是部署方的成本决定。
+    # 打开后判分模型取 utility 角色；该角色关掉时跳过并计数，不报错。
+    quality:
+      enabled: ${CLAW4J_QUALITY_ENABLED:false}
+      # 1% 是行业里在线 judge 的常见档位：全量等于把模型成本翻倍，1% 已够看出趋势。
+      sample-ratio: ${CLAW4J_QUALITY_SAMPLE_RATIO:0.01}
 
   # ---- 靠"配了目录"打开的几层，这里不写默认值 ----
   # 给了默认目录就等于默认打开，所以只在这里列名字，怎么开见 README-adding-capabilities.md：

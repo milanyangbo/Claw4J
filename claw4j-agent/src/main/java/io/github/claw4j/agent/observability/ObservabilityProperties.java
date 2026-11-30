@@ -39,6 +39,8 @@ import java.util.OptionalDouble;
  *     （{@code deepseek} / {@code openai} / {@code anthropic} …）
  * @param pricing 各模型的单价（{@code $/1M tokens}），用来算 {@code gen_ai.usage.cost}。空表示不算成本
  *     ——宁可没有，也不写一个编出来的价
+ * @param logsEndpoint OTel 事件（logs）的出口。空 = 不发：今天没有一个后端收 logs
+ * @param quality 质量评估：1% 采样的相关性与忠实度判定，见 {@link Quality}
  */
 @ConfigurationProperties("claw4j.observability")
 public record ObservabilityProperties(Boolean enabled,
@@ -52,7 +54,9 @@ public record ObservabilityProperties(Boolean enabled,
                                       Boolean captureContent,
                                       Langfuse langfuse,
                                       String providerName,
-                                      Map<String, ModelPrice> pricing) {
+                                      Map<String, ModelPrice> pricing,
+                                      String logsEndpoint,
+                                      Quality quality) {
 
     /** 默认服务名。与项目同名：后端里一眼能认出这一堆 span 是谁的。 */
     public static final String DEFAULT_SERVICE_NAME = "claw4j";
@@ -71,6 +75,9 @@ public record ObservabilityProperties(Boolean enabled,
 
     /** OTLP HTTP 的固定路径。自己拼而不依赖 exporter 的默认值：默认值随版本变，拼死在这里。 */
     private static final String TRACES_PATH = "/v1/traces";
+
+    /** 事件的路径。与 traces 分开写死，理由同 {@link #TRACES_PATH}。 */
+    private static final String LOGS_PATH = "/v1/logs";
 
     /**
      * 补齐缺省值，并把「配了个空串」与「没配」归一。
@@ -97,6 +104,8 @@ public record ObservabilityProperties(Boolean enabled,
         providerName = providerName == null || providerName.isBlank()
                 ? DEFAULT_PROVIDER_NAME : providerName.strip();
         pricing = pricing == null ? Map.of() : Map.copyOf(pricing);
+        logsEndpoint = logsEndpoint == null ? "" : logsEndpoint.strip();
+        quality = quality == null ? Quality.disabled() : quality;
     }
 
     /**
@@ -106,7 +115,7 @@ public record ObservabilityProperties(Boolean enabled,
      */
     public static ObservabilityProperties defaults() {
         return new ObservabilityProperties(false, null, null, null, null, null, null, null, null, null,
-                null, null);
+                null, null, null, null);
     }
 
     /**
@@ -170,6 +179,48 @@ public record ObservabilityProperties(Boolean enabled,
 
     private static String stripTrailingSlash(String value) {
         return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
+    }
+
+    /**
+     * OTel 事件的出口地址。**与 traces 分开配**：今天没有一个后端两样都收
+     * （Jaeger 的 {@code /v1/logs} 是 404，langfuse-lite 是 501，Langfuse 官方只收 traces），
+     * 合成一条会让「事件发不出去」看起来像「trace 也断了」。
+     *
+     * @return 带 {@code /v1/logs} 的地址；没配时是空串，这时一个事件都不发
+     */
+    public String logsEndpoint() {
+        if (logsEndpoint.isEmpty()) {
+            return "";
+        }
+        String base = stripTrailingSlash(logsEndpoint);
+        return base.endsWith(LOGS_PATH) ? base : base + LOGS_PATH;
+    }
+
+    /**
+     * 质量评估的开关与采样率。
+     *
+     * <p>默认关，且默认 1%。1% 是行业里 LLM-as-a-judge 在线采样的常见档位：判一次要多打一次模型，
+     * 全量等于把成本翻倍，而 1% 已经足够看出「这周的答案变差没有」。
+     *
+     * @param enabled     开不开。关着时一次 judge 都不调
+     * @param sampleRatio 采样率，0..1
+     */
+    public record Quality(Boolean enabled, Double sampleRatio) {
+
+        /** 默认采样率。 */
+        public static final double DEFAULT_SAMPLE_RATIO = 0.01;
+
+        /** 归一：不开就是关，比率夹到 [0,1]。 */
+        public Quality {
+            enabled = Boolean.TRUE.equals(enabled);
+            sampleRatio = sampleRatio == null ? DEFAULT_SAMPLE_RATIO
+                    : Math.max(0.0, Math.min(1.0, sampleRatio));
+        }
+
+        /** 没配时的取值：关。 */
+        public static Quality disabled() {
+            return new Quality(false, null);
+        }
     }
 
     /**

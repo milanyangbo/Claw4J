@@ -790,7 +790,8 @@ public class AgentAutoConfiguration {
                                Elevations elevations,
                                ObjectProvider<io.github.claw4j.domain.port.MessageAudit> messageAudit,
                                ObjectProvider<ObservationRegistry> observations,
-                               ObjectProvider<io.micrometer.core.instrument.MeterRegistry> meters) {
+                               ObjectProvider<io.micrometer.core.instrument.MeterRegistry> meters,
+                               ObjectProvider<io.github.claw4j.agent.observability.quality.QualityEvaluation> quality) {
         // 投递走 ObjectProvider 而不是直接注入：没配推送实现时它是缺席而不是失败，
         // 门照常住着，只是结果只从请求里回去（ADR-0027：没有一个可推的地址就不推）。
         // 额度不在这条链上了——它是目标的属性（ADR-0027 决定五）。
@@ -824,6 +825,8 @@ public class AgentAutoConfiguration {
                 .observations(observations.getIfAvailable(() -> ObservationRegistry.NOOP))
                 // 标准指标 gen_ai.client.inference.time_to_first_chunk 要用它；没有就只记 span。
                 .meters(meters.getIfAvailable())
+                // 1% 采样的质量评估（票 16）：观测关着时它不存在，这时一句都不多问模型。
+                .quality(quality.getIfAvailable())
                 .clock(Clock.systemUTC())
                 .build();
     }
