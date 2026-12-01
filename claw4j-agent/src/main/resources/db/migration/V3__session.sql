@@ -119,8 +119,16 @@ create table claw4j_session.standing_intents (
     source_session_id varchar(255)
 );
 
+-- 候选查询与 fire 的 where 都带 last_fired_at + cooldown，索引少了这列只能回表。
 create index standing_intents_lifecycle
-    on claw4j_session.standing_intents (status, expires_at);
+    on claw4j_session.standing_intents (status, expires_at, last_fired_at);
 
+-- 首列是 owner：一个库多租户，按人查是第一条过滤。status 也是查询的第一道过滤。
 create index standing_intents_scope
-    on claw4j_session.standing_intents (owner, channel_scope, sender_scope);
+    on claw4j_session.standing_intents (owner, status, channel_scope, sender_scope);
+
+-- 全文召回：原话里任一实词出现在 trigger_keywords 即算候选。查询串按 OR 拼
+-- （IntentMatcher#ftsQuery），AND 语义会把整句召回到零条。单参 to_tsvector 不能建索引。
+create index standing_intents_fts
+    on claw4j_session.standing_intents
+    using gin (to_tsvector('simple', trigger_keywords));

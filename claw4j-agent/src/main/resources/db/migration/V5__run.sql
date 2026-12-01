@@ -67,8 +67,8 @@ create table claw4j_run.approval_request (
     -- 一次性：兑现过的批准不再有效。列一个 consumed_at 而不是删行，
     -- 因为"这条批准被谁用过、什么时候用掉的"正是事后要追的东西（P07）。
     consumed_at  timestamptz,
-    -- 谁兑现的（同 owner 的哪次执行）。与 consumed_at 成对：只知道时间不知道人，
-    -- 出事时还是要翻日志。
+    -- 记的是批准人：批准那一刻即算消费（ADR-0053 裁决 2），不是执行者。
+    -- 执行用 owner 的身份，审计按 approval_id 回到这一行。与 consumed_at 成对。
     consumed_by  varchar(128),
     -- 回到哪一段对话（含段）。批准之后用它在原会话里开新一轮：
     -- 上下文与 goal 都在那段对话里，不用从别处拼一段 recap。
@@ -650,3 +650,6 @@ create table claw4j_run.audit_identity_key (
 
 comment on table claw4j_run.audit_identity_key is
     '消息审计的假名密钥（ADR-0037 票 04）：单行，只在首次使用时生成，读接口不返回';
+
+comment on column claw4j_run.approval_request.consumed_by is
+    '记的是批准人（点下同意的那个人）：批准那一刻即算消费（ADR-0053）。不是执行者——执行用 owner 的身份，审计按 approval_id 回到这一行';

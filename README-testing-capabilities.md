@@ -497,10 +497,15 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 - **判据**：命中就看 `claw4j.model.calls` **不涨** + 回答一字不差；只像不算。两次请求挨得极近（前一次还没写回）时可能两次都不命中，那不是缺陷。验能力时第一行参数必须带 `--claw4j.advisor.cache.enabled=false`。
 - **前提**：要三样同时在——`qwen_api_key` 有真值（缓存挂在 `QwenModelCondition` 上，DeepSeek 没有 embedding 接口）、Redis 是**带 `search` 模块的** Redis Stack、`cache.enabled` 没被关。装配靠 `SemanticCacheAdvisor`，连不上 Redis 是**启动失败**，不是降级。查不到命中先看日志有没有 Redis 报错，别怀疑阈值。
 
-### D2 种子日期：钉死在 2026-11，问"上周"必然空
+### D2 种子日期：钉死在 2026-11，问"上周"要么空、要么说清它怎么折算的
 种子日期由 `V2__pin_seed_dates.sql` 写死成 **2026-11-02 ~ 2026-11-23**，不随建库日期变，重灌也不变。所以判据里那些数字（128400 / 74400 / 185900）永远对得上，不用每周重灌。
 
-代价要记住：**数据固定在 11 月，"上周/本周"这类相对问法今天已经查不到数**。答"查不到"是数据的事，不是工具坏了——这也是 B1 只问固定区间的原因。
+代价要记住：**数据固定在 11 月**，"上周/本周"这类相对问法今天没有对应的数据。
+
+**但别把"必然空"当判据**（2026-12-01 实测）：问"上周华东区的成交额"，模型把"上周"折算成
+种子周 11-16 ~ 11-22，答出 128400——它没有按今天的日期算，而是按手里数据的范围倒推。
+所以这条的判据是二选一：**要么说这个区间没有数据，要么明确写出它把"上周"理解成了哪一段**。
+只给一个数字、又不说折算口径的，才是失败。B1 只问固定区间，就是为了避开这层歧义。
 
 要重灌（清空后按固定日期插回，重复执行幂等）：
 
@@ -528,14 +533,14 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
   -d '{"text":"用 simulateSlowCall 睡 40000 毫秒"}'
 ```
 
-- **判据**：30 秒左右（本机 31.7 秒）报 **500**，体是 `{"status":500,"error":"Internal Server Error"}`；日志里没有 DOWN，紧接着问 `runtimeSnapshot` 仍成功。
+- **判据**：30–46 秒内报 **500**（两次实测 31.7 / 45.9 秒），体是 `{"status":500,"error":"Internal Server Error"}`；日志里没有 DOWN，紧接着问 `runtimeSnapshot` 仍成功。
 - **坑**：工具超时没包成可读错误，是已知粗糙处；整轮超时看 `claw4j.agent.turn-timeout`（默认 10 分钟，写 0 关掉）。
 
 ### E3 预算熔断：不是额度
 不用换实例。
 验什么：到上限就停，且**报的是一句能看懂的话**，不是把半截结果当答案。
 
-- **判据**：先撞单工具——同一个工具超出 `tool-call-limit-per-tool` 时：`Tool call limit (8) exceeded for tool 'demo_now'. No further calls to this tool are allowed in this turn.`；再撞整轮：`Total tool call limit (20) exceeded for this turn. No further tool calls are allowed.`。**括号里的数字跟着配置走**（默认 8 / 20，压低之后就是 2 / 3），别按默认值去比对。
+- **判据**：撞到上限时**用户看到一句能懂的话**，不是半截结果。框架原文长这样——单工具：`Tool call limit (8) exceeded for tool 'demo_now'. No further calls to this tool are allowed in this turn.`；整轮：`Total tool call limit (20) exceeded for this turn. No further tool calls are allowed.`——**但这句话会被应用换掉**（`ChatClientAgentPort` 认出上限异常后改写成「这一步做了太多次，我先停下…」），所以别拿框架原文去比对回答；要确认撞的是哪一个，看 DEBUG 那行 `撞上工具调用上限（判定依据 message），把框架那句换掉：原文=…`。**括号里的数字跟着配置走**（默认 8 / 20，压低之后就是 2 / 3）。
 - **坑**：20 次在本机自然撞不到（一次派单也就 6–10 次），**别硬凑，把上限压下来验**：起实例加 `--claw4j.agent.tool-call-limit=3 --claw4j.agent.tool-call-limit-per-tool=2`，再让它"先数目录、再读两个文件"，两句话就能分别撞到这两个上限。两个数都可配，改完记得起回默认值。
 
 ## F. 模型层（`claw4j-model`）
@@ -1075,7 +1080,7 @@ for t in json.load(sys.stdin)["data"]:
 
 ### L3 完整提示词：`chat <模型>` 上那一条
 
-- **判据**：最内层 `chat <模型名>` 有 `claw4j.prompt`，开头就是人设 `# 你是谁…`，末尾能看见工具清单与「需要的工具不在清单里就自己再检索一次」那句。同一条还挂着 `claw4j.prompt.chars`（**截断前的真实字符数**）与 `claw4j.prompt.messages` / `claw4j.prompt.history_messages`（见 L8）。
+- **判据**：最内层 `chat <模型名>` 有 `claw4j.prompt`，开头是 `[SYSTEM] # 你是谁…`（人设），末尾能看见工具清单与「需要的工具不在清单里就自己再检索一次」那句。同一条还挂着 `claw4j.prompt.chars`（**截断前的真实字符数**）与 `claw4j.prompt.messages` / `claw4j.prompt.history_messages`（见 L8）。
 - **截断**：超 4000 字符时**留头 1200 + 尾 2600**，中间写「省略 N 字符」，结尾注明全文多长（实测截断后是 3832 字符、真实 7527–8602 字符）。只留头会先切掉提问：RAG 片段与历史都排在它前面，一超上限先没的就是「这次问了什么」。
 - **用处**：「为什么模型没检索工具」到这一步就是二选一：提示词里根本没写，还是写了它没照做。
 
@@ -1132,10 +1137,14 @@ grep -oE "\[[0-9a-f]{32},[0-9a-f]{16}\]" /tmp/claw4j.log | tail -3
 span 只能一条一条看，算不了「今天花了多少」。三样东西要对：
 
 ```bash
-curl -s --noproxy '*' 'localhost:9090/actuator/metrics/gen_ai.client.token.usage'
+curl -s --noproxy '*' 'localhost:9090/actuator/metrics/gen_ai.client.inference.usage.input_tokens'
+curl -s --noproxy '*' 'localhost:9090/actuator/metrics/gen_ai.client.inference.usage.output_tokens'
 ```
 
-- **token 直方图**：`gen_ai.client.token.usage` 必须有数（实测一轮三次模型调用 → `COUNT=6`、`TOTAL=27055`、`MAX=8993`）。标签是 `gen_ai.token.type=input|output` 与 `gen_ai.request.model`，**名字按 OTel GenAI 约定**，现成的看板能直接认。自家 `claw4j.model.tokens` 仍在，两者不替代：一个算钱、一个做熔断。
+- **token 直方图**：`gen_ai.client.inference.usage.input_tokens` / `output_tokens` 必须有数，标签是
+  `gen_ai.request.model`，**名字按 OTel GenAI 约定**，现成的看板能直接认。自家 `claw4j.model.tokens`
+  仍在（`kind=prompt|completion|cache-read`），两者不替代：一个算钱、一个做熔断。
+  **旧名 `gen_ai.client.token.usage` 查不到，返回 404 不是"没采到"**——它已经退役（L13 那张表里的新名）。
 - **resource 三件套**：Jaeger 里点开任一 span 的 Process，应看到 `service.name` + `service.version` + `deployment.environment.name`。实测跑 classes 时 version 是 `dev`，打包后是 pom 版本；`environment` 不配就不写（空串等于告诉后端「这个环境叫空」）。
 - **流式首字延迟**：`/api/chat/stream` 这一轮会多一条 `claw4j.stream` span，挂 `claw4j.stream.first_chunk_ms`。实测一轮 `claw4j.stream` 17920ms、首字 17578ms——**模型那段 `chat` span 只有 800ms**，两者差的这一大截以前在 trace 上是空白。
 - **坑**：`capture-content=false` 时内容属性（prompt / reasoning / tool arguments / result）全部为空，但**结构与统计仍在**（`prompt.chars`、`messages`、`outcome` 都还在）。验收时别把「空的」当成「坏了」，先看配置。
