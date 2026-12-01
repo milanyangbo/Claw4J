@@ -1,6 +1,6 @@
 package io.github.claw4j.agent.schedule;
 
-import io.github.claw4j.agent.approval.ApprovalRequiredTools;
+import io.github.claw4j.governance.approval.ApprovalRequiredTools;
 
 import java.util.List;
 import java.util.Objects;

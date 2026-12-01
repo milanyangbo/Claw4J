@@ -27,6 +27,9 @@
         <!-- 观测（ADR-0056）：span / 指标 / 日志 / 质量评分的落点。比 toolaccess 多一条边——
              它要认 model 的 CacheUsage 与 ModelRole，因为「用了哪个模型、省了多少缓存」是 span 属性。 -->
         <module>claw4j-observability</module>
+        <!-- 治理（ADR-0057）：审计流水与审批闸。两者合一个模块是因为它们共用同一套
+             「这一次执行发生了什么」的判定；审批 → 审计是模块内的引用，不再是一条模块边。 -->
+        <module>claw4j-governance</module>
         <module>claw4j-agent</module>
         <module>claw4j-channel</module>
         <module>claw4j-rag</module>

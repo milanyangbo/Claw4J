@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.claw4j</groupId>
+        <artifactId>claw4j</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>claw4j-governance</artifactId>
+    <name>Claw4J :: Governance</name>
+    <description>审计流水与审批闸：记什么事实、谁批的，见 ADR-0057</description>
+
+    <dependencies>
+        <!--
+          只依赖 core（ADR-0057）。不认识 agent / model / toolaccess / observability——
+          「记什么事实」与「谁批的」是两件事，但它们共用同一套身份与判定模型，那是 core 的事。
+        -->
+        <dependency>
+            <groupId>io.github.claw4j</groupId>
+            <artifactId>claw4j-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- ToolCallback / ToolContext：审批闸是包在工具回调外面的一层。 -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-client-chat</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter</artifactId>
+        </dependency>
+        <!-- @ConfigurationProperties 的绑定（AuditProperties / ApprovalProperties / ElevatedProperties）。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <!-- 审计流水、审批请求、放行表都在库里：六张表写在 V5__run.sql，迁移仍归 agent。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jdbc</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 驱动也只在测试里有：生产装配由 app 提供（它的 runtime 依赖里那份）。
+             Flyway 与 JdbcTemplate 都要靠它，缺了报的是「No JDBC driver found」，
+             看着像镜像的问题，其实是 classpath 上少一个 jar。 -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!--
+          真库那一套（ADR-0057 代价一）：审批状态机与审计读侧的正确性只在真 SQL 上验得出来——
+          「只在还有效的那一行上落得下来」靠的是 `where status='pending' and expires_at > now()`
+          这一句，假 JdbcTemplate 只能验「传了几个参数」，那样的断言挡不住这行 SQL 被改坏。
+
+          镜像必须是 pgvector 那个：迁移链里的 V4 要 create extension vector。
+        -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 跑迁移用。**只在这一层**：本模块没有自己的迁移，V5 仍归 agent（已执行过的迁移不能拆）。 -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!--
+                      测试里跑真库要找到迁移。**指向 agent 的那份真实文件，不复制**：
+                      复制一份会让「测试用的是旧 DDL」这种错静默很久——本模块一行 DDL 都没有，
+                      V5__run.sql 里那六张表就是被测 SQL 的全部前提。
+                    -->
+                    <systemPropertyVariables>
+                        <claw4j.migrations.dir>${project.basedir}/../claw4j-agent/src/main/resources/db/migration</claw4j.migrations.dir>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

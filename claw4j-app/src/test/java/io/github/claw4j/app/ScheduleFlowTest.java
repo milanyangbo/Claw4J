@@ -2,13 +2,13 @@ package io.github.claw4j.app;
 
 import io.github.claw4j.agent.turn.ChatClientAgentPort;
 import io.github.claw4j.toolaccess.ToolCallBudget;
-import io.github.claw4j.agent.audit.AuditLedger;
-import io.github.claw4j.agent.audit.JdbcDecisionFacts;
-import io.github.claw4j.agent.audit.ToolCallAudit;
+import io.github.claw4j.governance.audit.AuditLedger;
+import io.github.claw4j.governance.audit.JdbcDecisionFacts;
+import io.github.claw4j.governance.audit.ToolCallAudit;
 import io.github.claw4j.agent.observability.MeteredToolCallback;
 import io.github.claw4j.agent.channel.DeliveryTarget;
 import io.github.claw4j.agent.schedule.Schedule;
-import io.github.claw4j.agent.approval.ApprovalRequiredTools;
+import io.github.claw4j.governance.approval.ApprovalRequiredTools;
 import io.github.claw4j.agent.schedule.ScheduleAuthorization;
 import io.github.claw4j.agent.schedule.ScheduleProperties;
 import io.github.claw4j.agent.schedule.ScheduleScanner;

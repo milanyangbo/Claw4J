@@ -3,12 +3,12 @@ package io.github.claw4j.app;
 import io.github.claw4j.agent.turn.ChatClientAgentPort;
 import io.github.claw4j.toolaccess.ToolCallBudget;
 import io.github.claw4j.agent.AgentAutoConfiguration;
-import io.github.claw4j.agent.approval.ApprovalRequiredTools;
-import io.github.claw4j.agent.approval.ApprovedPlanRunner;
-import io.github.claw4j.agent.approval.JdbcApprovals;
-import io.github.claw4j.agent.audit.AuditLedger;
-import io.github.claw4j.agent.audit.JdbcDecisionFacts;
-import io.github.claw4j.agent.audit.ToolCallAudit;
+import io.github.claw4j.governance.approval.ApprovalRequiredTools;
+import io.github.claw4j.governance.approval.ApprovedPlanRunner;
+import io.github.claw4j.governance.approval.JdbcApprovals;
+import io.github.claw4j.governance.audit.AuditLedger;
+import io.github.claw4j.governance.audit.JdbcDecisionFacts;
+import io.github.claw4j.governance.audit.ToolCallAudit;
 import io.github.claw4j.agent.observability.MeteredToolCallback;
 import io.github.claw4j.domain.ApprovalChoice;
 import io.github.claw4j.domain.ApprovalVerdict;
@@ -708,7 +708,7 @@ class ApprovalFlowTest {
          * 要人批的工具名。
          *
          * <p>这是票 05 之后"哪些工具要人批"唯一的落点：闸挂在工具回调上
-         * （{@link io.github.claw4j.agent.approval.ApprovalRequiredToolCallback}），不看权限登记表
+         * （{@link io.github.claw4j.governance.approval.ApprovalRequiredToolCallback}），不看权限登记表
          * ——那张表在 ADR-0030 里整块删掉了。
          */
         private final Set<String> approvalRequired = new LinkedHashSet<>();
@@ -765,7 +765,7 @@ class ApprovalFlowTest {
          * @return 执行器
          */
         private ApprovedPlanRunner runner() {
-            return new io.github.claw4j.agent.approval.CatalogPlanRunner(
+            return new io.github.claw4j.governance.approval.CatalogPlanRunner(
                     catalog == null ? context -> gatedCallbacks() : catalog, sandbox);
         }
 

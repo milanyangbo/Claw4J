@@ -1,12 +1,12 @@
 package io.github.claw4j.app;
 
-import io.github.claw4j.agent.audit.AuditAction;
-import io.github.claw4j.agent.audit.AuditEvent;
-import io.github.claw4j.agent.audit.AuditStatus;
-import io.github.claw4j.agent.audit.AuditLedger;
-import io.github.claw4j.agent.audit.JdbcDecisionFacts;
+import io.github.claw4j.governance.audit.AuditAction;
+import io.github.claw4j.governance.audit.AuditEvent;
+import io.github.claw4j.governance.audit.AuditStatus;
+import io.github.claw4j.governance.audit.AuditLedger;
+import io.github.claw4j.governance.audit.JdbcDecisionFacts;
 import io.github.claw4j.domain.port.AuditQuery;
-import io.github.claw4j.agent.audit.JdbcAuditQuery;
+import io.github.claw4j.governance.audit.JdbcAuditQuery;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.github.claw4j.agent.session.SessionMemoryProperties;
 import io.github.claw4j.agent.session.SessionScopeProperties;

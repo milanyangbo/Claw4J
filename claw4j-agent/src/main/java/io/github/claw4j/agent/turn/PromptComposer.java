@@ -1,8 +1,8 @@
 package io.github.claw4j.agent.turn;
 
-import io.github.claw4j.agent.approval.Elevations;
-import io.github.claw4j.agent.advisor.PiiRedactor;
-import io.github.claw4j.agent.audit.AuditEvent;
+import io.github.claw4j.governance.approval.Elevations;
+import io.github.claw4j.text.PiiRedactor;
+import io.github.claw4j.governance.audit.AuditEvent;
 import io.github.claw4j.agent.intent.IntentBlock;
 import io.github.claw4j.agent.intent.IntentMatcher;
 import io.github.claw4j.agent.intent.StandingIntent;

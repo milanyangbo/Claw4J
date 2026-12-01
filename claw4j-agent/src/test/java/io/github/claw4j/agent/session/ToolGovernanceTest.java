@@ -1,16 +1,16 @@
 package io.github.claw4j.agent.session;
 
-import io.github.claw4j.agent.audit.DecisionFacts;
-import io.github.claw4j.agent.audit.ToolCallAudit;
+import io.github.claw4j.governance.audit.DecisionFacts;
+import io.github.claw4j.governance.audit.ToolCallAudit;
 import io.github.claw4j.toolaccess.RuleToolIndex;
 import io.github.claw4j.toolaccess.ToolCategories;
 import io.github.claw4j.toolaccess.ToolSearchProperties;
-import io.github.claw4j.agent.audit.AuditAction;
-import io.github.claw4j.agent.audit.AuditErrorCode;
-import io.github.claw4j.agent.audit.AuditEvent;
-import io.github.claw4j.agent.audit.AuditStatus;
-import io.github.claw4j.agent.approval.ApprovalRequiredToolCallback;
-import io.github.claw4j.agent.approval.ApprovalRequiredTools;
+import io.github.claw4j.governance.audit.AuditAction;
+import io.github.claw4j.governance.audit.AuditErrorCode;
+import io.github.claw4j.governance.audit.AuditEvent;
+import io.github.claw4j.governance.audit.AuditStatus;
+import io.github.claw4j.governance.approval.ApprovalRequiredToolCallback;
+import io.github.claw4j.governance.approval.ApprovalRequiredTools;
 import io.github.claw4j.domain.ApprovalChoice;
 import io.github.claw4j.domain.ApprovalVerdict;
 import io.github.claw4j.exec.ApprovalPendingStop;

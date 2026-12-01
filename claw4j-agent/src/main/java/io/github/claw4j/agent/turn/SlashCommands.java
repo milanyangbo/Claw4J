@@ -1,7 +1,7 @@
 package io.github.claw4j.agent.turn;
 
-import io.github.claw4j.agent.approval.ElevatedCommand;
-import io.github.claw4j.agent.approval.Elevations;
+import io.github.claw4j.governance.approval.ElevatedCommand;
+import io.github.claw4j.governance.approval.Elevations;
 import io.github.claw4j.domain.port.InboundMessage;
 import io.github.claw4j.domain.principal.Principal;
 

@@ -41,6 +41,16 @@
             <version>${project.version}</version>
         </dependency>
         <!--
+          治理（ADR-0057）：审计流水与审批闸。方向是 agent → governance。工具的计量包装
+          `MeteredToolCallback` 与审批闸 `ApprovalRequiredToolCallback` 一里一外，两者共用的
+          `ToolCallScopes` 在 governance 里——这样计量不必反向依赖 agent。
+        -->
+        <dependency>
+            <groupId>io.github.claw4j</groupId>
+            <artifactId>claw4j-governance</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!--
           模型层（ADR-0035）。agent 只拿一个 ChatModel 去组 ChatClient，不认识供应商与路由细节。
           `spring-ai-deepseek` / `spring-ai-openai` 随这条边传递进来，本模块不再自己声明。
         -->

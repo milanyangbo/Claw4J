@@ -1,5 +1,6 @@
 package io.github.claw4j.agent.session;
 
+import io.github.claw4j.domain.SessionKeyFormat;
 import io.github.claw4j.domain.principal.Principal;
 
 import java.nio.charset.StandardCharsets;
@@ -72,7 +73,7 @@ public final class SessionKeys {
      * 用户的主会话节点上。OpenClaw 也是按键形认这一类（{@code resolveEventSessionKey}，
      * {@code src/routing/session-key.ts}），不由"哪个字段为空"推断。
      */
-    public static final String CRON_PREFIX = "cron:";
+    public static final String CRON_PREFIX = SessionKeyFormat.CRON_PREFIX;
 
     /**
      * 这个地址是不是自带会话身份（定时任务）的那一类。

@@ -1,12 +1,12 @@
 package io.github.claw4j.app;
 
-import io.github.claw4j.agent.approval.AgentExecApprovalPort;
-import io.github.claw4j.agent.approval.JdbcApprovals;
-import io.github.claw4j.agent.approval.JdbcExecAllowlist;
-import io.github.claw4j.agent.audit.AuditEvent;
-import io.github.claw4j.agent.audit.AuditLedger;
-import io.github.claw4j.agent.audit.JdbcDecisionFacts;
-import io.github.claw4j.agent.audit.ToolCallAudit;
+import io.github.claw4j.governance.approval.AgentExecApprovalPort;
+import io.github.claw4j.governance.approval.JdbcApprovals;
+import io.github.claw4j.governance.approval.JdbcExecAllowlist;
+import io.github.claw4j.governance.audit.AuditEvent;
+import io.github.claw4j.governance.audit.AuditLedger;
+import io.github.claw4j.governance.audit.JdbcDecisionFacts;
+import io.github.claw4j.governance.audit.ToolCallAudit;
 import io.github.claw4j.exec.ExecApprovalPort;
 import io.github.claw4j.exec.ExecCallContext;
 import io.github.claw4j.exec.ExecProperties;

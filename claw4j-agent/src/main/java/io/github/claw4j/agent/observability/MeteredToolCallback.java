@@ -1,16 +1,15 @@
 package io.github.claw4j.agent.observability;
 
-import io.github.claw4j.agent.audit.AuditEvent;
-import io.github.claw4j.agent.audit.ToolCallAudit;
+import io.github.claw4j.governance.audit.AuditEvent;
+import io.github.claw4j.governance.audit.ToolCallAudit;
+import io.github.claw4j.governance.audit.ToolCallScopes;
 import io.github.claw4j.domain.ContextKeys;
-import io.github.claw4j.domain.principal.Principal;
 import io.github.claw4j.exec.ApprovalPendingStop;
 import io.github.claw4j.observability.LlmContentObservationHandler;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
-import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
@@ -174,7 +173,7 @@ public class MeteredToolCallback implements ToolCallback {
         ToolContext context = withToolCallId(toolContext, toolCallId);
         // 开始那一条先写，结束那一条在两条出口各写一次：只有结束的话，
         // 「这个工具跑了多久」和「两个并发调用谁先开始」都只能靠时间戳猜。
-        AuditEvent.Scope scope = scopeOf(context);
+        AuditEvent.Scope scope = ToolCallScopes.scopeOf(context);
         toolStarted(scope, toolInput, toolCallId);
         try {
             String result = delegate.call(toolInput, context);
@@ -245,91 +244,6 @@ public class MeteredToolCallback implements ToolCallback {
         if (audit != null) {
             audit.toolFinished(scope, toolName, toolInput, failure, toolCallId);
         }
-    }
-
-    /**
-     * 这一条事件的身份与位置。
-     *
-     * <p>身份从工具上下文里取：入口把 principal 与 {@code executionId} 一起放进去了，而这里拿不到 Advisor
-     * 的上下文。取不到 principal 时照样写（那一格没人）；取不到 {@code executionId} 时这一行落不下去——
-     * 没有轮次的事件不属于任何一次运行，与 OpenClaw 的必填同口径。
-     *
-     * <p>通道留空：工具上下文里没有它，而为了填这一格去加一个 key，会让审计与投递两条本来无关的线互相
-     * 拉扯。按 {@code executionId} 与 {@code sessionKey} 关联已经够查。
-     *
-     * <p>{@code agentId} 从工具上下文读（ADR-0037 票 01）：入口把部署级 agent 名放进去了。读不到时
-     * 落 {@code unknown}——那一格空着的话，「这条是哪个 agent 干的」在多 agent 部署里就永远答不了。
-     *
-     * <p>公开而不是私有：审批闸那一侧拦下调用时也要组同一份作用域（{@code ApprovalRequiredToolCallback}
-     * 的 {@code blocked} 事件）。两处各写一份的话，同一个工具事件在两条路径上长得不一样，而这种不一致
-     * 不会报错，只会让按 agent 过滤时少几行。
-     *
-     * @param toolContext 工具上下文，可为 null
-     * @return 事件作用域
-     */
-    public static AuditEvent.Scope scopeOf(ToolContext toolContext) {
-        if (toolContext == null) {
-            return AuditEvent.Scope.empty();
-        }
-        // 两把会话键（ADR-0037 第三批）：session_key 是会话键（不含段），session_id 是那一段。
-        // 工具上下文里两个都在（PromptComposer 塞的 CONVERSATION 与框架的 CONVERSATION_ID）；
-        // 子链只塞了后者，那时退回它——它至少能唯一定位这一轮。
-        String sessionId = textOf(toolContext, ChatMemory.CONVERSATION_ID);
-        String sessionKey = textOf(toolContext, ContextKeys.CONVERSATION);
-        return AuditEvent.Scope.of(executionIdOf(toolContext), sessionKey == null ? sessionId : sessionKey,
-                sessionId, agentIdOf(toolContext), principalOf(toolContext), channelOf(toolContext));
-    }
-
-    /** 从工具上下文取一格非空白字符串。 */
-    private static String textOf(ToolContext toolContext, String key) {
-        Object value = toolContext.getContext().get(key);
-        return value instanceof String text && !text.isBlank() ? text : null;
-    }
-
-    private static String agentIdOf(ToolContext toolContext) {
-        Object value = toolContext.getContext().get(ContextKeys.AGENT_ID);
-        return value instanceof String agentId && !agentId.isBlank() ? agentId : null;
-    }
-
-    private static String channelOf(ToolContext toolContext) {
-        Object value = toolContext.getContext().get(ContextKeys.CHANNEL);
-        return value instanceof String channel && !channel.isBlank() ? channel : null;
-    }
-
-    /**
-     * 从工具上下文读这次调用的编号（票 06）。
-     *
-     * <p>公开是因为审批闸那一侧也要用（它拦下调用时写 {@code blocked} 事件）。取不到返回 null，
-     * 而那在今天是常态：这个键由本类写进上下文，而审批闸在计量层<b>之外</b>——被拦下的调用走到
-     * 那里时键还不存在。这是包装顺序决定的，不是漏传；不为了填这一格去改顺序——把计量提到最外
-     * 会让「被审批拒掉」也算进「被调了几次」。
-     *
-     * @param toolContext 工具上下文，可为 null
-     * @return 调用编号；没有时返回 null
-     */
-    public static String toolCallIdOf(ToolContext toolContext) {
-        if (toolContext == null) {
-            return null;
-        }
-        Object value = toolContext.getContext().get(ContextKeys.TOOL_CALL_ID);
-        return value instanceof String toolCallId && !toolCallId.isBlank() ? toolCallId : null;
-    }
-
-    private static Principal principalOf(ToolContext toolContext) {
-        if (toolContext == null) {
-            return null;
-        }
-        Object value = toolContext.getContext().get(ContextKeys.PRINCIPAL);
-        return value instanceof Principal principal ? principal : null;
-    }
-
-    /** 与计划工具那个读法一致：executionId 由入口放进工具上下文，模型点名不了别人的 run。 */
-    private static String executionIdOf(ToolContext toolContext) {
-        if (toolContext == null) {
-            return null;
-        }
-        Object value = toolContext.getContext().get(ContextKeys.EXECUTION_ID);
-        return value instanceof String executionId && !executionId.isBlank() ? executionId : null;
     }
 
     /**

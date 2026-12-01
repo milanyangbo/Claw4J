@@ -1,10 +1,10 @@
 package io.github.claw4j.agent;
 
-import io.github.claw4j.agent.audit.AuditAction;
-import io.github.claw4j.agent.audit.AuditErrorCode;
-import io.github.claw4j.agent.audit.AuditEvent;
-import io.github.claw4j.agent.audit.AuditStatus;
-import io.github.claw4j.agent.audit.ToolCallAudit;
+import io.github.claw4j.governance.audit.AuditAction;
+import io.github.claw4j.governance.audit.AuditErrorCode;
+import io.github.claw4j.governance.audit.AuditEvent;
+import io.github.claw4j.governance.audit.AuditStatus;
+import io.github.claw4j.governance.audit.ToolCallAudit;
 import org.springframework.ai.tool.toolsearch.index.lucene.LuceneToolIndex;
 import io.github.claw4j.toolaccess.ToolSearch;
 import io.github.claw4j.toolaccess.ToolSearchProperties;
@@ -13,7 +13,7 @@ import io.github.claw4j.toolaccess.ToolCallBudget;
 import io.github.claw4j.agent.schedule.ScheduleTools;
 import io.github.claw4j.agent.persona.AgentProperties;
 import io.github.claw4j.domain.port.Approvals;
-import io.github.claw4j.agent.approval.ApprovalRequiredTools;
+import io.github.claw4j.governance.approval.ApprovalRequiredTools;
 import io.github.claw4j.agent.subagent.SubagentAutoConfiguration;
 import io.github.claw4j.agent.subagent.SubagentCatalog;
 import io.github.claw4j.agent.subagent.SubagentDefinition;

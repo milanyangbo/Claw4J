@@ -2,7 +2,7 @@ package io.github.claw4j.agent;
 
 import io.github.claw4j.agent.channel.DeliveryTarget;
 import io.github.claw4j.agent.schedule.Schedule;
-import io.github.claw4j.agent.approval.ApprovalRequiredTools;
+import io.github.claw4j.governance.approval.ApprovalRequiredTools;
 import io.github.claw4j.agent.intent.IntentBlock;
 import io.github.claw4j.agent.intent.IntentMatcher;
 import io.github.claw4j.agent.intent.IntentTools;

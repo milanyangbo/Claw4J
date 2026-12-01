@@ -1,11 +1,11 @@
 package io.github.claw4j.app;
 
-import io.github.claw4j.agent.approval.JdbcApprovals;
+import io.github.claw4j.governance.approval.JdbcApprovals;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import io.github.claw4j.agent.audit.AuditErrorCode;
-import io.github.claw4j.agent.audit.AuditEvent;
-import io.github.claw4j.agent.audit.AuditProperties;
-import io.github.claw4j.agent.audit.AuditLedger;
+import io.github.claw4j.governance.audit.AuditErrorCode;
+import io.github.claw4j.governance.audit.AuditEvent;
+import io.github.claw4j.governance.audit.AuditProperties;
+import io.github.claw4j.governance.audit.AuditLedger;
 import io.github.claw4j.agent.intent.JdbcStandingIntents;
 import io.github.claw4j.agent.intent.StandingIntent;
 import io.github.claw4j.agent.intent.StandingIntents;

@@ -20,7 +20,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
  * <ul>
  *   <li>{@code agent..}：主要靠 <b>Maven 反应堆</b>——agent 依赖 observability，反向再声明一次
  *       就是环，构建直接失败。规则留着是因为最容易踩的那一脚是「把 {@code MeteredToolCallback}
- *       也搬过去」：它同时写审计，搬了就要 import {@code agent.audit}。</li>
+ *       也搬过去」：它同时写审计，搬了就要 import {@code governance.audit}。</li>
  *   <li>{@code model..} 的正向那条：这是与 toolaccess 的区别所在。toolaccess 不认识 model，
  *       observability 必须认识——「用了哪个模型、省了多少缓存、推理到哪一档」本身就是 span 属性。
  *       所以这里不是「不许依赖」，而是「必须依赖」，反过来写。</li>

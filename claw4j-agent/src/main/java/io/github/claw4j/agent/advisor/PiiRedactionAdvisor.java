@@ -1,5 +1,6 @@
 package io.github.claw4j.agent.advisor;
 
+import io.github.claw4j.text.PiiRedactor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClientRequest;

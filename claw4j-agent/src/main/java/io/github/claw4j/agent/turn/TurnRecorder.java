@@ -1,9 +1,9 @@
 package io.github.claw4j.agent.turn;
 
-import io.github.claw4j.agent.audit.AuditErrorCode;
-import io.github.claw4j.agent.audit.AuditEvent;
-import io.github.claw4j.agent.audit.AuditStatus;
-import io.github.claw4j.agent.audit.ToolCallAudit;
+import io.github.claw4j.governance.audit.AuditErrorCode;
+import io.github.claw4j.governance.audit.AuditEvent;
+import io.github.claw4j.governance.audit.AuditStatus;
+import io.github.claw4j.governance.audit.ToolCallAudit;
 import io.github.claw4j.agent.channel.ConversationDelivery;
 import io.github.claw4j.agent.channel.DeliveryTarget;
 import io.github.claw4j.domain.NotifyPolicy;

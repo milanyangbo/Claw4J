@@ -1,10 +1,10 @@
 package io.github.claw4j.agent.subagent;
 
-import io.github.claw4j.agent.audit.AuditErrorCode;
-import io.github.claw4j.agent.audit.AuditEvent;
-import io.github.claw4j.agent.audit.AuditStatus;
-import io.github.claw4j.agent.audit.RunOutcome;
-import io.github.claw4j.agent.audit.ToolCallAudit;
+import io.github.claw4j.governance.audit.AuditErrorCode;
+import io.github.claw4j.governance.audit.AuditEvent;
+import io.github.claw4j.governance.audit.AuditStatus;
+import io.github.claw4j.governance.audit.RunOutcome;
+import io.github.claw4j.governance.audit.ToolCallAudit;
 import io.github.claw4j.agent.question.AskUserTool;
 import io.github.claw4j.toolaccess.ToolCallBudget;
 import io.github.claw4j.toolaccess.ToolSearch;

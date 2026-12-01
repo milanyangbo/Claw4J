@@ -1,6 +1,6 @@
 package io.github.claw4j.agent;
 
-import io.github.claw4j.agent.audit.AuditEvent;
+import io.github.claw4j.governance.audit.AuditEvent;
 
 import java.util.HashMap;
 
@@ -13,14 +13,14 @@ import io.github.claw4j.observability.quality.QualityEvaluation;
 import reactor.core.publisher.Flux;
 
 import io.github.claw4j.agent.turn.ChatClientAgentPort;
-import io.github.claw4j.agent.audit.ToolCallAudit;
+import io.github.claw4j.governance.audit.ToolCallAudit;
 import io.github.claw4j.observability.LlmContentObservationHandler;
 import io.github.claw4j.agent.observability.MeteredToolCallback;
 import io.github.claw4j.observability.ObservabilityProperties;
 import io.github.claw4j.observability.SessionBaggageSpanProcessor;
 import io.github.claw4j.observability.ObservabilityAutoConfiguration;
 import io.github.claw4j.agent.turn.TaskLauncher;
-import io.github.claw4j.agent.approval.ApprovalRequiredTools;
+import io.github.claw4j.governance.approval.ApprovalRequiredTools;
 import io.github.claw4j.agent.schedule.ScheduleAuthorization;
 import io.github.claw4j.agent.schedule.ScheduleProperties;
 import io.github.claw4j.agent.schedule.ScheduleScanner;
