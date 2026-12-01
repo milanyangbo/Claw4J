@@ -1,4 +1,4 @@
-package io.github.claw4j.agent.toolaccess;
+package io.github.claw4j.toolaccess;
 
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.VectorStore;

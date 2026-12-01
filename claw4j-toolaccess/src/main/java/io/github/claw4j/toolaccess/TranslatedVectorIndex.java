@@ -1,4 +1,4 @@
-package io.github.claw4j.agent.toolaccess;
+package io.github.claw4j.toolaccess;
 
 import org.springframework.ai.tool.toolsearch.ToolIndex;
 import org.springframework.ai.tool.toolsearch.ToolReference;

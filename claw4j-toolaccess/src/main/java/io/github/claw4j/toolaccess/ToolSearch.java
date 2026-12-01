@@ -1,6 +1,5 @@
-package io.github.claw4j.agent.toolaccess;
+package io.github.claw4j.toolaccess;
 
-import io.github.claw4j.agent.turn.ToolCallBudget;
 import io.micrometer.observation.ObservationRegistry;
 import org.springframework.ai.tool.toolsearch.ToolIndex;
 import org.springframework.ai.tool.toolsearch.index.lucene.LuceneToolIndex;

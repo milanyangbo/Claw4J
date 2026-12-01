@@ -1,8 +1,6 @@
-package io.github.claw4j.agent;
+package io.github.claw4j.toolaccess;
 
-import io.github.claw4j.agent.toolaccess.ToolPolicyAssembler;
-import io.github.claw4j.agent.toolaccess.ToolsProperties;
-import io.github.claw4j.agent.schedule.ScheduleTools;
+import io.github.claw4j.tool.BuiltinToolNames;
 import io.github.claw4j.exec.sandbox.SandboxProperties;
 import io.github.claw4j.domain.principal.ToolPolicyContext;
 import io.github.claw4j.domain.principal.ToolPolicyLayer;
@@ -139,7 +137,7 @@ class ToolPolicyAssemblerTest {
 
         ToolPolicyLayer layer = decision.layers().getFirst();
         assertThat(layer.deny())
-                .contains(ScheduleTools.CREATE, ScheduleTools.LIST, ScheduleTools.CANCEL);
+                .contains(BuiltinToolNames.SCHEDULE_TASK, BuiltinToolNames.LIST_SCHEDULES, BuiltinToolNames.CANCEL_SCHEDULE);
         assertThat(layer.deny()).as("非 leaf 不该禁再委派").doesNotContain("Task");
     }
 
@@ -158,14 +156,14 @@ class ToolPolicyAssemblerTest {
         ToolsProperties explicit = new ToolsProperties(ToolTier.FULL, List.of(), List.of(), List.of(),
                 Map.of(), Map.of(),
                 new ToolsProperties.SubagentTools(
-                        List.of("Task", ScheduleTools.CREATE), List.of()));
+                        List.of("Task", BuiltinToolNames.SCHEDULE_TASK), List.of()));
 
         ToolPolicyAssembler.Decision decision = ToolPolicyAssembler.decide(explicit,
                 ToolPolicyContext.anonymous().withSubagentRole("leaf"));
 
         ToolPolicyLayer layer = decision.layers().getFirst();
-        assertThat(layer.deny()).as("点名的被摘掉").doesNotContain("Task", ScheduleTools.CREATE);
-        assertThat(layer.deny()).as("没点名的仍在").contains(ScheduleTools.LIST);
+        assertThat(layer.deny()).as("点名的被摘掉").doesNotContain("Task", BuiltinToolNames.SCHEDULE_TASK);
+        assertThat(layer.deny()).as("没点名的仍在").contains(BuiltinToolNames.LIST_SCHEDULES);
         assertThat(layer.allow()).contains("Task");
     }
 

@@ -1,10 +1,10 @@
 package io.github.claw4j.eval;
 
-import io.github.claw4j.agent.toolaccess.ToolCategories;
+import io.github.claw4j.toolaccess.ToolCategories;
 import io.github.claw4j.tool.ToolCatalog;
-import io.github.claw4j.agent.toolaccess.ToolSearch;
-import io.github.claw4j.agent.toolaccess.ToolSearchProperties;
-import io.github.claw4j.agent.toolaccess.ToolVectorStore;
+import io.github.claw4j.toolaccess.ToolSearch;
+import io.github.claw4j.toolaccess.ToolSearchProperties;
+import io.github.claw4j.toolaccess.ToolVectorStore;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -103,7 +103,7 @@ class ToolRetrievalSnapshotTest {
 
     /** 容器里那个：开关由 {@code zh-description.enabled} 决定，关着时是 NONE。 */
     @Autowired
-    private io.github.claw4j.agent.toolaccess.ToolDescriptionTranslator translator;
+    private io.github.claw4j.toolaccess.ToolDescriptionTranslator translator;
 
     @Test
     @DisplayName("五种配置跑同一份题：出对照表，不设阈值")

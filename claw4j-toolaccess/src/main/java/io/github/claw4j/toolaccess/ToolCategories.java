@@ -1,4 +1,4 @@
-package io.github.claw4j.agent.toolaccess;
+package io.github.claw4j.toolaccess;
 
 import java.util.LinkedHashMap;
 import java.util.List;

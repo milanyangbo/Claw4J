@@ -1,4 +1,4 @@
-package io.github.claw4j.agent.toolaccess;
+package io.github.claw4j.toolaccess;
 
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.Prompt;

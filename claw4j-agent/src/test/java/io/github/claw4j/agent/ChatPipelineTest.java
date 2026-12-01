@@ -1,7 +1,7 @@
 package io.github.claw4j.agent;
 
 import io.github.claw4j.agent.turn.ChatClientAgentPort;
-import io.github.claw4j.agent.turn.ToolCallBudget;
+import io.github.claw4j.toolaccess.ToolCallBudget;
 import io.github.claw4j.agent.approval.ElevatedProperties;
 import io.github.claw4j.agent.approval.Elevations;
 import io.github.claw4j.agent.approval.JdbcApprovals;

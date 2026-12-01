@@ -1,6 +1,6 @@
 package io.github.claw4j.eval;
 
-import io.github.claw4j.agent.toolaccess.ToolSearch;
+import io.github.claw4j.toolaccess.ToolSearch;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;

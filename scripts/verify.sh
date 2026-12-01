@@ -30,7 +30,9 @@ fi
 # 2026-11-30 补上 claw4j-rag：它一直不在这个清单里，文件数/方法数从来没被这一步查过
 # （测试本身会随 app 的 `-am` 跑，所以"绿"是真的，只是没人守它的上限）。当时的实测：
 # 10 个文件、单文件最多 25 条、行覆盖率 87.7%，远在上限与下限之内。
-MODULES="claw4j-core claw4j-model claw4j-channel claw4j-agent claw4j-rag claw4j-example-sales claw4j-example-mcp-server claw4j-app claw4j-eval"
+# 2026-12-01 补上 claw4j-toolaccess（ADR-0055）：它从 claw4j-agent 里切出来的，
+# 两个测试文件跟着搬过去，agent 从 23 降到 21。新模块的可覆盖行是 755，拆之前 85.6%。
+MODULES="claw4j-core claw4j-toolaccess claw4j-model claw4j-channel claw4j-agent claw4j-rag claw4j-example-sales claw4j-example-mcp-server claw4j-app claw4j-eval"
 
 # 两个上限跟 `docs/agents/testing.md` 是同一对数。
 #

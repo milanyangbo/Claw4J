@@ -2,7 +2,7 @@ package io.github.claw4j.agent;
 
 import io.github.claw4j.agent.progress.ProgressCardCallback;
 import io.github.claw4j.agent.progress.ProgressCards;
-import io.github.claw4j.agent.toolaccess.ToolPolicyAssembler;
+import io.github.claw4j.toolaccess.ToolPolicyAssembler;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.memory.ChatMemory;

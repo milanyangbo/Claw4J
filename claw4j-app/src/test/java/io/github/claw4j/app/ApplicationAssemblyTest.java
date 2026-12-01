@@ -2,11 +2,11 @@ package io.github.claw4j.app;
 
 import io.github.claw4j.agent.AgentAutoConfiguration;
 import io.github.claw4j.agent.observability.MeteredToolIndex;
-import io.github.claw4j.agent.toolaccess.HybridToolIndex;
-import io.github.claw4j.agent.toolaccess.NamespacedToolIndex;
-import io.github.claw4j.agent.toolaccess.RuleToolIndex;
-import io.github.claw4j.agent.toolaccess.ToolSearchProperties;
-import io.github.claw4j.agent.toolaccess.ToolVectorStore;
+import io.github.claw4j.toolaccess.HybridToolIndex;
+import io.github.claw4j.toolaccess.NamespacedToolIndex;
+import io.github.claw4j.toolaccess.RuleToolIndex;
+import io.github.claw4j.toolaccess.ToolSearchProperties;
+import io.github.claw4j.toolaccess.ToolVectorStore;
 import io.github.claw4j.rag.store.VectorStoreNames;
 import org.springframework.ai.vectorstore.VectorStore;
 import io.github.claw4j.agent.guard.GuardProperties;

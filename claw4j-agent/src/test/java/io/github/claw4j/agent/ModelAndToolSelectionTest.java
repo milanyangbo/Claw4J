@@ -1,16 +1,16 @@
 package io.github.claw4j.agent;
 
 import io.github.claw4j.agent.observability.MeteredToolIndex;
-import io.github.claw4j.agent.toolaccess.HybridToolIndex;
-import io.github.claw4j.agent.toolaccess.ToolDescriptionTranslator;
-import io.github.claw4j.agent.toolaccess.TranslatedVectorIndex;
-import io.github.claw4j.agent.toolaccess.NamespacedToolIndex;
-import io.github.claw4j.agent.toolaccess.RuleToolIndex;
-import io.github.claw4j.agent.toolaccess.ToolCategories;
-import io.github.claw4j.agent.toolaccess.ToolSearch;
-import io.github.claw4j.agent.toolaccess.ToolSearchProperties;
+import io.github.claw4j.toolaccess.HybridToolIndex;
+import io.github.claw4j.toolaccess.ToolDescriptionTranslator;
+import io.github.claw4j.toolaccess.TranslatedVectorIndex;
+import io.github.claw4j.toolaccess.NamespacedToolIndex;
+import io.github.claw4j.toolaccess.RuleToolIndex;
+import io.github.claw4j.toolaccess.ToolCategories;
+import io.github.claw4j.toolaccess.ToolSearch;
+import io.github.claw4j.toolaccess.ToolSearchProperties;
 import io.github.claw4j.agent.turn.ChatClientAgentPort;
-import io.github.claw4j.agent.turn.ToolCallBudget;
+import io.github.claw4j.toolaccess.ToolCallBudget;
 import io.github.claw4j.model.config.ModelProperties;
 import io.github.claw4j.model.catalog.ModelRef;
 import io.github.claw4j.model.failover.CooldownStore;

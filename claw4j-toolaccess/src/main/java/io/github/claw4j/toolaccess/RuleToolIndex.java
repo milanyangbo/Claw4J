@@ -1,4 +1,4 @@
-package io.github.claw4j.agent.toolaccess;
+package io.github.claw4j.toolaccess;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

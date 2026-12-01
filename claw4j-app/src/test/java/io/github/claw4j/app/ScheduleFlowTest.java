@@ -1,7 +1,7 @@
 package io.github.claw4j.app;
 
 import io.github.claw4j.agent.turn.ChatClientAgentPort;
-import io.github.claw4j.agent.turn.ToolCallBudget;
+import io.github.claw4j.toolaccess.ToolCallBudget;
 import io.github.claw4j.agent.audit.AuditLedger;
 import io.github.claw4j.agent.audit.JdbcDecisionFacts;
 import io.github.claw4j.agent.audit.ToolCallAudit;

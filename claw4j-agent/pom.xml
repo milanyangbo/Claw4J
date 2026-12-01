@@ -21,6 +21,16 @@
             <version>${project.version}</version>
         </dependency>
         <!--
+          工具准入（ADR-0055）：这一轮模型能看见、能检索到哪些工具。agent 只做装配与编排，
+          不自己实现检索与披露。方向是 agent → toolaccess，反过来不成立——
+          toolaccess 的 pom 里没有 core 之外的任何 claw4j 依赖。
+        -->
+        <dependency>
+            <groupId>io.github.claw4j</groupId>
+            <artifactId>claw4j-toolaccess</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!--
           模型层（ADR-0035）。agent 只拿一个 ChatModel 去组 ChatClient，不认识供应商与路由细节。
           `spring-ai-deepseek` / `spring-ai-openai` 随这条边传递进来，本模块不再自己声明。
         -->
@@ -102,19 +112,9 @@
             <artifactId>spring-ai-tool-search-advisor</artifactId>
         </dependency>
         <!--
-          工具检索的 lucene 那一档（claw4j.advisor.tool-search.index=lucene）。
-          spring-ai-tool-search-tool 把 lucene 声明成 optional，所以它不传递；不写这两条时
-          LuceneToolIndex 能编译通过、一跑就 NoClassDefFoundError。
-          analysis-common 提供它构造里写死的 StandardAnalyzer，core 是倒排索引本体。
+          lucene 那一档的两条随索引一起搬去 claw4j-toolaccess 了（ADR-0055）：本模块里已经
+          一个 `org.apache.lucene` 的 import 都没有，索引由 toolaccess 建、这里只拿 ToolIndex。
         -->
-        <dependency>
-            <groupId>org.apache.lucene</groupId>
-            <artifactId>lucene-core</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.apache.lucene</groupId>
-            <artifactId>lucene-analysis-common</artifactId>
-        </dependency>
         <!--
           主模型供应商（ADR-0006）。故意用纯模型包而不是 starter：
           starter 带来的自动配置条件是 spring.ai.model.chat=deepseek 且 matchIfMissing=true，

@@ -1,6 +1,5 @@
-package io.github.claw4j.agent.toolaccess;
+package io.github.claw4j.toolaccess;
 
-import io.github.claw4j.agent.turn.ToolCallBudget;
 import io.github.claw4j.domain.ContextKeys;
 import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.DisplayName;

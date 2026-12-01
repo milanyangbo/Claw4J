@@ -1,4 +1,4 @@
-package io.github.claw4j.agent.toolaccess;
+package io.github.claw4j.toolaccess;
 
 import io.github.claw4j.domain.ContextKeys;
 import org.jspecify.annotations.Nullable;

@@ -1,5 +1,6 @@
 package io.github.claw4j.tool.builtin.defaults;
 
+import io.github.claw4j.tool.BuiltinToolNames;
 import io.github.claw4j.tool.untrusted.UntrustedToolCallback;
 import io.github.claw4j.domain.principal.ToolTier;
 import io.github.claw4j.domain.principal.ToolTierRegistry;
@@ -67,8 +68,13 @@ public class AgentToolsAutoConfiguration {
     /** 会改磁盘的两个。默认不导出，见 {@code claw4j.tools.files.write-enabled}。 */
     public static final List<String> WRITE_TOOL_NAMES = List.of("Write", "Edit");
 
-    /** 外置计划。它不碰文件也不出网。 */
-    public static final String TODO_TOOL_NAME = "TodoWrite";
+    /**
+     * 外置计划。它不碰文件也不出网。
+     *
+     * <p>取值来自 {@link BuiltinToolNames}：子代理的禁项清单在 {@code claw4j-toolaccess} 里，
+     * 它 import 不到 core 的装配类才是奇怪的方向，所以名字放在 {@code tool} 这一层（ADR-0055）。
+     */
+    public static final String TODO_TOOL_NAME = BuiltinToolNames.TODO;
 
     /** 联网搜索。没配 key 时不存在。 */
     public static final String SEARCH_TOOL_NAME = "WebSearch";

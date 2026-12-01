@@ -5,6 +5,7 @@ import io.github.claw4j.agent.session.SessionKeys;
 import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.domain.NotifyPolicy;
 import io.github.claw4j.domain.principal.Principal;
+import io.github.claw4j.tool.BuiltinToolNames;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
@@ -44,14 +45,19 @@ import java.util.function.Function;
  */
 public final class ScheduleTools implements ToolCallbackProvider {
 
-    /** 建一条。名字同时是动作名，与 {@code update_plan} 那套一个口径。 */
-    public static final String CREATE = "schedule_task";
+    /**
+     * 建一条。名字同时是动作名，与 {@code update_plan} 那套一个口径。
+     *
+     * <p>取值来自 {@link BuiltinToolNames}：子代理的禁项清单在 {@code claw4j-toolaccess} 里，
+     * 它 import 不到本模块（ADR-0055），所以名字得放在两者都看得见的 core。
+     */
+    public static final String CREATE = BuiltinToolNames.SCHEDULE_TASK;
 
     /** 列出自己建的。 */
-    public static final String LIST = "list_schedules";
+    public static final String LIST = BuiltinToolNames.LIST_SCHEDULES;
 
     /** 取消一条（软停用：库里的记录留着，谁建的、什么时候建的都还查得到）。 */
-    public static final String CANCEL = "cancel_schedule";
+    public static final String CANCEL = BuiltinToolNames.CANCEL_SCHEDULE;
 
     /**
      * 编号显示几位。

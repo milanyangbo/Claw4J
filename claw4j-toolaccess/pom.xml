@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.claw4j</groupId>
+        <artifactId>claw4j</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>claw4j-toolaccess</artifactId>
+    <name>Claw4J :: Tool Access</name>
+    <description>这一轮模型能看见、能检索到哪些工具：披露循环、检索索引栈、画像与策略，见 ADR-0055</description>
+
+    <dependencies>
+        <!--
+          只依赖 core（ADR-0055）。不认识 agent、model、rag、channel——这条边界不靠注释，
+          靠「这里没有那条依赖声明」：想 import 那边的类，编译期就过不去。
+        -->
+        <dependency>
+            <groupId>io.github.claw4j</groupId>
+            <artifactId>claw4j-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- ToolCallingAdvisor / ToolCallingManager / ChatModel —— 披露循环继承的那套接缝。 -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-client-chat</artifactId>
+        </dependency>
+        <!--
+          工具检索（M3-06）：ToolIndex / ToolSearchTool / 三种索引实现都在这里。
+          刻意不用 starter：它的自动配置会往 ChatClient 里塞自己那条工具循环，
+          与我们按预算建的那条并存——两个循环只有一个真的在用。
+        -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-tool-search-advisor</artifactId>
+        </dependency>
+        <!--
+          工具检索的 lucene 那一档：spring-ai-tool-search-tool 把 lucene 声明成 optional，
+          不传递。只写 core 不写 analysis-common 时 LuceneToolIndex 能编译、一跑就
+          NoClassDefFoundError（它构造里写死了 StandardAnalyzer）。
+        -->
+        <dependency>
+            <groupId>org.apache.lucene</groupId>
+            <artifactId>lucene-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.lucene</groupId>
+            <artifactId>lucene-analysis-common</artifactId>
+        </dependency>
+        <!--
+          工具向量落在自己的 claw4j_tool.tool_index（V7 建 schema，表由 PgVectorStore 建）。
+          与知识库那张表分开是为了不串味：工具描述一旦挤进 claw4j_rag.vector_store，
+          业务问答会冒出"Glob 是文件匹配工具"。
+        -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-pgvector-store</artifactId>
+        </dependency>
+        <!-- 译文表（V8）读写用 JdbcTemplate。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jdbc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter</artifactId>
+        </dependency>
+        <!-- ObservationRegistry：工具循环的观测落点。 -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

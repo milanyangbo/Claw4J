@@ -1,4 +1,4 @@
-package io.github.claw4j.agent.turn;
+package io.github.claw4j.toolaccess;
 
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;

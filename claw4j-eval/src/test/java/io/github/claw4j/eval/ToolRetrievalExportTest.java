@@ -1,11 +1,11 @@
 package io.github.claw4j.eval;
 
-import io.github.claw4j.agent.toolaccess.ToolCategories;
-import io.github.claw4j.agent.toolaccess.ToolDescriptionTranslator;
-import io.github.claw4j.agent.toolaccess.TranslatedVectorIndex;
-import io.github.claw4j.agent.toolaccess.ToolSearch;
-import io.github.claw4j.agent.toolaccess.ToolSearchProperties;
-import io.github.claw4j.agent.toolaccess.ToolVectorStore;
+import io.github.claw4j.toolaccess.ToolCategories;
+import io.github.claw4j.toolaccess.ToolDescriptionTranslator;
+import io.github.claw4j.toolaccess.TranslatedVectorIndex;
+import io.github.claw4j.toolaccess.ToolSearch;
+import io.github.claw4j.toolaccess.ToolSearchProperties;
+import io.github.claw4j.toolaccess.ToolVectorStore;
 import io.github.claw4j.tool.ToolCatalog;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;

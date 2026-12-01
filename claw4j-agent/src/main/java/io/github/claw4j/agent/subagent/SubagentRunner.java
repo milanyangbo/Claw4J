@@ -6,9 +6,9 @@ import io.github.claw4j.agent.audit.AuditStatus;
 import io.github.claw4j.agent.audit.RunOutcome;
 import io.github.claw4j.agent.audit.ToolCallAudit;
 import io.github.claw4j.agent.question.AskUserTool;
-import io.github.claw4j.agent.turn.ToolCallBudget;
-import io.github.claw4j.agent.toolaccess.ToolSearch;
-import io.github.claw4j.agent.toolaccess.ToolSearchProperties;
+import io.github.claw4j.toolaccess.ToolCallBudget;
+import io.github.claw4j.toolaccess.ToolSearch;
+import io.github.claw4j.toolaccess.ToolSearchProperties;
 import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.domain.principal.Principal;
 import io.github.claw4j.domain.untrusted.PromptData;
@@ -145,7 +145,7 @@ public final class SubagentRunner implements SubagentExecutor {
                           ToolSearchProperties toolSearch,
                           int toolCallLimit) {
         this(model, observations, audit, availableTools, toolIndex, toolSearch, toolCallLimit,
-                io.github.claw4j.agent.turn.ToolCallBudget.MAX_CALLS_PER_TOOL);
+                io.github.claw4j.toolaccess.ToolCallBudget.MAX_CALLS_PER_TOOL);
     }
 
     /**

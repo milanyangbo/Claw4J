@@ -2,9 +2,9 @@ package io.github.claw4j.agent.session;
 
 import io.github.claw4j.agent.audit.DecisionFacts;
 import io.github.claw4j.agent.audit.ToolCallAudit;
-import io.github.claw4j.agent.toolaccess.RuleToolIndex;
-import io.github.claw4j.agent.toolaccess.ToolCategories;
-import io.github.claw4j.agent.toolaccess.ToolSearchProperties;
+import io.github.claw4j.toolaccess.RuleToolIndex;
+import io.github.claw4j.toolaccess.ToolCategories;
+import io.github.claw4j.toolaccess.ToolSearchProperties;
 import io.github.claw4j.agent.audit.AuditAction;
 import io.github.claw4j.agent.audit.AuditErrorCode;
 import io.github.claw4j.agent.audit.AuditEvent;

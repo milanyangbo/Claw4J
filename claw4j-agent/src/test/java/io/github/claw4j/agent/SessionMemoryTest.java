@@ -1,6 +1,6 @@
 package io.github.claw4j.agent;
 
-import io.github.claw4j.agent.toolaccess.ToolsProperties;
+import io.github.claw4j.toolaccess.ToolsProperties;
 import io.github.claw4j.agent.turn.ChatClientAgentPort;
 import io.github.claw4j.agent.turn.ConversationLane;
 import io.github.claw4j.agent.memory.PrincipalMemoryAdvisor;
