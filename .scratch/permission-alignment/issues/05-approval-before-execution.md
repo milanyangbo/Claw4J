@@ -77,7 +77,7 @@
 | 普通会话的被拒照常投 | `ExecApprovalTest#denialForANormalSessionIsDelivered` | ✅ 反向那一条：只验"不投"的话，把投递整个删掉也能绿 |
 | 冻结计划：批准之后改一个字 → 拒 | `ExecApprovalTest#aChangedCommandDoesNotRideOnTheOldApproval`、`ExecToolTest#frozenPlanMismatchIsRejected` | ✅ 前者走真库（指纹换一条），后者钉后端那句 mismatch |
 | 冻结计划：改 `cwd` 同样被拒 | `ExecToolTest#frozenPlanMismatchIsRejected` | ✅ 用的就是 cwd 不同的那份 |
-| 批准里没有冻结件 → 拒 | `ExecToolTest#approvalWithoutFrozenPlanIsRejected` | ✅ |
+| 批准里没有冻结件 → 拒 | `ExecToolTest#frozenPlanMismatchIsRejected` | ✅ 2026-12-01 与上面两行并成一条：同一句 mismatch 断言，输入三种（换命令 / 换 cwd / 没带） |
 | `askFallback=deny` 且没人能批 → 拒绝而不是放行 | `ExecToolTest#undecidedStopsTheTurnAndNamesTheApproval` | ✅ 语义从「回一条拒绝文案」变成「截断本轮并给出编号」 |
 | 兜底档不能比 `security` 更宽 | `ExecToolTest#fallbackCannotBeWiderThanSecurity`、`ExecPolicyTest#fallbackIsClampedBySecurity` | ✅ |
 | `askFallback=full` 且 `security=full` 时放行一次 | `ExecToolTest#fallbackFullRunsWithoutADecision` | ✅ |
