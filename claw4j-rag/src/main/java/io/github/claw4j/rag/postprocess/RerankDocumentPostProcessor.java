@@ -23,10 +23,10 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 /**
- * 重排：调重排端点（默认通义的 {@code qwen3-rerank}），实现框架的 {@link DocumentPostProcessor}。
+ * 重排：调重排端点（默认通义的 {@code qwen3-rerank}），写回分数，按阈值剔除。
  *
- * <p>模型名、端点、超时、候选数全部来自构造参数（{@code claw4j.rag.rerank.*}），这个类里不写死
- * 任何一个：换模型是配置的事，不是改代码的事。
+ * <p>模型名、端点、超时、候选数、阈值全部来自 {@link Settings}（{@code claw4j.rag.rerank.*}），
+ * 这个类里不写死任何一个：换模型是配置的事，不是改代码的事。
  *
  * <p>直接调 HTTP，是因为 Spring AI 2.0.2 没有 rerank 类型：BOM 里没有模块，jar 里也没有
  * {@code RerankModel} 这样的接口。所以"实现框架的 rerank 接口"这条路不成立，只能在框架留的
@@ -36,13 +36,24 @@ import java.util.function.Supplier;
  * <p>用 JDK 的 {@code HttpClient} 而不是 RestClient：{@code claw4j-agent} 的 classpath 上没有
  * {@code spring-web}，为一个调用引一整个 web 模块不值得，而 Jackson 本来就在。
  *
- * <p>失败一律原样返回：4xx/5xx、超时、响应缺 {@code results}、下标越界或重复，全部退回候选的
- * 原顺序。重排是排序优化，不是检索；它挂掉时结果必须还在，否则一次接口抖动就会让用户得到
- * "知识库里没有这条"，而那与"文档确实没写"分不开。
+ * <h2>为什么写回与剔除在同一个类里（ADR-0060）</h2>
  *
- * <p>只重排，不截断：输入是候选池前 {@code candidates} 条，输出还是这些条，只是换了顺序。
- * "最终只留 top-k"是 {@link TopKDocumentPostProcessor} 的事——两件事分开，才不会出现
- * "重排关了，提示词里就塞进 30 段"这种只在关掉某个开关时才出现的偏差。
+ * <p>剔除的依据只有一条：<b>这次服务到底给分了没有</b>。那是重排器的内部事实。拆成两个类就得靠
+ * 调用方转述"这一轮有没有分"，而转述错的表现是拿融合分去撞重排分的阈值——一次端点抖动让检索
+ * 整批消失，日志里只有一行 WARN。
+ *
+ * <p>所以 {@code process()} 的每条路径自己决定剔不剔：只有走到"拿到分数"那一条才写回、才剔；
+ * 中断与失败按 {@code on-failure} 处理；没有凭据是"这个部署没开重排"，不是故障。
+ *
+ * <h2>失败为什么默认抛</h2>
+ *
+ * <p>上一版是"失败一律原样返回"，理由是重排是排序优化、挂掉时结果必须还在。那个理由只在
+ * <b>重排只排序</b>时成立。一旦它承担了筛选（{@code min-score > 0}），失败就意味着"该剔的没剔"：
+ * 同一份部署，端点正常时注入 3 段相关段落，端点抖动时注入 10 段、其中 7 段不相关——而回答仍然
+ * 长得像模像样。这是典型的静默降级，正是 ADR-0058 想消掉的那类形状。
+ *
+ * <p>代价是明确的：重排是外部服务，它抖动时这一轮对话会失败。要"宁可降级也要答"的部署，把
+ * {@code claw4j.rag.rerank.on-failure} 配成 {@code fallback}，那时退回原顺序、不写回、不剔。
  *
  * <p>上限：它是专用 reranker，给的是 query 与文档的相关性分，可解释、可截断，但不判断"这段能不能
  * 回答问题"——段落写得含糊、缺前提条件，它照样可能给高分。所以回答仍要带出处，让人回去看原文。
@@ -55,34 +66,22 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
 
     private final ObjectMapper json;
 
-    private final String url;
-
-    private final String model;
-
-    private final Duration timeout;
-
-    private final int candidates;
+    private final Settings settings;
 
     /** 每次请求现取：真值不进字段（P08 的同一条约束）。取不到时降级为不重排。 */
     private final Supplier<String> apiKey;
 
     /**
-     * @param http       HTTP 客户端
-     * @param json       JSON 编解码
-     * @param url        重排端点
-     * @param model      rerank 模型名
-     * @param timeout    超时，超时按原顺序返回
-     * @param candidates 送进重排的条数，至少 1
-     * @param apiKey     取凭据真值的入口，每次请求现取
+     * @param http     HTTP 客户端
+     * @param json     JSON 编解码
+     * @param settings 端点、模型、超时、候选数、阈值与失败策略
+     * @param apiKey   取凭据真值的入口，每次请求现取
      */
-    public RerankDocumentPostProcessor(HttpClient http, ObjectMapper json, String url, String model,
-                                       Duration timeout, int candidates, Supplier<String> apiKey) {
+    public RerankDocumentPostProcessor(HttpClient http, ObjectMapper json, Settings settings,
+                                       Supplier<String> apiKey) {
         this.http = Objects.requireNonNull(http, "http");
         this.json = Objects.requireNonNull(json, "json");
-        this.url = Objects.requireNonNull(url, "url");
-        this.model = Objects.requireNonNull(model, "model");
-        this.timeout = Objects.requireNonNull(timeout, "timeout");
-        this.candidates = Math.max(1, candidates);
+        this.settings = Objects.requireNonNull(settings, "settings");
         this.apiKey = Objects.requireNonNull(apiKey, "apiKey");
     }
 
@@ -93,48 +92,70 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
         }
         // 送进重排的条数由配置定：候选池比最终条数大，但没必要把整池都发过去（每次都是一次
         // HTTP + 一次计费）。顺序是上游融合给的，所以"取前 N 条"就是"融合后最靠前的 N 条"。
-        List<Document> pool = documents.size() > candidates
-                ? List.copyOf(documents.subList(0, candidates))
+        List<Document> pool = documents.size() > settings.candidates()
+                ? List.copyOf(documents.subList(0, settings.candidates()))
                 : documents;
-        // 一条候选没有"顺序"可排；两条以下重排也不可能改变集合内容。
+        // 一条候选没有"顺序"可排；两条以下重排也不可能改变集合内容。这时也没有分可判，
+        // 所以阈值同样不生效——"没分就不剔"是这一整类的统一规则。
         if (pool.size() < 2 || query == null || query.text() == null || query.text().isBlank()) {
             return pool;
         }
         try {
             List<Result> results = rerank(query.text(), pool);
-            List<Document> reordered = reorder(pool, results);
-            // 重排唯一可观察的结果就是"顺序变了没有"。不留这一行，验的人只能靠"日志里没有 WARN"
-            // 推断它跑过了——而那与"根本没跑"长得一模一样（票 04 就是这么漏掉的）。
-            log.debug("重排完成：候选 {} 条，服务返回 {} 条，前三条 {} → {}",
-                    pool.size(), results.size(),
+            Ranked ranked = rank(pool, results);
+            List<Document> kept = cut(ranked);
+            // 重排唯一可观察的结果曾经只是"顺序变了没有"。现在多一个数字：剔掉几段。
+            // 不留这一行，阈值配高了只能靠"回答变差"发现。
+            log.debug("重排完成：候选 {} 条，有分 {} 条，服务返回 {} 条，注入 {} 段，前三条 {} → {}",
+                    pool.size(), ranked.scored(), results.size(), kept.size(),
                     pool.stream().limit(3).map(Document::getId).toList(),
-                    reordered.stream().limit(3).map(Document::getId).toList());
-            return reordered;
+                    kept.stream().limit(3).map(Document::getId).toList());
+            return kept;
         }
         catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            log.warn("重排被中断，这一轮按候选原顺序继续");
-            return pool;
+            return failed("重排被中断", interrupted, pool);
         }
         catch (Exception failure) {
-            log.warn("重排失败（{}），这一轮按候选原顺序继续：{}",
-                    failure.getClass().getSimpleName(), failure.getMessage());
-            return pool;
+            return failed("重排失败", failure, pool);
         }
+    }
+
+    /**
+     * 这一轮怎么收场。
+     *
+     * <p>两个分支的差别不是"要不要记日志"，而是<b>这一轮算不算失败</b>：{@code fail} 时抛出，
+     * 让上层的检索失败（用户的这一轮对话失败）；{@code fallback} 时退回原顺序，<b>不写回、不剔</b>，
+     * 因为此刻手上的分数还是融合分，拿它判重排阈值没有意义。
+     *
+     * @param what    出事的环节
+     * @param failure 原因
+     * @param pool    候选池，失败时原样返回它
+     * @return {@code fallback} 下的候选池
+     */
+    private List<Document> failed(String what, Exception failure, List<Document> pool) {
+        if (settings.failFast()) {
+            throw new IllegalStateException(what + "（" + failure.getClass().getSimpleName() + "）："
+                    + failure.getMessage(), failure);
+        }
+        log.warn("{}，这一轮按候选原顺序继续（on-failure=fallback）：{}", what, failure.getMessage());
+        return pool;
     }
 
     private List<Result> rerank(String text, List<Document> documents) throws Exception {
         String key = apiKey.get();
         if (key == null || key.isBlank()) {
+            // 没凭据不是故障：这是"这个部署没开重排"，与"端点挂了"要分开。抛出去的话，
+            // 任何没配 key 的部署每轮对话都失败，而它本来只是没有排序优化。
             log.debug("没有可用的重排凭据，跳过重排");
             return List.of();
         }
-        String body = json.writeValueAsString(new Request(model, text,
+        String body = json.writeValueAsString(new Request(settings.model(), text,
                 documents.stream().map(Document::getText).toList(),
                 documents.size(), false));
         HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(timeout)
+                .uri(URI.create(settings.url()))
+                .timeout(settings.timeout())
                 .header("Authorization", "Bearer " + key)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
@@ -142,26 +163,32 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
         HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (response.statusCode() != 200) {
             // 只记状态码，不记 body：错误响应里可能回显请求内容（我们刚把整段文档发过去了）。
-            log.warn("重排端点返回 {}，这一轮按候选原顺序继续", response.statusCode());
-            return List.of();
+            throw new java.io.IOException("重排端点返回 " + response.statusCode());
         }
         Response parsed = json.readValue(response.body(), Response.class);
-        return parsed == null || parsed.results() == null ? List.of() : parsed.results();
+        if (parsed == null || parsed.results() == null) {
+            // 缺 results 是失败，不是"没有相关段落"：后者会回一个空数组。
+            throw new java.io.IOException("重排响应里没有 results");
+        }
+        return parsed.results();
     }
 
     /**
-     * 按返回的下标重排。条数不变：没被点到的候选按原顺序补在后面。
+     * 按返回的下标重排，并把分数写回。
      *
      * <p>下面每一种"不合法的返回"都只丢那一项，不整体放弃：服务给出半个答案时，丢掉的部分按原顺序
      * 补在后面，比整轮不重排更接近用户预期。一条都不可用时才退回原顺序。
      *
+     * <p>被点到的候选分数<b>一定</b>排在前面（见 {@link Ranked#scored()}），因为补在后面的那些
+     * 拿的是融合分，两个量纲不能混在一起判阈值。
+     *
      * @param documents 候选池
      * @param results   服务返回的下标与分数
-     * @return 重排后的列表，条数与入参相同
+     * @return 重排后的列表（前 {@code scored} 条有重排分）
      */
-    private List<Document> reorder(List<Document> documents, List<Result> results) {
+    private Ranked rank(List<Document> documents, List<Result> results) {
         if (results.isEmpty()) {
-            return documents;
+            return new Ranked(documents, 0);
         }
         List<Document> reordered = new ArrayList<>(documents.size());
         Set<Integer> taken = new HashSet<>();
@@ -173,18 +200,87 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
             if (index < 0 || index >= documents.size() || !taken.add(index)) {
                 continue;
             }
-            reordered.add(documents.get(index));
+            // 写回而不是另存：下游判低分档、打 span、记指标读的都是 getScore()，
+            // 留两份就得再多一条"读哪份"的规矩（ADR-0060）。
+            reordered.add(documents.get(index).mutate().score(result.relevanceScore()).build());
         }
         if (reordered.isEmpty()) {
-            return documents;
+            return new Ranked(documents, 0);
         }
+        int scored = reordered.size();
         // 没被点到的候选按原顺序补在后面——它们的名次本来就在末尾。
         for (int index = 0; index < documents.size(); index++) {
             if (taken.add(index)) {
                 reordered.add(documents.get(index));
             }
         }
-        return reordered;
+        return new Ranked(reordered, scored);
+    }
+
+    /**
+     * 剔掉分数不够的段落。
+     *
+     * <p>只判前 {@code scored} 条：它们才有重排分。补在后面的候选拿的是融合分，
+     * <b>没有依据说它不相关</b>——这是"重排失败不剔"那条规则在条目级的同一条。
+     *
+     * <p>剔空是合法结果，不回填：这一轮就是"没有够相关的段落"，下游落
+     * {@code KnowledgeHitKind.NONE}，模型被要求说"无法核实"。这正是这个开关想要的东西。
+     *
+     * @param ranked 重排后的候选，前 {@code scored} 条带重排分
+     * @return 过线的段落；没配阈值或没有分时原样返回
+     */
+    private List<Document> cut(Ranked ranked) {
+        double floor = settings.minScore();
+        if (floor <= 0 || ranked.scored() == 0) {
+            return ranked.documents();
+        }
+        List<Document> head = ranked.documents().subList(0, ranked.scored());
+        List<Document> kept = new ArrayList<>(head.size());
+        for (Document document : head) {
+            Double score = document.getScore();
+            if (score == null || score >= floor) {
+                kept.add(document);
+            }
+        }
+        int dropped = head.size() - kept.size();
+        if (dropped == 0) {
+            return ranked.documents();
+        }
+        kept.addAll(ranked.documents().subList(ranked.scored(), ranked.documents().size()));
+        return List.copyOf(kept);
+    }
+
+    /**
+     * 重排后的候选池。
+     *
+     * @param documents 按重排名次排好的段落
+     * @param scored    前多少条带重排分；其余是服务没点到的，分数仍是融合分
+     */
+    private record Ranked(List<Document> documents, int scored) {
+    }
+
+    /**
+     * 重排的配置。
+     *
+     * <p>收成一个对象而不是八个参数：{@code candidates}、{@code minScore} 与 {@code failFast}
+     * 挨在一起时，按位置传参一次错位就是"阈值当成了条数"，而编译照样过。
+     *
+     * @param url        完整端点
+     * @param model      rerank 模型名
+     * @param timeout    超时
+     * @param candidates 送进重排的条数，至少 1
+     * @param minScore   重排分下限，{@code 0} = 不剔
+     * @param failFast   {@code true} = 失败抛出；{@code false} = 退回原顺序
+     */
+    public record Settings(String url, String model, Duration timeout, int candidates, double minScore,
+                           boolean failFast) {
+
+        public Settings {
+            Objects.requireNonNull(url, "url");
+            Objects.requireNonNull(model, "model");
+            Objects.requireNonNull(timeout, "timeout");
+            candidates = Math.max(1, candidates);
+        }
     }
 
     /**

@@ -265,9 +265,42 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
      *                   与 chat / embedding 那两个不是同一个前缀，所以单独配一个而不是拼
      * @param model      rerank 模型名
      * @param timeout    超时。超时按"候选原样返回"处理，不抛
+     * @param apiKey     凭据句柄，默认复用 qwen 那把
+     * @param minScore   重排分下限，默认 {@code 0} = 不剔。见 {@link #DEFAULT_MIN_SCORE}
+     * @param onFailure  重排服务失败时怎么办：{@code fail}（默认，这一轮失败）/ {@code fallback}
      */
     public record Rerank(Boolean enabled, Integer candidates, String baseUrl, String model, Duration timeout,
-                         String apiKey) {
+                         String apiKey, Double minScore, String onFailure) {
+
+        /**
+         * 端点失败就让这一轮失败。
+         *
+         * <p>上一版是"失败一律退回原顺序"，理由写得很对——重排是排序优化，挂掉时结果必须还在。
+         * 但那条理由只在<b>重排只排序</b>时成立。一旦它按 {@code min-score} 承担筛选，失败就意味着
+         * 该剔的没剔：端点正常时注入 3 段相关段落，端点抖动时注入 10 段、其中 7 段不相关，
+         * 而回答仍然长得像模像样。这种降级没人看得见（ADR-0060）。
+         */
+        public static final String ON_FAILURE_FAIL = "fail";
+
+        /**
+         * 端点失败时退回原顺序、不写回、不剔。
+         *
+         * <p>给"宁可排序差一点也要答"的部署。代价是同一个问题在端点正常与抖动时会拿到不同质量的
+         * 上下文，而两者都不会报错——所以它是个显式的选择，不是默认。
+         */
+        public static final String ON_FAILURE_FALLBACK = "fallback";
+
+        /**
+         * 默认 0：一段都不剔。
+         *
+         * <p>不是"忘了调"，是这条尺子跨部署不可比：{@code relevance_score} 是同一个请求内
+         * 可比的相对分，换个模型、换套语料，同一个问题的分数就换一套刻度。给一个非零默认值，
+         * 等于替所有部署拍一个它自己没量过的线——而症状是"检索偶尔整批为空"。
+         *
+         * <p>它挂在 {@code rerank} 段下而不是 {@code answer} 段：判的是重排分，重排关掉时
+         * 这个键没有任何东西可判（融合分的量纲不是这个）。
+         */
+        public static final double DEFAULT_MIN_SCORE = 0.0;
 
         /** 通义的 rerank 兼容端点（与 chat 的 {@code /compatible-mode/v1} 不同前缀）。 */
         public static final String DEFAULT_BASE_URL = "https://dashscope.aliyuncs.com/compatible-api/v1";
@@ -315,10 +348,29 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
             timeout = (timeout == null || timeout.isZero() || timeout.isNegative())
                     ? DEFAULT_TIMEOUT : timeout;
             apiKey = (apiKey == null || apiKey.isBlank()) ? DEFAULT_API_KEY : apiKey.trim();
+            minScore = minScore == null ? DEFAULT_MIN_SCORE : minScore;
+            // 越界不夹逼：>1 会剔光每一段，症状与"文档没写"一模一样；夹成 1.0 只是把这个错误
+            // 推迟到第一次提问。与 keyword.engine 同一条规矩——绑定期就抛，启动就看得见。
+            if (minScore < 0 || minScore > 1) {
+                throw new IllegalArgumentException(
+                        "claw4j.rag.rerank.min-score 必须落在 [0,1]，收到：" + minScore);
+            }
+            onFailure = (onFailure == null || onFailure.isBlank())
+                    ? ON_FAILURE_FAIL : onFailure.strip().toLowerCase(Locale.ROOT);
+            // 拼错不回落：静默回落成 fail 的表现是"配了 fallback 却整轮失败"，而失败被当成了别的问题。
+            if (!ON_FAILURE_FAIL.equals(onFailure) && !ON_FAILURE_FALLBACK.equals(onFailure)) {
+                throw new IllegalArgumentException("claw4j.rag.rerank.on-failure 只能是 "
+                        + ON_FAILURE_FAIL + " 或 " + ON_FAILURE_FALLBACK + "，收到：" + onFailure);
+            }
+        }
+
+        /** 端点失败时是否让这一轮失败（默认是）。 */
+        public boolean failFast() {
+            return ON_FAILURE_FAIL.equals(onFailure);
         }
 
         static Rerank defaults() {
-            return new Rerank(null, null, null, null, null, null);
+            return new Rerank(null, null, null, null, null, null, null, null);
         }
 
         /** 端点拼接只该有一处：{@code baseUrl + "/reranks"} 写两次就会有一次是双斜杠。 */

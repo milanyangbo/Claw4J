@@ -611,7 +611,7 @@ claw4j:
         whole-weight: 3
         bigram-weight: 1
 
-    # 重排（qwen3-rerank）：只换顺序，不删结果。
+    # 重排（qwen3-rerank）：换顺序、把重排分写回 score，并可按分剔（ADR-0060）。
     rerank:
       enabled: ${CLAW4J_RAG_RERANK_ENABLED:true}
       # 送进重排的条数。最终留几段由上面的 top-k 决定。
@@ -623,8 +623,18 @@ claw4j:
       # gte-rerank-v2、bge-reranker-v2-m3、qwen3.7-text-rerank——前两个的价格与上限不同，
       # 换之前先确认单条文档的长度上限（见 docs/design/knowledge-retrieval.md 第六节）。
       model: ${CLAW4J_RAG_RERANK_MODEL:qwen3-rerank}
-      # 它在每轮检索的路上，用户等的是首字。超时或报错一律按原顺序继续。
+      # 它在每轮检索的路上，用户等的是首字。
       timeout: 2s
+      # 重排分下限，0 = 一段都不剔（默认）。
+      # relevance_score 是"同一请求内可比"的相对分：换模型、换语料就换一套刻度，
+      # 所以没有通用默认值。要开就先用真实问题量一批分数，再取一个能挡住明显不相关的值。
+      min-score: ${CLAW4J_RAG_RERANK_MIN_SCORE:0}
+      # 重排服务失败怎么办：
+      #   fail     —— 这一轮检索失败（默认）。重排承担了按分剔，失败就意味着该剔的没剔，
+      #               而结果看起来一样正常；这是静默降级，所以默认不吞。
+      #   fallback —— 退回候选原顺序，不写回、不剔。给"宁可排序差也要答"的部署。
+      # 注意：没配凭据（providers 里 qwen 那条没有 key）不算失败，两种情况都退回原顺序。
+      on-failure: ${CLAW4J_RAG_RERANK_ON_FAILURE:fail}
       # 凭据复用 providers.qwen 那一家的 api-keys，不另配一把。
 
     # 章节父块回填（small-to-big）：命中的子块换成"同一章节全部块"拼成的父块。

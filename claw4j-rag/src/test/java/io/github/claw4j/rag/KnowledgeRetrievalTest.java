@@ -509,7 +509,7 @@ class KnowledgeRetrievalTest {
     }
 
     @Test
-    @DisplayName("重排的三种失败姿势都不丢结果：越界下标、端点 500、超时")
+    @DisplayName("on-failure=fallback 时三种失败姿势都不丢结果：越界下标、端点 500、超时")
     void rerankFailuresReturnCandidatesAsIs() throws Exception {
         List<Document> candidates = List.of(doc("d1", "a.md", 1), doc("d2", "b.md", 1),
                 doc("d3", "c.md", 1));
@@ -525,14 +525,14 @@ class KnowledgeRetrievalTest {
         }
 
         try (Stub endpoint = new Stub("boom", 500)) {
-            assertThat(endpoint.reranker(3).process(query("退货"), candidates))
-                    .as("重排是排序优化，不是检索：端点挂了结果必须还在")
+            assertThat(endpoint.fallbackReranker(3).process(query("退货"), candidates))
+                    .as("配了 fallback 才允许静默降级：这是一个显式选择，不是默认")
                     .extracting(Document::getId).containsExactly("d1", "d2", "d3");
         }
 
         try (Stub endpoint = new Stub("{}", 200, 400)) {
-            assertThat(endpoint.reranker(Duration.ofMillis(80), 3).process(query("退货"), candidates))
-                    .as("超时同样原样返回").extracting(Document::getId)
+            assertThat(endpoint.fallbackReranker(Duration.ofMillis(80), 3).process(query("退货"), candidates))
+                    .as("超时同样退回原顺序").extracting(Document::getId)
                     .containsExactly("d1", "d2", "d3");
             assertThat(Thread.currentThread().isInterrupted())
                     .as("超时/中断之后不能把中断标志留给下一次调用")
@@ -760,11 +760,26 @@ class KnowledgeRetrievalTest {
         }
 
         RerankDocumentPostProcessor reranker(String model, Duration timeout, int topK) {
+            return reranker(model, timeout, topK, true);
+        }
+
+        /** 失败时退回原顺序的那一档：验"配了 fallback 才允许静默降级"。 */
+        RerankDocumentPostProcessor fallbackReranker(int topK) {
+            return reranker("qwen3-rerank", Duration.ofSeconds(2), topK, false);
+        }
+
+        RerankDocumentPostProcessor fallbackReranker(Duration timeout, int topK) {
+            return reranker("qwen3-rerank", timeout, topK, false);
+        }
+
+        private RerankDocumentPostProcessor reranker(String model, Duration timeout, int topK, boolean failFast) {
             return new RerankDocumentPostProcessor(
                     HttpClient.newHttpClient(),
                     tools.jackson.databind.json.JsonMapper.builder().build(),
-                    "http://127.0.0.1:" + server.getAddress().getPort() + "/reranks",
-                    model, timeout, topK, () -> "test-key");
+                    new RerankDocumentPostProcessor.Settings(
+                            "http://127.0.0.1:" + server.getAddress().getPort() + "/reranks",
+                            model, timeout, topK, 0.0, failFast),
+                    () -> "test-key");
         }
 
         @Override

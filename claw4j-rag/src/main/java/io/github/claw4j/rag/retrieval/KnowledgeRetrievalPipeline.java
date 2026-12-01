@@ -46,8 +46,12 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
     /**
      * 重排。没装时为 null——重排可关，截断不可关。
      *
+     * <p>它换顺序、把重排分写回 {@code score}，并在配了 {@code rerank.min-score} 时剔掉分数不够的
+     * 段落（ADR-0060）。所以这一步之后池子可能变小，{@code top-k} 才接着截——两件事的判据不同：
+     * 一个判"够不够相关"，一个判"最多给几段"。
+     *
      * <p>收 {@link DocumentPostProcessor} 而不是 {@link RerankDocumentPostProcessor}：这一层只要求
-     * 「换顺序、不改条数」，收具体类的话，验这条链就得真发一次 HTTP。
+     * 「给一个处理过的列表」，收具体类的话，验这条链就得真发一次 HTTP。
      */
     private final DocumentPostProcessor reranker;
 
@@ -162,8 +166,10 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
                 .highCardinalityKeyValue("claw4j.rag.top_k", String.valueOf(topK))
                 .start();
         try {
-            List<Document> pool = candidates(query);
+            Stage stage = run(query);
+            List<Document> pool = stage.pool();
             List<Document> injected = truncation.process(query, pool);
+            observation.highCardinalityKeyValue("claw4j.rag.recalled", String.valueOf(stage.recalled()));
             observation.highCardinalityKeyValue("claw4j.rag.candidates", String.valueOf(pool.size()));
             observation.highCardinalityKeyValue("claw4j.rag.injected", String.valueOf(injected.size()));
             if (!injected.isEmpty()) {
@@ -176,11 +182,24 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
                 observation.highCardinalityKeyValue("claw4j.rag.injected_chars",
                         String.valueOf(injected.stream().mapToInt(d -> d.getText() == null ? 0 : d.getText().length()).sum()));
             }
-            recordRetrieval(pool, injected);
+            recordRetrieval(stage, injected);
             return injected;
         } finally {
             observation.stop();
         }
+    }
+
+    /**
+     * 召回之后的中间态。
+     *
+     * <p>两个数字要分开带出来：「两路召回了几条」与「过完重排阈值还剩几条」。只看后者的话，
+     * 「阈值配高了把结果剔光」与「一次都没召回」在指标上是同一件事——而后者是最该告警的一条，
+     * 前者只是配置问题（ADR-0060）。
+     *
+     * @param recalled 两路召回、去重融合之后的条数，剔之前
+     * @param pool     候选池：融合 + 重排（含按分剔）+ 父块回填之后
+     */
+    private record Stage(int recalled, List<Document> pool) {
     }
 
     /**
@@ -209,16 +228,17 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
 
     /**
      * 把 span 上已有的三个数字记成指标。**判定标准与 span 完全一致**：
-     * 空召回判的是候选池（{@code candidates}），不是截断后的注入数——池里有八段但 top-k 截成 0
-     * 是配置问题，不是"没召回"，两者要分开看。
+     * 空召回判的是<b>召回条数</b>（剔之前），不是候选池，也不是截断后的注入数——池里有八段但
+     * top-k 截成 0 是配置问题；池里有八段、被重排阈值剔成 0 也是配置问题；两者都不是"没召回"，
+     * 混进同一条计数会让最该告警的那个信号失真。
      *
-     * <p>top_score 只在有 score 时记：融合分缺失意味着这一路没给分，记 0 会被读成"排第一的
+     * <p>top_score 只在有 score 时记：分数缺失意味着这一路没给分，记 0 会被读成"排第一的
      * 相关度为零"，比不记更误导。
      *
-     * @param pool     候选池，重排之后、截断之前
+     * @param stage    召回与候选池
      * @param injected 最终注入提示词的段落
      */
-    private void recordRetrieval(List<Document> pool, List<Document> injected) {
+    private void recordRetrieval(Stage stage, List<Document> injected) {
         if (meters == null) {
             return;
         }
@@ -229,9 +249,9 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
                 .baseUnit("documents")
                 .register(meters)
                 .record(injected.size());
-        if (pool.isEmpty()) {
+        if (stage.recalled() == 0) {
             Counter.builder("claw4j.rag.empty_recall")
-                    .description("一次都没召回：候选池为空。这是最该告警的一条")
+                    .description("一次都没召回：两路都空。这是最该告警的一条")
                     .register(meters)
                     .increment();
             return;
@@ -244,7 +264,7 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
             return;
         }
         DistributionSummary.builder("claw4j.rag.top_score")
-                .description("排第一那段的融合分")
+                .description("排第一那段的分数；重排开着时是重排分，否则是融合分")
                 .register(meters)
                 .record(top);
     }
@@ -262,18 +282,30 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
      * @return 候选池，按重排后的名次
      */
     public List<Document> candidates(Query query) {
+        return run(query).pool();
+    }
+
+    /**
+     * 走一遍召回 → 融合 → 重排 → 回填，把中间态一起带出来。
+     *
+     * @param query 本次查询
+     * @return 召回条数与候选池
+     */
+    private Stage run(Query query) {
         Objects.requireNonNull(query, "query");
         List<Document> hits = retriever.retrieve(query);
         if (hits.isEmpty()) {
             // 空结果不往下走：joiner 与重排对空列表都是空操作，但重排会白记一行 DEBUG，
             // 而"这一轮什么都没召回"与"召回了但被排到最后"是两件要分开看的事。
-            return List.of();
+            return new Stage(0, List.of());
         }
         List<Document> ordered = joiner.join(Map.of(query, List.of(hits)));
+        int recalled = ordered.size();
         if (reranker != null) {
             ordered = reranker.process(query, ordered);
         }
-        return expander == null ? ordered : expander.process(query, ordered);
+        ordered = expander == null ? ordered : expander.process(query, ordered);
+        return new Stage(recalled, ordered);
     }
 
     /**

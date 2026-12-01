@@ -257,12 +257,16 @@ public class RagAutoConfiguration {
         HttpClient http = HttpClient.newBuilder()
                 .connectTimeout(properties.rerank().timeout())
                 .build();
-        log.info("知识库重排已启用：{}（模型 {}，候选 {} 条，超时 {}）",
+        log.info("知识库重排已启用：{}（模型 {}，候选 {} 条，超时 {}，分下限 {}，失败 {}）",
                 properties.rerank().rerankUrl(), properties.rerank().model(),
-                properties.rerankCandidates(), properties.rerank().timeout());
-        return new RerankDocumentPostProcessor(http, json, properties.rerank().rerankUrl(),
-                properties.rerank().model(), properties.rerank().timeout(),
-                properties.rerankCandidates(),
+                properties.rerankCandidates(), properties.rerank().timeout(),
+                properties.rerank().minScore() <= 0 ? "不剔" : properties.rerank().minScore(),
+                properties.rerank().onFailure());
+        return new RerankDocumentPostProcessor(http, json,
+                new RerankDocumentPostProcessor.Settings(properties.rerank().rerankUrl(),
+                        properties.rerank().model(), properties.rerank().timeout(),
+                        properties.rerankCandidates(), properties.rerank().minScore(),
+                        properties.rerank().failFast()),
                 () -> apiKey.render(secrets));
     }
 
