@@ -91,6 +91,24 @@ ADR-0025 修订），没有 goal 可挂。取的是它记用量的形状，不�
   会把全局位占满，等于把"排队"变成了"占坑"。
 - 定时任务也过这道闸：它照样吃模型调用，凭什么不算并发。
 
+## 与 OpenClaw 的对照（2026-12-02 重核源码）
+
+上一节讲了"额度挂哪儿"的不同。这里补"窗口怎么算"的那一半，因为 config 的名字与这件事有关。
+
+| 它那条机制（`src/config/sessions/reset-policy.ts`） | 我们现在 | 结论 |
+| --- | --- | --- |
+| `session.reset = { mode: "none" \| "daily" \| "idle", atHour, idleMinutes }`，`atHour` 默认 4 | `claw4j.quota.at-hour`，默认 4 | 每日窗口就是它的 `mode: "daily"`；`atHour` 同名、同默认值 |
+| 不配 `reset` → `DEFAULT_RESET_MODE = "none"` → 从不重置 | 不配额度（`0`）→ 从不限额，也就没有窗口 | 默认行为一致：两边都是"不配就什么都不发生" |
+| `resolveDailyResetAtMs(now, atHour)`：取今天那个 `atHour`，没到就退到昨天 | `JdbcTokenBudget#windowStart()` 同一算法 | 一致。ADR-0026 那次判据读反，读的就是这个方法 |
+| `atHour` 越界夹到 0–23（`normalizeResetAtHour`） | 越界回落默认 4 | 不改。两边都不按错值算，改它只是换一种错法 |
+| 边界按 gateway 宿主机本地时间算（`new Date(now).setHours(...)`） | 显式 `claw4j.quota.zone`，默认 `Asia/Shanghai` | 不照。容器默认 UTC，按宿主机时间会把晚上八点后的用量算进另一个窗口 |
+| `mode: "idle"` + `idleMinutes` | 无 | 不做。idle 判的是**会话新鲜度**（多久没交互），额度没有对应语义；加一个只有一档可用的开关就是 Speculative Generality |
+
+**一处结论要纠正**：`tokens-per-user-per-day` 这个名字不是偏差——OpenClaw 自己就把这条叫
+`mode: "daily"` + `atHour: 4`，一个跑在 04:00→04:00 的"日"。先前以为"per-day"暗示自然日、
+要与窗口语义脱钩，是把它的 `daily` 读成了"日历日"。真正说错的是**给用户看的文案**
+（`TokenQuota#OVER_QUOTA_REPLY` 曾写"按自然日重置"），那一处已改；配置键不用动。
+
 ## 代价
 
 - **多一张表、多一次写**：每轮一次 `insert ... on conflict do update`，与审计一轮两条 insert
