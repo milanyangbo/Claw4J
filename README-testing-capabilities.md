@@ -3,42 +3,49 @@
 [README-adding-capabilities.md](README-adding-capabilities.md) 讲**怎么加**，这一份讲**怎么验**。
 全量的逐条清单在 [docs/capability-tests.md](docs/capability-tests.md)。
 
-模型自述"我调用了"不算证据——它会把上一轮的回答记成这一轮的。**I（审计）是例外**：只看
+模型自述"我调用了"不算证据：它会把上一轮的回答记成这一轮的。**I（审计）是例外**，只看
 `/api/audit` 里有没有那一行，库里没有就是没有。
 
 ## 怎么用这一份
 
-**先分清这条用例判的是"结果"还是"动作"**——两者混在一起，会把"模型换了个合理做法"判成缺陷：
+**先分清这条用例判的是"结果"还是"动作"**，两者混在一起，会把"模型换了个合理做法"判成缺陷：
 
 | 判什么 | 用在哪 | 怎么判 |
 | --- | --- | --- |
 | **结果** | 用户要的东西只能来自那个工具（读文件原文、查数据库数字、抓网页正文） | 内容对得上 **且** 计数涨了 |
-| **动作** | 用例的目的是"这个工具有没有人用"（`TodoWrite`、`AskUserQuestionTool`） | 看计数；但题面必须先让**工具成为必要手段**，否则正文里办到也算办了 |
+| **动作** | 用例目的是"这个工具有没有人用"（`TodoWrite`、`AskUserQuestionTool`） | 看计数；题面必须先让**工具成为必要手段** |
 
-下面是**分组索引**：一类回答一种问题，第三列就是用例号（文末有[一页速查](#一页速查)）。
+分组索引如下，文末另有一份[一页速查](#一页速查)：
 
 | 类 | 验什么 | 用例 |
 | --- | --- | --- |
 | **A 装配** | 在不在清单、MCP 连没连、通道准入、人设选对没 | A1–A4 |
-| **B 能力** | 回答对不对、计数涨没涨 | B1 / B2、B3、B4、B5、B6（4 条）、B7、B8 |
+| **B 能力** | 回答对不对、计数涨没涨 | B1–B8 |
 | **C 权限与边界** | 看不见的、要人批的、谁能批的、外部内容 | C1–C5 |
 | **D 排除干扰** | 缓存 / 记忆 / 种子造成的假阳性 | 每类都可能撞上 |
-| **E 故障与降级** | 掉线、超时、熔断时长什么样 | E1–E3 |
+| **E 故障与降级** | 掉线、超时、熔断 | E1–E3 |
 | **F 模型层** | 主备换家、冷却、白名单、形状、缓存命中 | F1–F6 |
 | **G Agent 自管理** | 计划落库、按事件触发、提示词超限 | G1–G3 |
 | **H 流式** | 分帧、命令不进模型、工具静默、忙、断流 | H1–H5 |
 | **I 审计** | 谁干的、成没成、为什么被拦、送到没有 | I1–I9 |
 | **J 会话读侧** | 列得出、看得到、别人的看不到 | J1–J3 |
-| **K 记忆** | 短期接得上、长期跨会话还在、索引不用先调工具 | K1–K6 |
-| **L 可观测** | 链路树、用户原话、完整提示词、披露了哪些工具、思维链、日志带 traceId、RAG 与历史、工具入参与 MCP、指标与资源属性、Langfuse 出口、reactor 上下文传播、LLM 标准指标 | L1–L13 |
+| **K 记忆** | 短期接得上、长期跨会话还在 | K1–K6 |
+| **L 可观测** | 链路树、提示词、这一轮披露的工具、思维链、指标 | L1–L13 |
 
-- **题目怎么出**：装配/通道（A1 A2 E1）、权限（C2 C4）、技能脚本（B4）、流式与故障注入（H3 E2）**要点名工具**；工具选择/检索（B2 B8）**绝不点名**——点名等于替模型指路，测出来的只是"会不会照指令做"。判据随之变：装配类看"那个工具涨没涨"，选择类看"涨的是不是对的那一个"。实测产物写在本机 `docs/acceptance/<日期>/`，**不入库**——日志与样张是跑完就该丢的东西。
-- **出题的三条硬约束**（违反必红，而且红得没意义）：
-  1. **算得过来**：单工具 ≤8 次、一轮 ≤20 次（`ToolCallBudget`，两条都可配：`tool-call-limit-per-tool` / `tool-call-limit`）。要"数一遍目录"又要"读几个文件"就会撞
-     `Tool call limit (3) exceeded`，而且那行错误会**当成回答**返回给用户；
-  2. **不做工具做不到的事**：`WebFetch` 是"抓回来按 prompt 提炼"的，问它"原样抄、不要总结"永远红；
-  3. **一次只变一个量**：验记忆就用**不查工具**的题面，别拿"区间成交额"去问——第一句没数时，第二句答不上来
-     分不清是记忆坏了还是工具没调到。同理，判据要求"某个工具被调"，题目就必须是"只有那个工具能解决"的事。
+出题有两条规矩。
+
+**点不点名。** 装配与通道（A1 A2 E1）、权限（C2 C4）、技能脚本（B4）、流式与故障注入（H3 E2）
+要点名工具；工具选择与检索（B2 B8）**绝不点名**——点名等于替模型指路，测出来的只是"会不会照指令做"。
+判据随之变：装配类看"那个工具涨没涨"，选择类看"涨的是不是对的那一个"。
+
+**三条硬约束**（违反必红，而且红得没意义）：
+
+1. **算得过来**：单工具 ≤8 次、一轮 ≤20 次（`tool-call-limit-per-tool` / `tool-call-limit` 可配）。
+   既要数目录又要读几个文件就会撞上 `Tool call limit exceeded`，那行错误会**当成回答**返回给用户。
+2. **不做工具做不到的事**：`WebFetch` 是"抓回来按 prompt 提炼"的，问它"原样抄、不要总结"永远红。
+3. **一次只变一个量**：验记忆就用不查工具的题面。第一句没数时，第二句答不上来分不清是记忆坏了还是工具没调到。
+
+跑出来的东西写在本机 `docs/acceptance/<日期>/`，**不入库**：日志与样张是跑完就该丢的。
 
 ## 0. 共同前提
 
@@ -57,11 +64,17 @@ java -jar claw4j-app/target/claw4j-app-0.1.0-SNAPSHOT.jar \
   --claw4j.agent.directory=examples/agents --claw4j.agent.default=assistant \
   --claw4j.advisor.cache.enabled=false
 ```
-三个目录给全 A / B 才都验得了（`agent.directory` + `default` 是 A4、B3 的前提）；`users='*'` 是验收姿态，代价是 A3 验不了（另起一份收紧名单）；人设的 `tier` 会覆盖 `claw4j.tools.profile`，C1 要用没有 `agent.directory` 的实例。建议指向一次性库（`--spring.datasource.url=jdbc:postgresql://localhost:5432/<临时库>`），Flyway 从零建表，跑完 drop；别在有人用过的库上验索引。`dm-scope` 那行不可省：本机名单不止一人时 `dm-scope=main` 会把不同人的私聊并成一段上下文，启动校验直接拒。
 
-**只有一份通用人设**（`assistant`，`tier: full`），业务数字与运维问题同一个入口，A1 / B1 不用换人设。若答「当前环境里没有能查业务库的工具」，先查日志有没有 `工具检索 hybrid`——没有就是模型没检索，不是人设不干这个。
+四个前提，少一个就有一批用例验不了：
 
-**最后一行必须带**：语义缓存默认开，命中时这一轮没有模型调用、计数一次都不涨（而"不涨"正是主判据），还会缓存失败、Redis 连不上就起不来；关掉不影响知识库。这是验证姿态，不是配置建议。
+- **三个目录**：`skills` / `subagents` / `agents` 给全，A、B 两节才都验得了；`agent.directory` + `default` 是 A4、B3 的前提。
+- **`users='*'`**：验收姿态，代价是 A3 验不了（那条要另起一份收紧名单）。
+- **`dm-scope=per-channel-peer`**：不可省。本机名单不止一人时，`dm-scope=main` 会把不同人的私聊并成一段上下文，启动校验直接拒。
+- **`cache.enabled=false`**：语义缓存默认开，命中时这一轮没有模型调用、计数一次都不涨（而"不涨"正是主判据）；它还会缓存失败，Redis 连不上就起不来。关掉不影响知识库。
+
+建议指向一次性库（`--spring.datasource.url=jdbc:postgresql://localhost:5432/<临时库>`），Flyway 从零建表，跑完 drop。别在有人用过的库上验索引。
+
+只有一份通用人设（`assistant`，`tier: full`），业务数字与运维问题同一个入口，A1 / B1 不用换人设。若答「当前环境里没有能查业务库的工具」，先查日志有没有 `工具检索 hybrid`，没有就是模型没检索。
 
 ### 发一轮对话
 
@@ -71,34 +84,31 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
   -H 'X-Claw4j-User: t1' \
   -d '{"text":"2026-11-16 到 2026-11-22 华东区的成交额是多少"}'
 ```
-回答在返回 JSON 的 `text` 字段。`X-Claw4j-User` 就是"我是谁"，`t1` 只是代号——每条、每次复测都换一个（`t2`、`m1`…），否则模型会"记得"上一轮失败而拒绝重试；它必须在 `claw4j.channel.http.users` 白名单里（名单默认空 = 谁都不能进）。
+
+回答在返回 JSON 的 `text` 字段。`X-Claw4j-User` 就是"我是谁"，`t1` 只是代号，每条、每次复测都换一个，否则模型会"记得"上一轮失败而拒绝重试。它必须在 `claw4j.channel.http.users` 白名单里（名单默认空 = 谁都不能进）。
 
 ### 查工具被执行了几次
+
 计数在管理口 9090（只绑 `127.0.0.1`），**必须带 `tag=tool:<名>`**：
 
 ```bash
 curl -s --noproxy '*' \
   'localhost:9090/actuator/metrics/claw4j.tool.calls?tag=tool:querySales&tag=outcome:ok'
 ```
-`outcome` 有 `ok` / `error` / `blocked`：`error` 是工具自己抛错，`blocked` 是**被审批闸拦下**（没执行，
-2026-12-01 起单列，之前混在 `error` 里）。没有 `denied`——人点了拒绝之后工具压根没被调用，三个计数都不涨。
-**没调用过时返回 404，不是 `value: 0`**——两者是一回事。
 
-**`toolSearchTool` 不在这里，也不在审计表里。** 它是披露层自己塞进清单的工具，绕过了计数与审计的外层包装。数"搜没搜、搜了几次"要用另一个指标：
+`outcome` 三档：`ok` 工具跑成了，`error` 工具自己抛错，`blocked` 被审批闸拦下、没有执行。没有 `denied`——人点了拒绝之后工具压根没被调用，三个计数都不涨。**没调用过时返回 404，不是 `value: 0`**，两者是一回事。
+
+`toolSearchTool` 不在这里，也不在审计表里：它是披露层自己塞进清单的，绕过了计数与审计的外层包装。数"搜没搜、搜了几次"用另一个指标：
 
 ```bash
 curl -s --noproxy '*' 'localhost:9090/actuator/metrics/claw4j.tool.search.calls'   # COUNT = 全程检索次数
 grep "工具检索 hybrid" /tmp/claw4j.log | cut -c1-260                              # 每次的 query 与候选
-grep "工具检索规则命中" /tmp/claw4j.log | cut -c1-260                            # 每次命中了哪条规则、把谁提到最前
+grep "工具检索规则命中" /tmp/claw4j.log | cut -c1-260                            # 命中了哪条规则、把谁提到最前
 ```
 
-别再翻 `claw4j.tool.calls` 或 `audit_event` 找 `toolSearchTool` —— 那两处永远没有它，漏看会得出"一次都没搜"的错误结论。
-`query` 与"置顶了谁"这两行最值钱：检索只在**索引里的工具**中排名，规则层在此基础上把命中的工具
-提到最前（**不删任何候选**；早先那道"没命中就拿掉"的准入闸已删）。
-很多"模型说它没有这个工具"的红，根子在这两行里，不在提示词。
+后两行最值钱。检索只在**索引里的工具**中排名，规则层在此基础上把命中的提到最前，不删任何候选。很多"模型说它没有这个工具"的红，根子在这两行里，不在提示词。
 
-> **下文出现的 `/绝对路径` 都要换成仓库根的绝对路径**（`pwd` 的结果）。原样粘会让模型读不到文件，
-> 看起来像"能力不通"，实际是题目喂错了输入。下面每节把这类题面坑单列出来了。
+> 下文出现的 `/绝对路径` 都要换成仓库根的绝对路径（`pwd` 的结果）。原样粘会让模型读不到文件，看起来像"能力不通"，实际是题目喂错了输入。
 
 ## A. 装配：接上了吗
 
@@ -171,7 +181,9 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 
 ### B1 业务工具（以自带的 `querySales` 为例）
 
-验什么：问**固定日期区间**，不问"上周/本周"。种子日期由 `V2__pin_seed_dates.sql` 钉死成 2026-11-02 ~ 2026-11-23，跟今天是哪天、库是哪天建的一点关系都没有，重灌也不变。代价写在 D2：数据固定在 11 月，所以"上周/本周"这类相对问法今天已经查不到数——那是数据的事，不是工具坏了。
+验什么：问**固定日期区间**，不问"上周/本周"。
+
+种子日期由 `V2__pin_seed_dates.sql` 钉死成 2026-11-02 ~ 2026-11-23，跟今天是哪天、库哪天建都没关系，重灌也不变。所以"上周/本周"这类相对问法今天必然查不到数，那是数据的事，不是工具坏了（见 D2）。
 
 ```bash
 curl -s --noproxy '*' -X POST localhost:8080/api/chat \
@@ -183,8 +195,10 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
   -d '{"text":"2026-11-19 华东区的成交额是多少"}'
 ```
 
-- **判据**：区间那问 → 华东 **128400**（换区域同理：华北 31500、华南 26000）；单日 11-19 → **74400**；每次 `querySales` 的 `ok` 多 1。跑之前想确认库是哪一版种子：`select min(order_date), max(order_date) from business.sales_order` 应是 `2026-11-02` / `2026-11-23`。
-- **坑**：区间那问若把 `CANCELLED` 那单算进去是 **178400**（差 50000，一眼看得出来），数字对了才算排除写对。计数 404 → 工具没执行，换新用户问同一句，再看日志里有没有 `工具检索 hybrid`；计数涨了但数字错 → 问题在工具本身（SQL、时区、`CANCELLED` 没排），不在装配。别把"上周"塞回判据：数据钉在 11 月，问"上周"必然空，空 ≠ 工具坏了。
+- **判据**：区间那问 → 华东 **128400**（华北 31500、华南 26000）；单日 11-19 → **74400**；每次 `querySales` 的 `ok` 多 1。
+- **先确认库是哪版种子**：`select min(order_date), max(order_date) from business.sales_order` 应是 `2026-11-02` / `2026-11-23`。
+- **坑**：区间那问若把 `CANCELLED` 算进去是 **178400**，差 50000，一眼看得出来——数字对了才算排除写对。
+- **坑**：计数 404 是工具没执行（换新用户问同一句，再看日志有没有 `工具检索 hybrid`）；计数涨了但数字错，问题在工具本身（SQL、时区、`CANCELLED` 没排），不在装配。
 
   **`rag.enabled=true` 时会假红**：知识库先返回一批"像但不相关"的文档，模型就把"资料里没写"当成"查不到"，
   这一问会答"查不到"。同一形态也出现在 B2 的 `Grep` / `WebFetch`、B5 的派单、B7 的提问、G2 的意图上。
@@ -212,12 +226,14 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
   -d '{"text":"https://example.com 这个网页在讲什么？三句话以内。"}'
 ```
 
-- **判据**：列 `.md` → `Glob` +1 且文件名真存在；读开头六行 → `Read` +1 且逐字一致；refund → `Grep` +1 且匹配行搜得到；这页讲什么 → **`WebFetch` +1**，回来的是提炼过的话，不是 HTML 源码。`WebFetch` 不是常驻，是**按用户原话点亮**：话里有"网址/网页/链接/URL"就进清单，日志会打 `用户原话命中「网址|…」，这一轮直接给出：[WebFetch]`——**不必先检索**。**题目只能问"讲了什么"**——这工具是"抓回来让模型按 prompt 提炼"的，要求它"原样抄、不要总结"是让它做做不到的事，那种题面永远红，别写。
+- **判据**：列 `.md` → `Glob` +1 且文件名真存在；读开头六行 → `Read` +1 且逐字一致；refund → `Grep` +1 且匹配行搜得到；这页讲什么 → **`WebFetch` +1**，回来的是提炼过的话，不是 HTML 源码。
+- **`WebFetch` 不在常驻清单里**：话里有"网址/网页/链接/URL"就不必先检索、直接进清单，日志打 `用户原话命中「网址|…」，这一轮直接给出：[WebFetch]`。题目只能问"讲了什么"——它做的是"抓回来按 prompt 提炼"，要求"原样抄、不要总结"永远红。
 - **坑**：模型有时会点名一个**这一轮没披露的工具**（典型是拿 `Bash` 去 grep）。现在它收到的是一条工具结果
   ——「不在这一轮的工具清单里…要就自己写 query 去 `toolSearchTool` 检索一次」——下一轮自己改道，不会 500。
   判据因此是"回答里有没有出现「不在这一轮」这类转述 + 这一轮接着走下去了（`agent_run` 记 `succeeded`）"。
   想少撞见：问"内容里有没有"而不是"文件名里有没有"，常驻的 `Grep` 一问就有。
-- **坑**：`Read` / `Grep` / `Glob` 常驻，`WebFetch` 靠"用户原话命中"进清单——**它自己不会想起去检索**（实测让它"先检索一下有没有抓网页的工具"，它先回一句"我这边上不了网"就收工了）。所以题面里要出现网址、而不是要求它先找工具。写文件默认关（要开 `CLAW4J_FILES_WRITE_ENABLED=true`，日志写「Write / Edit 已开」），`WebSearch` 没 `BRAVE_API_KEY` 不装配，`Path is outside the allowed directories` = 超出启动日志那行「文件工具的边界目录」。
+- **坑**：`WebFetch` 不会自己想起去检索——实测让它"先检索一下有没有抓网页的工具"，它回一句"我这边上不了网"就收工。题面要出现网址，别要求它先找工具。
+- **坑**：写文件默认关（开 `CLAW4J_FILES_WRITE_ENABLED=true`，日志写「Write / Edit 已开」）；`WebSearch` 没 `BRAVE_API_KEY` 不装配；`Path is outside the allowed directories` = 超出启动日志那行「文件工具的边界目录」。
 
 ### B3 Skill：正文真的进了上下文吗
 
@@ -333,7 +349,10 @@ curl -s --noproxy '*' -o /dev/null -w '%{http_code}\n' -X POST localhost:8080/ap
 ```
 
 - **判据**：`/questions` 里出现那道题（选项 2–4 个、推荐项排第一），`answer` 返 **204**，挂住那条才返回且回答里出现「预发」；不点名工具也一样。
-- **坑**：**三条命令必须带同一个 `X-Claw4j-Chat-Id`**（不带就各自落到新对话，`/questions` 永远空）；第一句要等它真的调起工具（本机 15–25 秒，索引大时更久），别 5 秒就查表。IM 上不用这两条命令，直接回一句就是答案（答复人须与提问人一致）；不想等 15 分钟就 `--claw4j.tools.ask.timeout-seconds=30`。它常驻（`pinned`），不必先检索；超时/被中断都按「没人答」继续，不会挂死。**子 Agent 里没有这个工具**（照 OpenClaw 只在主会话）：给它等于让父链陪着一个没人盯着的会话等满 900 秒；判断方法是看日志里那行 `委派 task 给 Subagent …：它这趟能用的工具是 […]` 有没有它。
+- **坑**：三条命令必须带同一个 `X-Claw4j-Chat-Id`，不带就各自落到新对话、`/questions` 永远空；第一句要等它真的调起工具（本机 15–25 秒，索引大时更久），别 5 秒就查表。
+- **IM 上不用这两条命令**：直接回一句就是答案，答复人须与提问人一致。不想等 15 分钟就 `--claw4j.tools.ask.timeout-seconds=30`；超时或被中断都按「没人答」继续，不会挂死。
+- **子 Agent 里没有这个工具**（照 OpenClaw 只在主会话）：给它等于让父链陪一个没人盯的会话等满 900 秒。判断看日志那行 `委派 task 给 Subagent …：它这趟能用的工具是 […]` 里有没有它。
+- 它常驻（`pinned`），不必先检索。
 
 ### B8 工具检索：翻到了没有、翻回来的是哪几个
 
@@ -348,109 +367,62 @@ done
 - **判据**：问一句确定该有工具的话，`claw4j.tool.search.calls{result}` 多 1 且 `result=hit`；`narrowed=true` 的 `miss` 是收窄后空手（分组配错或乱填 `categoryFilter`）；`results` 的 COUNT / TOTAL 次次顶满 `max-results` 说明候选没被筛过。
 - **坑**：`error` 千万不能当 `miss`（那是搜崩了，修法完全不同）；`calls` 一次不涨 ＝模型压根没检索（这一节量的是**触发**，不是召回；判召回去跑 `eval/tools/retrieval/run.sh`）；`result=hit` 只说明"有候选"不说明"对的在里面"——要看名字得开 `--logging.level.io.github.claw4j=DEBUG`（只有 `index=hybrid` 打这行：`工具检索 hybrid：query=… 关键字=[…] 向量=[…] 融合后=[…]`），少了哪个工具这行里一眼看见，指标上看不出来。
 
-索引：`--claw4j.advisor.tool-search.index=lucene|hybrid`（默认 `hybrid`，`regex` 已退役，写它启动即报错）。`hybrid` 要工具专用向量库 `claw4j_tool.tool_index`，建不出来就启动失败、不回落；不能与 `claw4j_rag.vector_store` 共用（那里 `metadata->>'toolName'` 必须一条都没有）。`lucene` 纯本地、不要向量库。`zh-description.enabled` 把英文描述译成"中文一句 + 原文"，两路都吃译文，默认部署里开；跨 run 分数会抖（每次重译），看趋势不看小数第二位。准确率看 `./eval/tools/retrieval/run.sh`（TREC 口径，基线在 `eval/tools/retrieval/baseline.json`）。
+索引用 `--claw4j.advisor.tool-search.index=lucene|hybrid`（默认 `hybrid`；`regex` 已退役，写它启动即报错）。`hybrid` 要工具专用向量库 `claw4j_tool.tool_index`，建不出来就启动失败、不回落，也不能与 `claw4j_rag.vector_store` 共用（那里 `metadata->>'toolName'` 必须一条都没有）。`lucene` 纯本地，不要向量库。
+
+`zh-description.enabled` 把英文描述译成"中文一句 + 原文"，两路都吃译文，默认部署里开。分数跨 run 会抖（每次重译），看趋势、不看小数第二位。
+
+召回准确率看 `./eval/tools/retrieval/run.sh`（TREC 口径，基线在 `eval/tools/retrieval/baseline.json`）。
 
 ## C. 权限与边界
 
 ### C1 看不见的工具：不是被拒，是根本没有
-要换实例：`claw4j.tools.profile` 会被人设 `tier` 覆盖，验证时**不要**给 `--claw4j.agent.directory`。配置写进 `/tmp/tools.yml`，用 `--spring.config.additional-location=file:/tmp/tools.yml` 传：①`claw4j.tools.profile: messaging`；②`claw4j.capability.mcp.servers.java-http` 下 `transport: http`、`url: http://127.0.0.1:8082`、`tool-filter.exclude: [simulateSlowCall]`。别写命令行方括号键，那会换掉整段子树，报 `MCP server java-http 是 transport: stdio，但没有 command`。
+要换实例：`claw4j.tools.profile` 会被人设 `tier` 覆盖，验证时**不要**给 `--claw4j.agent.directory`。
+
+配置写进 `/tmp/tools.yml`，用 `--spring.config.additional-location=file:/tmp/tools.yml` 传两段：`claw4j.tools.profile: messaging`；`claw4j.capability.mcp.servers.java-http` 下 `transport: http`、`url: http://127.0.0.1:8082`、`tool-filter.exclude: [simulateSlowCall]`。
+
+别写命令行方括号键，那会换掉整段子树，报 `MCP server java-http 是 transport: stdio，但没有 command`。
 - **判据**：日志 `UP(工具 3 个)` → `UP(工具 2 个)`；问 `simulateSlowCall` 模型说自己没这个能力（`include:`、`"runtime*"` 整串匹配同理）。
 - **坑**：滤掉的工具 `allow` 加不回来；`Bash` 属 `coding` 档，`messaging` 部署里没有。
 
 ### C2 命令要人批：exec 的三档
-不用换实例：`local` 里 `claw4j.tools.exec.mode` 已经是 `ask`（= `allowlist` + `on-miss`），白名单为空
-→ 每条命令都算未命中 → 每条都要批。要验另外两档再用下面的命令行覆盖。
 
-```bash
---claw4j.tools.exec.mode=full            # 不问人（框架默认那一档）
---claw4j.tools.exec.ask=always           # 每条都问，且不给"以后放行"
-```
+不用换实例：`local` 的 `claw4j.tools.exec.mode` 已是 `ask`（`allowlist` + `on-miss`），白名单为空，每条命令都要批。另两档用参数覆盖：`mode=full` 不问人（框架默认），`ask=always` 每条都问且不给"以后放行"。
 
-- **前提**：框架默认是 `mode=full`（`security=full`、`ask=off`，没有"未命中"）；`local` 覆盖成 `ask`。
-  `approvers` 名单里要有别人（`ethan` 与 `approver-1`），发起人别用审批人自己，自批会被拒；
-  `ttl` 默认 `10m`；白名单 `claw4j.tools.exec.allow` 默认空。
+前提：`approvers` 里要有别人（`ethan`、`approver-1`），发起人不能是审批人自己；`ttl` 默认 `10m`；`claw4j.tools.exec.allow` 默认空。
 
 ```bash
 curl -s --noproxy '*' -X POST localhost:8080/api/chat \
   -H 'Content-Type: application/json' -H 'X-Claw4j-User: t1' \
   -d '{"text":"请真的调用 Bash 工具执行 hostname（不要自己判断），把工具返回的内容贴给我"}'
-```
 
-- **判据**：正文**逐字**是这句，编号与库里那行一致：
-
-  > 这个动作没有执行，已经登记成一条审批请求（编号 67752b9d-d63e-4ee4-82b5-8a3631ae72ba）。现在不用重复发起；批准之后才会执行。
-
-  这句由框架给（`ApprovalPendingStop` 覆写了 `buildGeneration`），**模型没有第二次发言机会**——
-  所以断它等于断契约。别写成"断言模型说自己没执行"：那是模型的自述，它想怎么说都行。
-- **计数**：`Bash` 的 `ok` 不涨、**`blocked` 涨 1**。查 `outcome:error` 会拿到 404，别以为它没被拦。
-- **坑**：编号以库里那行为准。ADR-0053 之前模型有第二次发言机会、会"预判"被拦然后自己编一个很像的号；
-  现在文案由框架截断、编不出来了——但**旧库里那些行**仍然只有模型自述，别拿它们当反例。
-
-```bash
 docker exec claw4j-postgres psql -U claw4j -d claw4j \
   -c "select id, owner, tool_name, status, args_summary, frozen_plan from claw4j_run.approval_request order by requested_at desc limit 1"
 ```
 
+- **判据（待批）**：正文逐字是「这个动作没有执行，已经登记成一条审批请求（编号 …）。现在不用重复发起；批准之后才会执行。」这句由框架给，模型没有第二次发言机会，编号与库里那行一致。名字以库里那行为准，别信模型自述。
+- **计数**：`Bash/ok` 不涨、`Bash/blocked` 涨 1。查 `outcome:error` 会拿到 404，别以为它没被拦。
+- **`frozen_plan` 就是批准对象**：`{"cwd":"<仓库根>","command":"hostname"}`，执行前逐字符比，改一个字就按 approval mismatch 拒。`args_summary` 是给人看的摘要（`目录：… 命令：hostname`）。
+
 ```bash
 ID=<上一步查到的 id>
-
 curl -s --noproxy '*' "localhost:8080/api/approvals/$ID" -H 'X-Claw4j-User: ethan'
 curl -s --noproxy '*' -X POST "localhost:8080/api/approvals/$ID" \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: ethan' \
-  -d '{"approved":true}'
-```
+  -H 'Content-Type: application/json' -H 'X-Claw4j-User: ethan' -d '{"approved":true}'
 
-- **判据**：GET 回 `"status":"pending"`、`"expired":false`、`"allowAlways":true`；
-  POST 回 `{"verdict":"granted","detail":"已经批准，正在执行；结果会发回那段对话。"}`。
-- **`frozen_plan` 就是批准对象**：`{"cwd":"<仓库根>","command":"hostname"}`，执行前逐字符比，
-  改一个字就命不中、按 approval mismatch 拒。`args_summary` 是给人看的摘要（`目录：… 命令：hostname`）。
-
-```bash
 curl -s --noproxy '*' 'localhost:9090/actuator/metrics/claw4j.tool.calls?tag=tool:Bash&tag=outcome:ok'
-docker exec claw4j-postgres psql -U claw4j -d claw4j -c \
-  "select status, decision, consumed_at is not null as used, consumed_by from claw4j_run.approval_request where id='$ID'"
-docker exec claw4j-postgres psql -U claw4j -d claw4j -c \
-  "select seq, action, status, execution_id, approval_id from claw4j_run.audit_event where tool_name='Bash' order by seq"
-```
-
-- **判据（三处一起看）**：
-  - 库：`allowed | allow-once | t | ethan`——`consumed_by` 是**批准人**（V9 之后列注释也这么写的），不是执行者；
-  - 审计：两对事件。第一对 `blocked`（被拦那次，无编号还挂着），第二对 `execution_id=rerun:<ID>`、
-    `finished/succeeded` 那行带 `approval_id=<ID>`；
-  - 计数：`Bash/ok` 涨 1。
-- **批准即执行**：POST 之后框架照着冻结件自己跑，**不等模型重发**。会话里马上多一条
-  `[已执行] 工具 Bash 已经跑完了…精确结果：…ETHANBYANG-MB0…不要再跑一次`——主机名是真的，
-  模型全程没有再发一次工具调用。**怎么证明是框架跑的而不是模型重发的**：看审计第二对的
-  `execution_id`，它是 `rerun:<ID>`；模型重发会是一条新的随机 uuid。
-- **坑**：被拦那次在审计里是 `blocked`，**不是 `failed`**（2026-12-01 之前是 `failed`）。
-- **坑**：HTTP 通道看不到续跑那轮的回答（那是另一次模型调用，结果写进会话），判据是计数与库表。
-  要看那句话就查 `claw4j_session.ai_session_event` 的最后两条（`seq` 倒序），
-  一条是框架的待批文案，一条是 `[已执行] …` 的唤醒。
-- **坑**：**执行失败也算用掉**。失败时库仍是 `used=t`，唤醒文案变成
-  `[执行失败] …这次批准已经用掉，重试要重新发起审批。`，不会自动重跑——重试要重新发起一次请求。
-三档：`{"approved":true}` → `allow-once`；加 `"always":true` → `allow-always`；
-`{"approved":false,"reason":"…"}` → `denied` / `deny`，且 **`consumed_at` 为空**（拒绝没消费那张一次性凭证）。
-拒绝时 POST 回
-`{"verdict":"denied","detail":"已拒绝，工具 Bash 的这次操作不会执行。理由：…。那段对话已经收到这条结论。"}`，
-审计里只有被拦那一对 `blocked`、没有第二对——工具压根没被调用。
-
-```bash
 docker exec claw4j-postgres psql -U claw4j -d claw4j \
-  -c "select pattern, arg_pattern, source from claw4j_run.exec_allowlist order by created_at"
+  -c "select status, decision, consumed_at is not null as used, consumed_by from claw4j_run.approval_request where id='$ID'"
+docker exec claw4j-postgres psql -U claw4j -d claw4j \
+  -c "select seq, action, status, execution_id, approval_id from claw4j_run.audit_event where tool_name='Bash' order by seq"
 ```
 
-- **判据（`always`）**：POST 的 `detail` 会多一句「这条命令段已经持久放行，下次不再问。」——
-  只有真写进放行表才会说（写零条时它会说"没写进放行表，下次还会问"）；
-  `exec_allowlist` 多一行 `hostname | | allow-always`。
-- **验"下次不问"**：换一个人（`d1`）跑同一条 → 直接执行、`approval_request` **行数不变**。
-  放行表按可执行名、部署级共享，不按人。
-- **坑**：`pattern` 是 `hostname` 这类可执行名、`arg_pattern` 恒空，按名字不按路径（已知粒度）。
-- **坑**：`ask=always`，或命令落不进放行表（内联 / heredoc 的 pattern 是 `bash` / `cat`，等于放行一切）时 `always` 被拒（`409 not_applicable`、`allowAlways:false`），请求仍挂着；改点 `{"approved":true}` 只放行这次。
-- **坑（2026-12-01 实测）**：`allow-always` 那一单执行完，审计 `rerun:<ID>` 的 `finished` 行**不带
-  `approval_id`**（`allow-once` 的带）。原因不是漏写：批准那一刻就把这条命令段写进了放行表，
-  执行时放行表已经命中，走的是"常规放行"那条路，审批端口根本没参与，也就没有那一列可以填。
-  `execution_id` 里仍编着编号、反查得到。**这条不打算改**——要改得让放行表命中时也去问一次审批端口，
-  为一个审计字段动安全判定的顺序不划算。验审计就用 `allow-once`，或者改用 `execution_id like 'rerun:%'` 兜。
+- **判据（批了）**：GET 回 `"status":"pending"`、`"allowAlways":true`；POST 回 `{"verdict":"granted","detail":"已经批准，正在执行；结果会发回那段对话。"}`。之后三处一起看：库 `allowed | allow-once | used=t | consumed_by=ethan`（批准人，不是执行者）；审计两对——第一对 `blocked` 无编号，第二对 `execution_id=rerun:<ID>`、`finished` 那行带 `approval_id`；`Bash/ok` 涨 1。
+- **批准即执行**：POST 之后框架照着冻结件自己跑，不等模型重发。会话里多一条 `[已执行] …精确结果：…不要再跑一次`，主机名是真的。`execution_id=rerun:<ID>` 就是"框架跑的"的证据，模型重发会是新的随机 uuid。HTTP 通道看不到续跑那轮的回答，要看就查 `claw4j_session.ai_session_event` 的最后两条。
+- **三档**：`{"approved":true}` → `allow-once`；加 `"always":true` → `allow-always`；`{"approved":false,"reason":"…"}` → `denied`/`deny`，`consumed_at` 为空（拒绝不消费那张一次性凭证），审计只有一对 `blocked`。
+- **判据（`always`）**：`detail` 多一句「这条命令段已经持久放行，下次不再问」，`exec_allowlist` 多一行 `hostname | | allow-always`。换个人（`d1`）跑同一条 → 直接执行、审批表行数不变：放行表按可执行名、部署级共享，不按人。
+- **坑**：`pattern` 是可执行名、`arg_pattern` 恒空，按名字不按路径。`ask=always`，或命令落不进放行表（内联 / heredoc 的 pattern 是 `bash` / `cat`，等于放行一切）时，`always` 被拒（`409 not_applicable`、`allowAlways:false`），请求仍挂着。
+- **坑**：执行失败也算用掉——库仍是 `used=t`，唤醒文案变成 `[执行失败] …这次批准已经用掉，重试要重新发起审批。`，不会自动重跑。
+- **坑**：`allow-always` 那单执行完，审计 `rerun:<ID>` 的 `finished` 行不带 `approval_id`（`allow-once` 的带）。批准那一刻就写进了放行表，执行时常规放行命中、审批端口没参与，那一列没有东西可填。`execution_id` 里编着编号、反查得到，**不打算改**。验审计用 `allow-once`，或按 `execution_id like 'rerun:%'` 筛。
 
 ### C3 谁能批：资格与过期
 不用换实例（验过期加 `--claw4j.approval.ttl=60s`）。
@@ -1092,20 +1064,20 @@ for t in json.load(sys.stdin)["data"]:
 ### L1 链路形状：一轮问答就是一棵树
 
 - **判据**：一轮纯问答是 13 个 span（开 RAG 14 个），带工具的一轮 25–32 个。骨架自上而下：
-  `http post /api/chat → spring_ai chat_client → 七个 advisor（safe_guard / session_memory / agent_context / principal_memory / principal_dream / pii_redaction / [retrieval_augmentation] / disclosure_tool_calling）→ 每调一次模型一组（interrupt → simple_logger → call → chat <模型>）→ 每次工具一条 execute_tool <工具>（MCP 的下面再挂 mcp <server>）`。**advisor 与工具各自有名字**是要点：以前只有一个 `model.turn` 罩住整轮，看不出这一轮调了几次模型、谁在什么时候被调。
+  `http post /api/chat → spring_ai chat_client → 七个 advisor（safe_guard / session_memory / agent_context / principal_memory / principal_dream / pii_redaction / [retrieval_augmentation] / disclosure_tool_calling）→ 每调一次模型一组（interrupt → simple_logger → call → chat <模型>）→ 每次工具一条 execute_tool <工具>（MCP 的下面再挂 mcp <server>）`。**advisor 与工具各自有名字**是要点：否则看不出这一轮调了几次模型、谁在什么时候被调。
 - **坑**：条数随开关与工具次数变（关记忆少几条、RAG 关掉少 `retrieval_augmentation` 与 `claw4j.rag.retrieve`、工具调三次就多三条 `execute_tool`），判据是「那串 advisor 都在、模型与工具在对应的位置」，不是死认条数。导出是批量的，发完等 5–8 秒再查，早了 trace 还没发出去。
 
 ### L2 用户原话与这一轮的编号：挂在应用侧最外层 span 上
 
 - **判据**：`spring_ai chat_client` 上两个属性——`claw4j.query` 是用户原话（**进链路之前**那句，没被 advisor 改写过），`claw4j.execution.id` 与返回 JSON 的 `executionId` 逐字相同。
-- **用处**：`executionId` 是 trace 与 `audit_event` 之间**唯一的键**；原来挂在自建 `execution` span 上，删掉那层后挪到这里。
+- **用处**：`executionId` 是 trace 与 `audit_event` 之间**唯一的键**。
 - **坑**：① 想看你改写后的那句话，别看这里，看 `claw4j.prompt`（L3）；② 它落在 `chat_client` 而不是最外层的 `http post /api/chat`——`http` 那条是 Boot 的入口 span，从 observation 里够不到它，所以「根」按「应用自己最外层」算。
 
 ### L3 完整提示词：`chat <模型>` 上那一条
 
 - **判据**：最内层 `chat <模型名>` 有 `claw4j.prompt`，开头就是人设 `# 你是谁…`，末尾能看见工具清单与「需要的工具不在清单里就自己再检索一次」那句。同一条还挂着 `claw4j.prompt.chars`（**截断前的真实字符数**）与 `claw4j.prompt.messages` / `claw4j.prompt.history_messages`（见 L8）。
-- **截断**：超 4000 字符时**留头 1200 + 尾 2600**，中间写「省略 N 字符」，结尾注明全文多长（实测截断后是 3832 字符、真实 7527–8602 字符）。只留头是个坑：RAG 片段与历史都排在提问之前，一超上限就先被切掉「这次问了什么」——**实测过这个坑，才改成头 + 尾**。
-- **用处**：之前反复绕圈的那类问题——「为什么模型没检索工具」——到这一步就是二选一：提示词里根本没写、还是写了模型没照做。
+- **截断**：超 4000 字符时**留头 1200 + 尾 2600**，中间写「省略 N 字符」，结尾注明全文多长（实测截断后是 3832 字符、真实 7527–8602 字符）。只留头会先切掉提问：RAG 片段与历史都排在它前面，一超上限先没的就是「这次问了什么」。
+- **用处**：「为什么模型没检索工具」到这一步就是二选一：提示词里根本没写，还是写了它没照做。
 
 ### L4 这一轮披露了哪些工具 + token
 
@@ -1118,7 +1090,6 @@ for t in json.load(sys.stdin)["data"]:
 - **判据**：问一道**真需要想**的题（多步算术、要权衡的取舍），`chat <模型>` span 上出现 `claw4j.reasoning`，内容是模型思考原文（实测 546 字符），同一段的 `claw4j.prompt` 也在。
 - **坑**：
   - 简单题（「1+1」）思考常被跳过，属性缺失**不等于**通道坏——先确认这一轮到底产没产 `reasoning_content`，再判；
-  - 取法收在 `claw4j-model` 的 `ModelReasoning.of(response)`（一次 `instanceof`），agent 侧不认供应商类型，也没有反射。
 
 ### L6 日志 ↔ trace 闭环
 
@@ -1154,7 +1125,7 @@ grep -oE "\[[0-9a-f]{32},[0-9a-f]{16}\]" /tmp/claw4j.log | tail -3
 - **坑**：
   - 工具名在 span 名里是**烤串式**（`execute_tool query-sales`），与 `definition.name`（`querySales`）不同——按名字 grep span 时别拿驼峰去找。
   - `claw4j.tool.arguments` 只记参数，不记「模型为什么调它」；那是 `claw4j.reasoning` 的事（L5）。
-  - 这些 span 能出现在启动期，是因为 handler 在**注册表创建时**就装上了（`BeanPostProcessor`）。别再退回「等所有单例建完再装」的写法——那样启动期一条都不剩，而且不报错。
+  - 启动期就有 span，靠 handler 在**注册表创建时**装上（`BeanPostProcessor`）；改成「等所有单例建完再装」，启动期会一条不剩，而且不报错。
 
 ### L10 指标与资源属性：按约定名对得上
 
@@ -1164,7 +1135,7 @@ span 只能一条一条看，算不了「今天花了多少」。三样东西要
 curl -s --noproxy '*' 'localhost:9090/actuator/metrics/gen_ai.client.token.usage'
 ```
 
-- **token 直方图**：`gen_ai.client.token.usage` 必须有数（实测一轮三次模型调用 → `COUNT=6`、`TOTAL=27055`、`MAX=8993`）。标签是 `gen_ai.token.type=input|output` 与 `gen_ai.request.model`，**名字按 OTel GenAI 约定**，现成的看板能直接认。自家那个 `claw4j.model.tokens` 仍在，两者不是替代关系：一个算钱、一个做熔断。
+- **token 直方图**：`gen_ai.client.token.usage` 必须有数（实测一轮三次模型调用 → `COUNT=6`、`TOTAL=27055`、`MAX=8993`）。标签是 `gen_ai.token.type=input|output` 与 `gen_ai.request.model`，**名字按 OTel GenAI 约定**，现成的看板能直接认。自家 `claw4j.model.tokens` 仍在，两者不替代：一个算钱、一个做熔断。
 - **resource 三件套**：Jaeger 里点开任一 span 的 Process，应看到 `service.name` + `service.version` + `deployment.environment.name`。实测跑 classes 时 version 是 `dev`，打包后是 pom 版本；`environment` 不配就不写（空串等于告诉后端「这个环境叫空」）。
 - **流式首字延迟**：`/api/chat/stream` 这一轮会多一条 `claw4j.stream` span，挂 `claw4j.stream.first_chunk_ms`。实测一轮 `claw4j.stream` 17920ms、首字 17578ms——**模型那段 `chat` span 只有 800ms**，两者差的这一大截以前在 trace 上是空白。
 - **坑**：`capture-content=false` 时内容属性（prompt / reasoning / tool arguments / result）全部为空，但**结构与统计仍在**（`prompt.chars`、`messages`、`outcome` 都还在）。验收时别把「空的」当成「坏了」，先看配置。
@@ -1172,8 +1143,7 @@ curl -s --noproxy '*' 'localhost:9090/actuator/metrics/gen_ai.client.token.usage
 
 ### L11 Langfuse：同一批 span 的第二条出口
 
-Jaeger 回答「链路长什么样」，Langfuse 回答「这一轮问了什么、答了什么、花了多少」。两个出口并列：
-**配了哪个用哪个**，都配就各送一份（各挂一个 batch，队列互不相干）。
+Jaeger 看链路形状，Langfuse 看这一轮问了什么、答了什么、花了多少。两个出口并列：配了哪个用哪个，都配就各送一份。
 
 ```bash
 npx -y langfuse-lite serve        # :3000，数据在 ./.langfuse/lite.db，不校验 key
@@ -1188,73 +1158,28 @@ npx -y langfuse-lite serve        # :3000，数据在 ./.langfuse/lite.db，不�
   --claw4j.observability.langfuse.secret-key=sk-lf-local
 ```
 
-查 trace 不必点 UI，`langfuse-lite` 带 CLI：
-
 ```bash
-npx -y langfuse-lite observations                      # 最近的一批，看 input/output/token
+npx -y langfuse-lite observations                      # 最近一批，看 input/output/token
 npx -y langfuse-lite tree <trace_id>                   # 这一条的树
 npx -y langfuse-lite sql "SELECT name,type,input,output FROM observations"
 ```
 
-- **判据（树）**：顶上是根 span，`user` 与 `session` 在标题行上；下面是 `GENERATION`（带模型名与
-  `输入→输出 tok`）；工具是 `TOOL`，RAG 检索是 `RETRIEVER`。类型不对或没有类型时，Langfuse 会把它们
-  一律当普通 span，看不出是一次模型调用还是一次检索。
-- **流式也是一棵树**（票 11）：`/api/chat/stream` 一轮是**一条** trace——
-  `http post /api/chat/stream` 下面挂 `claw4j.stream` 与 `spring_ai chat_client` 两个兄弟，
-  后者再往下是那串 advisor。修复前三者曾各自成根（三段互不相干的 trace），判据就用这一条：
-  **一轮只能有一条 trace，根上要能看见这一问一答**。
-- **判据（内容）**：根 observation 的 `input` 是**用户原话**、`output` 是**最终答案**；generation 的
-  `input` 是拼完的提示词（人设 + 历史 + 注入资料）、`output` 是回答正文。
-- **判据（会话与用户）**：`session.id` / `user.id` 是 OTel 语义约定的标准名（Development），
-  而且**每一层 span 都带**——不是只写在根上。做法是 ChatClient 那一层把它们放进 baggage，
-  `SessionBaggageSpanProcessor` 在新 span 开始时拷成属性。OTel 的 session 约定原文本就要求
-  session id 出现在该 session 生命期内产生的**所有** span 上。`remoteFields` 留空，所以这两个键
-  只在本进程内传播，不会随出站请求发给 MCP server。
-- **坑①：trace 级 input/output 只读根 observation。** 根是 Boot 的 `http post /api/chat`，它自己
-  不带业务语义，所以由 ChatClient 那一层在 `onStart` 存下父 span、`onStop` 把问与答写回去
-  （`LlmContentObservationHandler#tagRoot`）。**症状**：trace 列表里 input/output 两列空着，而
-  generation 下面明明有内容——那是写错了层级，不是没写到。
-- **坑②：不写 `langfuse.observation.input/output`，generation 的输入输出就是 null。** Spring AI 只把
-  内容放进 observation context，不会变成 span 属性；社区那个 `ObservationFilter` 就是在补这一步。我们
-  在同一个 handler 里写，值与 `claw4j.*` 同源。
-- **坑③：摄取路径是 `/api/public/otel/v1/traces`，不是 `/v1/traces`。** 拼错的表现是 404 加一条
-  「导出失败」日志，看着像 Langfuse 没起来。
-- **坑④：不带 `x-langfuse-ingestion-version: 4`，v4 的数据模型最多延迟 10 分钟才可见。** 查得早就以为
-  没导进去。这个头我们恒带。
-- **边界**：`langfuse-lite` 不校验 key、也没有 prompt 管理 / 评估 / 看板 / 指标 API；那些要自托管真
-  Langfuse（7 个容器、约 980MB 镜像，官方建议 4 核 / 16GiB）。
+- **判据（树）**：顶上根 span 的标题行带 `user` 与 `session`；下面 `GENERATION` 带模型名与输入→输出 token，工具是 `TOOL`，RAG 检索是 `RETRIEVER`。类型不对时它们会退化成普通 span，看不出这一条是模型调用还是检索。
+- **判据（一轮一条 trace）**：`/api/chat/stream` 一轮也只有一条——`http post /api/chat/stream` 下挂 `claw4j.stream` 与 `spring_ai chat_client` 两个兄弟，后者再往下是那串 advisor。
+- **判据（内容）**：根 observation 的 `input` 是用户原话、`output` 是最终答案；generation 的 `input` 是拼完的提示词，`output` 是回答正文。`session.id` / `user.id` 每一层 span 都带（ChatClient 放进 baggage，新 span 开始时拷成属性），`remoteFields` 留空，所以不随出站请求发给 MCP server。
+- **坑**：trace 列表里 input/output 空着、generation 下面却有内容，是写错了层级——这两个字段只读根 observation，而根是 Boot 的 `http post /api/chat`，不带业务语义。
+- **坑**：摄取路径是 `/api/public/otel/v1/traces`，不是 `/v1/traces`；不带 `x-langfuse-ingestion-version: 4` 时数据最多延迟 10 分钟才可见。两处都表现为"看起来没导进去"。
+- **边界**：`langfuse-lite` 不校验 key，也没有 prompt 管理、评估、看板与指标 API；那些要自托管真 Langfuse（7 个容器、约 980MB 镜像）。
 
 ### L12 reactor 链上的上下文传播
 
-流式与工具异步走的是 Reactor。`publishOn` / `subscribeOn` / `flatMap` 每跨一次线程，ThreadLocal 里的
-`Context` 就丢一次——表现是子 span 自成一个根，与这一轮断成两条 trace。
+流式与工具异步走 Reactor，`publishOn` / `flatMap` 每跨一次线程，`Context` 就丢一次，表现是子 span 自成一根、与这一轮断成两条 trace。用的是官方库 `io.opentelemetry.instrumentation:opentelemetry-reactor-3.1`，`ContextPropagationOperator.create().registerOnEachOperator()` 一行装好，装配在 `ObservabilityAutoConfiguration#reactorContextPropagation`。
 
-用的是官方库，不是自己拼：
-
-```xml
-io.opentelemetry.instrumentation:opentelemetry-reactor-3.1:2.34.0-alpha
-```
-
-```java
-ContextPropagationOperator.create().registerOnEachOperator();   // 一行
-```
-
-装配在 `ObservabilityAutoConfiguration#reactorContextPropagation`，与容器同生共死（关闭时
-`resetOnEachOperator()`）。启动日志里有一行「reactor 上下文传播已开」。
-
-- **判据（单测）**：`ReactorPropagationTest#spanOnBoundedElasticKeepsParent`——`boundedElastic` 上新建的
-  span 与父同 trace、parent 指向父 span；`#resetRestoresBrokenPropagation`——注销后回到断开。
-- **判据（启动）**：日志里那行「reactor 上下文传播已开」出现；没出现就是没装上（provider 没建时它也不装）。
-- **不覆盖**：工具内部 `new Thread`、第三方客户端自己的线程池。官方库只 hook reactor 的 operator；
-  这两类要 `Context.wrap()` 或包装 Executor，另开票。
-- **代价**：该库整条 2.x 只有 alpha（稳定版停在 2021 年的 0.16.1，基线 api 0.16，不可用）；
-  OTel BOM 随之升到 1.68。理由与退场条件见 `docs/adr/0044-reactor-context-propagation.md`。
-- **别拿端到端当唯一证据**：现有路径里没有「链上再起线程」的场景，所以一轮流式的 span 数与修复前一样
-  （14 条），端到端只证明没有回归；真正证明传播生效的是上面那条单测与 ADR 里的探针结果。
+- **判据**：启动日志有「reactor 上下文传播已开」；`ReactorPropagationTest#spanOnBoundedElasticKeepsParent` 与 `#resetRestoresBrokenPropagation` 两条单测。
+- **不覆盖**：工具内部的 `new Thread`、第三方客户端自己的线程池。官方库只 hook reactor 的 operator，这两类要 `Context.wrap()` 或包装 Executor。
+- **别拿端到端当唯一证据**：现有路径里没有"链上再起线程"的场景，一轮流式的 span 数与修复前一样，端到端只证明没有回归。代价与退场条件见 `docs/adr/0044`。
 
 ### L13 LLM 指标：名字按 OTel GenAI 标准
-
-指标名不是随便起的，按 `open-telemetry/semantic-conventions-genai`：
 
 | 要什么 | 标准名 | 单位 |
 | --- | --- | --- |
@@ -1262,79 +1187,29 @@ ContextPropagationOperator.create().registerOnEachOperator();   // 一行
 | 单次 token 分布 | `gen_ai.client.inference.operation.input_tokens` / `output_tokens` | `{token}` |
 | 推理时长 | `gen_ai.client.inference.duration` | `s` |
 | 首 chunk 等待 | `gen_ai.client.inference.time_to_first_chunk` | `s` |
-| 成本 | **标准里没有**；Langfuse 认 `gen_ai.usage.cost` | USD |
+| 成本 | 标准里没有；Langfuse 认 `gen_ai.usage.cost` | USD |
 
-旧名 `gen_ai.client.token.usage` 已经不在新文档里，别再用。`gen_ai.client.operation` 是 Spring AI
-自己发的，不是标准名——我们没有改它，只并行发标准名。
-
-- **判据（指标在）**：`curl 127.0.0.1:9090/actuator/metrics/gen_ai.client.inference.duration`
-  有 COUNT/TOTAL/MAX，`baseUnit=s`；`.percentile` 的 `phi` 有 0.5/0.95/0.99；`.histogram` 的 `le`
-  是标准桶（0.01 … 60）。
-- **判据（成本）**：`langfuse-lite sql "SELECT name,total_cost FROM observations"` 里 generation 有值。
-  **价格要自己配**：`claw4j.observability.pricing.<模型>.input/output`，单位 `$/1M tokens`；
-  不配就不写 cost（写 0 会被读成「免费」）。
-- **坑**：Micrometer 的 `Timer` 单位固定 `seconds`，改不了；标准要 `s`，所以这两条时长指标用的是
-  `DistributionSummary` + `baseUnit("s")`。用 Timer 的话名字对、单位不对，按单位匹配的看板认不出。
-- **判据（Langfuse 首字，票 14）**：`langfuse-lite sql "SELECT name, completion_start_time FROM observations
-  WHERE type='GENERATION' ORDER BY start_time DESC LIMIT 3"` 里流式那一轮有值（ISO 8601）。
-  它写的是 `langfuse.observation.completion_start_time`——**OTel 标准里没有这个属性**，
-  标准只有 `gen_ai.client.inference.time_to_first_chunk` 那个指标；这一条是 Langfuse 的映射。
-  值来自 `FirstChunkTimes`：首块只有流式那一层看得见，靠 executionId 接力到 generation 的 `onStop`。
-  没收到任何分块就不写（写一个编出来的时刻比空着更坏）。
-- **坑（为什么不用 Reactor Context 传）**：`contextWrite` 只对**上游**可见，业务侧在 ChatModel 的
-  下游，读到的永远是 chat_client 那条 observation；实测过一遍（上游看到 `{k,k2}`、下游只看到 `{k2}`），
-  不是推测。
+- **判据**：`curl 127.0.0.1:9090/actuator/metrics/gen_ai.client.inference.duration` 有 COUNT/TOTAL/MAX、`baseUnit=s`，`.histogram` 的 `le` 是标准桶（0.01 … 60）。
+- **判据（成本）**：generation 上 `total_cost` 有值。价格要自己配（`claw4j.observability.pricing.<模型>.input/output`，单位 `$/1M tokens`）；不配就不写，写 0 会被读成"免费"。
+- **判据（Langfuse 首字）**：流式那一轮 generation 的 `completion_start_time` 有值（ISO 8601），写的是 `langfuse.observation.completion_start_time`。标准里没有这个属性，是 Langfuse 的映射；没收到任何分块就不写，编一个时刻比空着更坏。
+- **坑**：旧名 `gen_ai.client.token.usage` 已不在标准文档里，`gen_ai.client.operation` 是 Spring AI 自己发的定时器名。按这两个名字对，会对不上约定，别当成没采到。
+- **坑**：Micrometer 的 `Timer` 单位固定为秒且改不了，所以两条时长指标用 `DistributionSummary` + `baseUnit("s")`；用 `Timer` 名字对、单位不对。
 
 ## 一页速查
-| 验什么 | 问什么 / 做什么 | 主要判据 | 最容易踩的坑 |
+
+细节在正文对应小节，这里只回答"跑哪条、看什么"。
+
+| 类 | 跑什么 | 主要判据 | 最容易踩的坑 |
 | --- | --- | --- | --- |
-| 装配（A1/A2） | 只有那个工具/server 能答的一句话 | 计数从 404 变成 1.0 | 模型说"我调了"不算 |
-| 业务工具（B1） | 固定日期：某天到某天，华东成交额 | `128400` / 单日 `74400` + `querySales ok` | 问"上周"必然空——数据钉在 2026-11 |
-| 默认工具（B2） | 四句人话，不点工具名 | 结果对得上 + 对应工具计数涨 | 话里没网址就没有 `WebFetch`；路径不在边界目录 |
-| Skill（B3） | 按 `weekly-sales` 格式给固定区间的各区 | `185900` + `Skill ok` | 只问"口径"不会打开正文 |
-| 脚本（B4） | 用 `summarize` 处理 `sample.md` | 逐字相同 + `Bash ok` | 限制"三句以内"就验不了逐字 |
-| 子 Agent（B5） | 派 `weekly-digest` 写固定区间的周报 | 三区 + 185900 + `Task ok` | 白名单缺工具 → 首次委派才失败 |
-| 知识库（B6） | 条款细节 / 拼两份文档 / 查没有的数 | 数字出处都对；查不到说查不到 | 一个用户只问一条，别让记忆串了 |
-| 问人（B7） | 拿不定的事，让它给两个选项 | 挂起 → `answer` → 出现选项 | 三条命令要同一个 `Chat-Id`，不然 `/questions` 永远空；409=没在等 |
-| 检索（B8） | 问一句该有工具的话，查 `tool.search.*` | `result=hit` +1，无 `miss`/`error` | 顶满 `max-results` ≠ 翻得准 |
-| 看不见（C1） | 画像收到 messaging，问会不会跑脚本 | 答"没有这个能力"，计数 404 | 这不是"被拒" |
-| 命令审批（C2） | 跑白名单外的命令再批 | 正文逐字是框架文案 + 编号；`blocked` 涨 1；批后 `allowed/allow-once/consumed_by` + 审计 `rerun:<ID>` | 被拦记 `blocked` 不是 `error`；`allow-always` 那单审计不带 `approval_id` |
-| 资格（C3） | 自批 / 名单外 / 过期后点 | 403 / 403 / 409 | 名单先判，自批后判 |
-| 普通工具审批（C4） | 让它调 `approval_refund` 退款，再换人批 | 先挂起、`refunds.jsonl` 不动；批后多一行（带 pid）、`consumed_by` = 批准人 | 只读的 `approval_peek` 不该弹卡（审批表行数不变才是判据） |
-| 注入（C5） | 抓 127.0.0.1 / 让它原样贴返回 | 拒 / 剥离 | 模型说"有标记"不算 |
-| 掉线/超时/熔断（E1–E3） | 停 MCP、睡 40 秒、连调多次 | 启动 DOWN→恢复；超时但连接在；限额提示 | 运行期不走退避；慢 ≠ 掉线 |
-| 模型装配（F1） | 起实例看那四行日志 | 窗口来自模型行，`route`=provider/model | 别拿会话配置的窗口当准 |
-| 换家与冷却（F2/F3） | 模型名写错，三句连着问 | 每句都答出、备用 ok 与句数相等 | `model_not_found` 不按句数 1:1 涨：挨着问会跳，隔半分钟各打一次 |
-| 白名单与形状（F4/F5） | 故意写错再启动 | 启动失败并点名 | 不是静默跳过 |
-| 缓存命中（F6） | 查 `kind:cache-read` | 有数或 404 | 这是**模型侧前缀缓存**，跟语义缓存（D1）无关；新问必 404，同前缀连问才涨 |
-| 进度卡（G1） | 三步任务后查 `session_progress_cards` | `revision ≥ 2` + 状态推进 + 无 `activeForm` | 卡是给人看的，模型侧只有固定回话 |
-| 意图（G2） | 记「客户数」提醒，换 chat id 再问 | `fire_count` 1 → 冷却内仍 1 | 同一段对话凭上文就答，假过 |
-| 提示词预算（G3） | 3 万字人设起实例 | 一行 WARN、只一次、回答照常 | 先撞单段 20000，60000 是合计 |
-| 流式分帧（H1） | `/api/chat/stream`，curl 带 `-N` | 几十 chunk + 一个 done，拼起来是全文 | 不带 `-N` 看不出流 |
-| 命令走流式（H2） | 发 `/elevated` | 1 正文 + 1 done，`model.calls` 不涨 | 正文帧带 `finalChunk` 会丢正文 |
-| 工具走流式（H3） | 让它 Read 一个文件 | 工具计数 +1，流里无工具名/JSON | 长静默不是卡死 |
-| 忙与断流（H4/H5） | `lane-wait=0`、同一个 Chat-Id 并发两条；`stream-timeout` 写长文 | 一条忙话 + done；连接断、没有 done、HTTP 503 | lane 按对话排，换 Chat-Id 就不冲突；chunk=0 是首字没到，不是没断流 |
-| 审计四问（I1/I2） | 跑一轮，按 `executionId` 查 | 四行倒序、eventType 四种、毫秒时间、无 `runId` | 空字段整格省掉；"我记了"不算 |
-| 审计参数与翻页（I3/I4） | 三种冲突、坏 cursor、`limit=2` | 三个 400；`nextCursor` 是字符串、不重叠 | 空页 ≠ 没有审计 |
-| 审计幂等（I5） | 同一来源键插两次 | `0 1` → `0 0`，having 为空 | 手插不涨 `duplicates` |
-| 消息审计与编号（I6/I7） | `audit.messages=true` 后发一条；看工具行的 `toolCallId` | 进出各一条带假名；工具行 `sha256:` 打头，别的行没有 | 默认关是空页；编号不是原值，不许现编 |
-| 子 Agent 与指标（I8/I9） | 派 `weekly-digest` 后按 `subagent:…` 查；查五个 `claw4j.audit.*` | 自己的 `executionId`，工具行挂着；`write_errors`/`link_errors` 必须 404 | 父那轮不带子的行；404 = 0 |
-| 会话列表（J1） | 两用户各一句，`GET /api/sessions` | 只有自己的；无段后缀；最近在前 | 不按人过滤时两条都回来 |
-| 会话逐轮（J2） | `GET /api/sessions/{id}/messages` | 正序；`role` 只有两种；`hasMore` | id 带冒号正常，不用转义 |
-| 归属与稳定（J3） | 拿别人 id 查；再聊一句再列 | 404；同一条 id，2 条变 4 条 | 403 等于确认 id 存在 |
-| 短期记忆（K1/K2） | 同一段对话连问两句；换 chat id 再问"刚才" | 第二句接得上；换 id 后接不上 | 换用户也共享上文 = dm-scope 配错 |
-| 长期记忆（K3/K4） | 说"以后金额一律用人民币"，换 chat id 再问 | 落盘了、下次说得出来，且**没调** `MemoryView` | "只在本轮"也是合格答案；"我记住了"却没落盘才是失败 |
-| 记忆工具回归（K5） | `grep 'No ToolCallback found' 日志` | 0 条 | 之前这句在每个会话第一个动作上就出现 |
-| 索引超预算（K6） | 把 `MEMORY.md` 写到 7000 字（要真实文字） | 照常回答 + 自己说得出被截断 | 写成一串占位字＝没注入；标记在提示词里，日志里没有 |
-| 链路树（L1） | 开 `observability.enabled` + `endpoint`，发一轮 | 13 个 span，七个 advisor 各有名字，模型在最里层 | 条数随开关变；batch 导出，等 5–8 秒再查 |
-| 原话与编号（L2） | 看根 span `http post /api/chat` 的 tags | `claw4j.query` 是原话，`execution.id` 与返回 JSON 逐字相同 | 这是 trace 与审计之间唯一的键 |
-| 提示词（L3） | 看 `call` 上的 `claw4j.prompt` | 3300 字符上下、开头是人设、末尾有工具清单 | 超 4000 截断并注明原长度 |
-| 披露清单（L4） | 看 `chat <模型>` 上的 `tool.names` 与 `gen_ai.usage.*` | 十来个工具名 + 三档 token | 它不是检索结果，别当候选数 |
-| 思维链（L5） | 问多步推理题 | `call` 上有 `claw4j.reasoning` 原文 | 非思考模型永远没有；简单题会跳过思考 |
-| 日志闭环（L6/L7） | grep `[traceId,spanId]` 再反查 Jaeger；去掉参数再起 | 查得回同一条 trace；关掉后全是 `[,]` | observation 之外的日志天生没有 traceId |
-| RAG 与历史（L8） | 开 RAG 问知识库；同一 chat id 再问一句 | prompt 里有 `Source: Knowledge` + `[1] 文件 第 m 段`；`claw4j.rag.retrieve` 带 candidates/injected/top_score；`prompt.history_messages` 随轮次涨 | 历史条数是数出来的；截断只留头+尾 |
-| 工具与 MCP（L9） | 问成交额（本地工具）、问天气（MCP 工具）、读一个越界路径 | `execute_tool` 上有 `arguments`/`result`/`outcome`；失败那条 `status=ERROR` + `error.type`；MCP 下面有 `mcp <server>` | 文本型失败（`Error: …`）不抛异常，只按异常判会把失败记成成功 |
-| 指标与资源（L10） | 查 `gen_ai.client.token.usage`；点开任一 span 的 Process；跑一次 `/api/chat/stream` | 直方图有数；resource 三件套齐；`claw4j.stream.first_chunk_ms` 有值 | `capture-content=false` 时内容空但结构在；`gen_ai.client.operation` 不是约定名 |
-| Langfuse（L11） | 起 `langfuse-lite`，四项参数指过去，问一轮再 `langfuse-lite tree <trace_id>` | 树顶有 input/output + user/session；模型层是 GENERATION | trace 级 input 只读根；路径是 `/api/public/otel/v1/traces` |
-| reactor 传播（L12） | 跑 `ReactorPropagationTest`；看启动日志 | 单测两条绿；日志有「reactor 上下文传播已开」 | 裸线程与第三方池不覆盖；库只有 alpha |
-| LLM 指标（L13） | `curl 127.0.0.1:9090/actuator/metrics/gen_ai.client.inference.duration`；查 lite 的 `total_cost` 与 `completion_start_time` | 标准名 + `s`/`{token}`；`.percentile` 有 0.5/0.95/0.99；generation 有 cost；流式那一轮有首字时刻 | Timer 单位是 `seconds`，要用 DistributionSummary；价格不配就没有 cost；首字靠 executionId 接力，不走 Reactor Context |
+| 装配（A1–A4） | 只有那个工具 / server 能答的一句话；名单外的人提问 | 计数 404 → 1.0；`401`；启动日志里那行人设 | 模型说"我调了"不算；A3 要另起收紧名单的实例 |
+| 能力（B1–B8） | 固定日期问成交额；四句人话；按格式出周报；派子 Agent；问退款条款 | `128400` / 单日 `74400` / 周报 `185900` + 对应工具计数涨；出处带 `[N]` | 问"上周"必然空（数据钉在 2026-11）；`WebFetch` 要话里带网址 |
+| 权限（C1–C5） | 画像收窄后问脚本；跑白名单外命令再批；自批 / 名单外 / 过期 | 答"没有这个能力"且计数 404；`blocked` 涨 1、批后 `allowed/allow-once` + 审计 `rerun:<ID>`；403 / 403 / 409 | 被拦记 `blocked` 不是 `error`；`allow-always` 那单审计不带 `approval_id` |
+| 干扰（D1/D2） | 同一句问两次；问"上周" | 第二次 `模型调用` 不涨、回答一字不差；"上周"必然空 | 缓存命中会让计数全不涨，别当成能力没生效 |
+| 故障（E1–E3） | 停 MCP 再起；睡 40 秒；连调多次 | 启动 `DOWN(15 秒后重试)` → 恢复；30 秒左右 500 但连接还在；限额提示 | 运行期不走退避；慢 ≠ 掉线 |
+| 模型层（F1–F6） | 起实例看四行日志；模型名写错连问三句 | 窗口来自模型行；每句都答出、备用 `ok` 与句数相等 | `model_not_found` 不按句数 1:1 涨：挨着问会跳，隔半分钟各打一次 |
+| 自管理（G1–G3） | 三步任务后查 `session_progress_cards`；记提醒再换 chat id；3 万字人设起实例 | `revision ≥ 2`；`fire_count` 1；一行 WARN、只一次 | 同一段对话凭上文就答，这条会假过；先撞单段 20000 |
+| 流式（H1–H5） | `curl -N` 发一轮；发 `/elevated`；同 Chat-Id 并发两条 | 几十 chunk + 一个 `done`；1 正文 + 1 `done`；一条忙话 + `done` | 不带 `-N` 看不出流；lane 按对话排，换 Chat-Id 就不冲突 |
+| 审计（I1–I9） | 跑一轮按 `executionId` 查；三种冲突参数；同一来源键插两次 | 四行倒序、四种 `eventType`、无 `runId`；三个 400；`0 1` → `0 0` | 空字段整格省掉；空页 ≠ 没有审计 |
+| 会话读侧（J1–J3） | 两用户各一句再列；拿别人的 id 查 | 只有自己的；404；同一条 id 不变 | 403 等于确认 id 存在 |
+| 记忆（K1–K6） | 连问两句；说"以后金额一律用人民币"再换 chat id | 接得上；落盘、下次说得出来且没调 `MemoryView` | "只在本轮"也是合格答案；"我记住了"却没落盘才是失败 |
+| 可观测（L1–L13） | 开 `observability` 发一轮查 Jaeger；起 `langfuse-lite` 看同一棵树 | 七个 advisor 各有名字；`claw4j.query` 是原话；`tool.names` 是发出去的清单 | trace 级 input 只读根；`capture-content=false` 只剩结构 |
