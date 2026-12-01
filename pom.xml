@@ -24,6 +24,9 @@
         <!-- 模型层（ADR-0035）：目录、路由、失败分类、冷却与用量。只依赖 core——
              agent 拿它的 ChatModel 去组 ChatClient，反方向不成立。 -->
         <module>claw4j-model</module>
+        <!-- 观测（ADR-0056）：span / 指标 / 日志 / 质量评分的落点。比 toolaccess 多一条边——
+             它要认 model 的 CacheUsage 与 ModelRole，因为「用了哪个模型、省了多少缓存」是 span 属性。 -->
+        <module>claw4j-observability</module>
         <module>claw4j-agent</module>
         <module>claw4j-channel</module>
         <module>claw4j-rag</module>
@@ -75,6 +78,10 @@
         <micrometer-tracing.version>1.5.6</micrometer-tracing.version>
         <lark-oapi.version>2.8.7</lark-oapi.version>
         <archunit.version>1.5.1</archunit.version>
+        <!-- 两个 okhttp 共用的 okio：OTLP 的 sender 要 3.18.1，spring-ai-openai 的 4.12.0 只带
+             3.6.0。谁赢取决于深度，搬家之后 3.6.0 赢了，症状是 NoSuchMethodError: Okio.socket。
+             理由与实测写在 dependencyManagement 里那条注释上（ADR-0056）。 -->
+        <okio.version>3.18.1</okio.version>
         <maven-enforcer.version>3.6.3</maven-enforcer.version>
         <!-- 显式写出来是因为下面要为它加配置：本项目不继承 spring-boot parent，
              插件版本在 pluginManagement 里没有版本就解析不出来（构建直接失败）。
@@ -125,6 +132,26 @@
                 <groupId>io.micrometer</groupId>
                 <artifactId>micrometer-tracing-bridge-otel</artifactId>
                 <version>${micrometer-tracing.version}</version>
+            </dependency>
+            <!--
+              okio 钉在 3.18.1（2026-12-01，ADR-0056 搬家时暴露）。classpath 上同时有两个
+              okhttp：`spring-ai-openai` 带的 4.12.0（编译期）与 OTLP 那个 sender 带的
+              `okhttp-jvm` 5.5.1（运行期），后者要 `okio-jvm` 3.18.1，而 4.12.0 只带 3.6.0。
+              谁赢取决于**深度**——观测搬进独立模块后 exporter 的层级深了一格，3.6.0 于是压过
+              3.18.1，现象是 `NoSuchMethodError: okio.Okio.socket(java.net.Socket)`：
+              一段 span 都发不出去，堆栈里只看得见 okhttp，看不出是版本打架。
+
+              显式条目压过任何 import，所以两个 okhttp 都能拿到 3.18.1（3.x 内二进制兼容）。
+            -->
+            <dependency>
+                <groupId>com.squareup.okio</groupId>
+                <artifactId>okio</artifactId>
+                <version>${okio.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.squareup.okio</groupId>
+                <artifactId>okio-jvm</artifactId>
+                <version>${okio.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.springframework.boot</groupId>

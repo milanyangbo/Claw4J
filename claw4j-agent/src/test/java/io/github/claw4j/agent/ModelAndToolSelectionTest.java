@@ -1,6 +1,6 @@
 package io.github.claw4j.agent;
 
-import io.github.claw4j.agent.observability.MeteredToolIndex;
+import io.github.claw4j.observability.MeteredToolIndex;
 import io.github.claw4j.toolaccess.HybridToolIndex;
 import io.github.claw4j.toolaccess.ToolDescriptionTranslator;
 import io.github.claw4j.toolaccess.TranslatedVectorIndex;

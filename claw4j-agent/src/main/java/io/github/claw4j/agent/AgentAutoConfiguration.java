@@ -13,7 +13,7 @@ import io.github.claw4j.agent.channel.ConversationDelivery;
 import io.github.claw4j.model.config.ModelConfiguration;
 import io.github.claw4j.model.config.ModelProperties;
 import io.github.claw4j.agent.observability.MeteredToolCallback;
-import io.github.claw4j.agent.observability.MeteredToolIndex;
+import io.github.claw4j.observability.MeteredToolIndex;
 import io.github.claw4j.tool.untrusted.UntrustedToolCallback;
 import io.github.claw4j.agent.persona.AgentProperties;
 import io.github.claw4j.agent.persona.BuiltinPersona;
@@ -791,7 +791,7 @@ public class AgentAutoConfiguration {
                                ObjectProvider<io.github.claw4j.domain.port.MessageAudit> messageAudit,
                                ObjectProvider<ObservationRegistry> observations,
                                ObjectProvider<io.micrometer.core.instrument.MeterRegistry> meters,
-                               ObjectProvider<io.github.claw4j.agent.observability.quality.QualityEvaluation> quality) {
+                               ObjectProvider<io.github.claw4j.observability.quality.QualityEvaluation> quality) {
         // 投递走 ObjectProvider 而不是直接注入：没配推送实现时它是缺席而不是失败，
         // 门照常住着，只是结果只从请求里回去（ADR-0027：没有一个可推的地址就不推）。
         // 额度不在这条链上了——它是目标的属性（ADR-0027 决定五）。

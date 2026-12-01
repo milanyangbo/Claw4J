@@ -1,7 +1,7 @@
 package io.github.claw4j.app;
 
 import io.github.claw4j.agent.AgentAutoConfiguration;
-import io.github.claw4j.agent.observability.MeteredToolIndex;
+import io.github.claw4j.observability.MeteredToolIndex;
 import io.github.claw4j.toolaccess.HybridToolIndex;
 import io.github.claw4j.toolaccess.NamespacedToolIndex;
 import io.github.claw4j.toolaccess.RuleToolIndex;

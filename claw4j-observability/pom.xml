@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.claw4j</groupId>
+        <artifactId>claw4j</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>claw4j-observability</artifactId>
+    <name>Claw4J :: Observability</name>
+    <description>这一轮跑下来的东西以什么形状被记录：span、指标、日志、质量评分的落点，见 ADR-0056</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.github.claw4j</groupId>
+            <artifactId>claw4j-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!--
+          模型层（ADR-0056 第 4 条）：CacheUsage / ModelRoles / ModelRole / ModelReasoning。
+          「这一轮用了哪个模型、省了多少缓存、推理到了哪一档」本身就是 span 属性，
+          所以这条边是必须的——与 toolaccess 不同，它不认识 model。
+        -->
+        <dependency>
+            <groupId>io.github.claw4j</groupId>
+            <artifactId>claw4j-model</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- ChatClient / ChatModel 的 observation context，span 属性从这些对象上取。 -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-client-chat</artifactId>
+        </dependency>
+        <!-- 工具的 observation context（ToolCallingObservationContext）与 ToolIndex 的计量包装。 -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-tool-search-advisor</artifactId>
+        </dependency>
+        <!-- 质量评分那一路用到的 Evaluator 与 Document。 -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-rag</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter</artifactId>
+        </dependency>
+        <!-- @AutoConfiguration / ConditionalOnProperty / @ConfigurationProperties 的绑定。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+
+        <!--
+          trace 导出（P14）。**版本由根 pom 的 opentelemetry-bom 管**，这里不写 <version>。
+          三个 jar 分工：sdk 出 provider / sampler / processor；exporter-otlp 是远端那一个
+          （它的运行时依赖只带 exporter-sender-okhttp，所以只能走 HTTP）；exporter-logging 是
+          控制台那一个（走 JUL，所以要 jul-to-slf4j 的桥，见 ADR-0054）。
+        -->
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-sdk</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-exporter-otlp</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-exporter-logging</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>jul-to-slf4j</artifactId>
+        </dependency>
+        <!--
+          reactor 链的上下文传播：官方 library instrumentation，用起来只有一行
+          `ContextPropagationOperator.create().registerOnEachOperator()`（ADR-0044）。
+        -->
+        <dependency>
+            <groupId>io.opentelemetry.instrumentation</groupId>
+            <artifactId>opentelemetry-reactor-3.1</artifactId>
+            <version>${opentelemetry-instrumentation.version}</version>
+        </dependency>
+        <!-- Spring AI 的每条 observation 变成 span，走 bridge 的 OtelTracingObservationHandler。 -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing-bridge-otel</artifactId>
+        </dependency>
+        <!-- MeterRegistry / ObservationRegistry：工具与模型的计量出口。 -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

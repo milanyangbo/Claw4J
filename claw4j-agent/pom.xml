@@ -31,6 +31,16 @@
             <version>${project.version}</version>
         </dependency>
         <!--
+          观测（ADR-0056）：span / 指标 / 日志 / 质量评分的落点。方向是 agent → observability，
+          反过来不成立。工具的计量包装留了一个在本模块（`MeteredToolCallback`），
+          因为它同时写审计事件，而审计在 agent——ADR-0056 第 3 条记的就是这笔账。
+        -->
+        <dependency>
+            <groupId>io.github.claw4j</groupId>
+            <artifactId>claw4j-observability</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!--
           模型层（ADR-0035）。agent 只拿一个 ChatModel 去组 ChatClient，不认识供应商与路由细节。
           `spring-ai-deepseek` / `spring-ai-openai` 随这条边传递进来，本模块不再自己声明。
         -->
@@ -190,65 +200,13 @@
         </dependency>
 
         <!--
-          trace 导出（P14）。**版本由根 pom 的 opentelemetry-bom 管**，这里不写 <version>。
+          trace 导出、控制台 span 出口、reactor 上下文传播、tracing bridge 这一整套随
+          `claw4j-observability` 搬走了（ADR-0056），本模块靠传递依赖拿到。**不再在这里
+          重复声明**：同一个坐标两处写版本口径，迟早会只改一处。
 
-          为什么不在这一层写版本：只给直接依赖钉 1.35.0 压不住传递依赖（sdk-logs、
-          exporter-otlp-common、exporter-sender-okhttp、sdk-extension-autoconfigure-spi
-          仍按 Boot BOM 的 1.62.0 解析），而 1.62.0 的 jar 本地一个都没有，离线构建直接红。
-          整份 BOM 只能放在根 pom（app 也要用到这两个构件，模块内的管理不往下传）。
-
-          两个 jar 都要显式声明：
-          - opentelemetry-sdk：provider / sampler / batch processor。
-          - opentelemetry-exporter-otlp：OTLP 那一个。它的运行时依赖只带
-            `exporter-sender-okhttp`（HTTP），没有 gRPC sender——所以只能走 HTTP，
-            见 OtelRunTracer 的类注释。
+          本模块的 `ObservabilityTest` 仍然直接用得到 OTel 与 micrometer-tracing（它验的是
+          「装配出来的 provider 是不是这个形状」），那些类由上面那条传递边提供。
         -->
-        <dependency>
-            <groupId>io.opentelemetry</groupId>
-            <artifactId>opentelemetry-sdk</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.opentelemetry</groupId>
-            <artifactId>opentelemetry-exporter-otlp</artifactId>
-        </dependency>
-        <!--
-          控制台出口：官方那个把每条 span 打到日志的 exporter（票 01）。
-          它走 java.util.logging 而不是 SLF4J，所以要配 jul-to-slf4j 的桥，否则输出绕开
-          logback 的前缀与格式，变成 JUL 那套两行中文。版本仍由根 pom 的 opentelemetry-bom 管。
-        -->
-        <dependency>
-            <groupId>io.opentelemetry</groupId>
-            <artifactId>opentelemetry-exporter-logging</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.slf4j</groupId>
-            <artifactId>jul-to-slf4j</artifactId>
-        </dependency>
-        <!--
-          reactor 链的上下文传播：官方 library instrumentation，用起来只有一行
-          `ContextPropagationOperator.create().registerOnEachOperator()`（ADR-0044）。
-          它替我们覆盖 `publishOn` / `subscribeOn` / `flatMap` 这类跨线程，不再靠「进线程池
-          手抓一次当前 span」。整条 2.x 只有 -alpha，原因与退场条件写在 ADR 里。
-        -->
-        <dependency>
-            <groupId>io.opentelemetry.instrumentation</groupId>
-            <artifactId>opentelemetry-reactor-3.1</artifactId>
-            <version>${opentelemetry-instrumentation.version}</version>
-        </dependency>
-        <!--
-          tracing 那一层：Spring AI 的每条 observation 变成 span，走 bridge 的
-          `OtelTracingObservationHandler`，不再自己写一个 handler。它带进
-          `micrometer-tracing`（Tracer / Span 抽象），版本在根 pom 钉在 1.5.6——
-          那一版要 otel 1.49，与上面 opentelemetry-bom 一致。
-        -->
-        <dependency>
-            <groupId>io.micrometer</groupId>
-            <artifactId>micrometer-tracing</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.micrometer</groupId>
-            <artifactId>micrometer-tracing-bridge-otel</artifactId>
-        </dependency>
 
         <dependency>
             <groupId>org.springframework.boot</groupId>

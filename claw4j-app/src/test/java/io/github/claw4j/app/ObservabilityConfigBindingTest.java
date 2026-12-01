@@ -1,6 +1,6 @@
 package io.github.claw4j.app;
 
-import io.github.claw4j.agent.observability.ObservabilityProperties;
+import io.github.claw4j.observability.ObservabilityProperties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Bindable;

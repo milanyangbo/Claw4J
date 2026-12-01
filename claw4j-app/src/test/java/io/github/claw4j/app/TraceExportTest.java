@@ -1,8 +1,8 @@
 package io.github.claw4j.app;
 
 import com.sun.net.httpserver.HttpServer;
-import io.github.claw4j.agent.observability.ObservabilityProperties;
-import io.github.claw4j.agent.observability.ObservabilityAutoConfiguration;
+import io.github.claw4j.observability.ObservabilityProperties;
+import io.github.claw4j.observability.ObservabilityAutoConfiguration;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterEach;
