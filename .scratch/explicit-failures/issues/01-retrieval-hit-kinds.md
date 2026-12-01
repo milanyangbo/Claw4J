@@ -1,47 +1,61 @@
 # 票 01：检索命中分三档，零命中时知识型问题必须说无法核实
 
 **裁决**：ADR-0058（`docs/adr/0058-dependency-failures-visible-to-model.md`）
-**Status:** open
+**Status:** resolved
 
 ## 现状（要改的就是这几行）
 
-- `RagAutoConfiguration:338` 用框架的 `ContextualQueryAugmenter` + `allowEmptyContext(true)`。
+- `RagAutoConfiguration` 原来用框架的 `ContextualQueryAugmenter` + `allowEmptyContext(true)`。
   它只判「上下文空不空」，区分不出「这一段确实没写」「相似度低于 `min-similarity` 被挡」。
 - `RagAutoConfiguration.DEFAULT_ANSWER_USAGE` 第 5 条：**「资料与问题无关，就忽略它，按你平时的
   方式回答，不要提"资料里没有"」**。这条为闲聊而设，却把政策类问题一起放行了。
 - `VectorStoreDocumentRetriever.similarityThreshold(minSimilarity())` 挡掉的结果在注入侧不留痕迹。
 
-## 要做的事
+## 做完的样子
 
-1. 新增命中判定 `KnowledgeHitKind`：`HIT` / `LOW_SCORE` / `NONE`。
-   输入是检索回来的 Document 列表（带相似度）与 `min-similarity`、以及一条新的 `low-score-floor`。
-2. 写自己的 `QueryAugmenter`（`BiFunction<Query, List<Document>, Query>` 的 `augment`），
-   替换框架那个。三档各一套「用法」，拼装仍只在 `promptTemplate` 一处做。
-3. 零命中时的用法分两类问题：
-   - 知识型（政策、价格、流程、时限、条款）：必须说明这一轮没查到依据、无法核实，建议人工确认；
-   - 闲聊：照常回答，不提检索。
-4. 三套用法都可配（`claw4j.rag.answer.*`），默认即上面的文本。
-5. 零命中与低分各给一个 counter（`claw4j.rag.retrieval.hits`，标签 `outcome`、`engine`）——
-   否则"被挡住了多少"永远只能靠日志数。
+1. `KnowledgeHitKind`（`rag/retrieval`）：`HIT` / `LOW_SCORE` / `NONE`。取**最高分**判档，
+   拿不到分数时按 HIT（"没给分"不是"分很低"）。低分线配了才判——融合分与重排分量纲不同，
+   给一个通用阈值等于在不知道刻度的尺子上画刻度。
+2. `ExplicitQueryAugmenter`（`rag` 根包）：实现框架的 `QueryAugmenter`，`mutate()` 只换 text，
+   history 与 context（装着身份）原样带过去。三档三套「用法」，拼装仍只在 `RagAutoConfiguration.wrap`
+   一处做。
+3. 零命中那套分两类问题：闲聊照常且不许提检索；政策/价格/流程/时限/条款/资质必须说「无法核实」
+   并建议人工确认，且禁止用记忆里的旧数字作答。
+4. `RagProperties.Answer` 加 `low-score-floor`（默认空 = 不判低分档），yml 里带注释。
+5. 指标：`claw4j.rag.injected` / `empty_recall` / `top_score` 与 span 上的 `scores` 本来就有，
+   这一票没再加新指标——重复记一份只会让"哪个数是真的"多一个候选。
 
 ## TDD 用例清单
 
-| 判什么 | 用例 | 先红的样子 | 状态 |
-| --- | --- | --- | --- |
-| 有命中且分数够：判 HIT | `KnowledgeHitKindTest#hitWhenTopScoreReachesThreshold` | 类不存在 | ❌ |
-| 有命中但最高分低于阈值：判 LOW_SCORE，不是 NONE | `KnowledgeHitKindTest#lowScoreIsNotNone` | 只剩"空/非空"两档时这条红 | ❌ |
-| 零命中：判 NONE | `KnowledgeHitKindTest#noneWhenNoDocuments` | 同上 | ❌ |
-| 零命中 + 知识型问题：注入的话术要求"无法核实、建议人工确认" | `ExplicitQueryAugmenterTest#knowledgeQuestionWithoutHitsMustSayUnverifiable` | 现在注入的是"按你平时的方式回答，不要提资料里没有"，断言直接红 | ❌ |
-| 零命中 + 闲聊：不要求核实，也不提检索 | `ExplicitQueryAugmenterTest#chitchatWithoutHitsIsNotHijacked` | 一刀切改成"必须说无法核实"时这条红（防过度纠正） | ❌ |
-| 低分命中：要求对政策与数字说明依据不足 | `ExplicitQueryAugmenterTest#lowScoreAsksForHedgedClaims` | 现在低分与高分注入完全一样 | ❌ |
-| 端到端：库里没有这份政策时，回答里出现"无法核实/建议人工"而不是具体天数 | `RagZeroHitTest#missingPolicyIsNotAnsweredFromMemory` | 现在会给出训练记忆里的天数 | ❌ |
-| 端到端：问"你好"时知识库为空，回答照常 | `RagZeroHitTest#greetingWithEmptyIndexStillAnswers` | 粗粒度改动后这条红 | ❌ |
+| 判什么 | 用例 | 状态 |
+| --- | --- | --- |
+| 一段都没有 → NONE | `KnowledgeHitKindTest#noneWhenNoDocuments` | ✅ |
+| 没配低分线：有命中一律 HIT | `KnowledgeHitKindTest#hitWhenNoFloorConfigured` | ✅ |
+| 最高分过线 HIT、差一点 LOW_SCORE（不是 NONE） | `KnowledgeHitKindTest#lowScoreIsNotNone` | ✅ |
+| 取最高分而不是第一条 | `KnowledgeHitKindTest#topScoreWins` | ✅ |
+| 一条分数都没有时按 HIT，不读成零分 | `KnowledgeHitKindTest#missingScoresAreNotZero` | ✅ |
+| 有命中：资料照常注入，还是原来那套用法 | `ExplicitQueryAugmenterTest#hitsKeepTheExistingUsage` | ✅ |
+| 零命中：写明没查到，并要求对政策类问题说无法核实 | `ExplicitQueryAugmenterTest#noHitsAsksForUnverifiableInsteadOfGuessing` | ✅ |
+| 零命中但问的是闲聊：不要求核实，也不许提检索 | `ExplicitQueryAugmenterTest#noHitsDoesNotHijackChitchat` | ✅ |
+| 低分命中：还能引用，但政策与数字要说依据不足 | `ExplicitQueryAugmenterTest#lowScoreAsksForHedgedClaims` | ✅ |
+| 没配低分线：0.52 也算命中 | `ExplicitQueryAugmenterTest#withoutFloorEverythingCountsAsHit` | ✅ |
+| 改写只动 text：历史与上下文原样带过去 | `ExplicitQueryAugmenterTest#historyAndContextArePreserved` | ✅ |
+| 端到端：库里没有这份政策时，回答出现"无法核实" | — | ⏳ |
+| 端到端：知识库为空时问"你好"，回答照常 | — | ⏳ |
+
+两条端到端没写：它们要真模型按指令行动，单测保证不了模型的行为，只能保证"它收到的输入里有那句
+指令"（上表第 6–9 条已经钉住这件事）。要验行为得用真实 key 跑一轮对照，那是验收动作，不进回归。
 
 ## 缺口
 
-- 「知识型 vs 闲聊」的判定放在模板里（让模型自己分），不做前置分类器：分类器要多一次调用，
+- **三套用法是常量，不是配置项**（与原计划的偏差）：原想开 `no-hit-instructions` /
+  `low-score-instructions` 两个键，但那样要多两个配置键加一份花括号校验，而行为还没在真实
+  问题分布上验过。等行为定了再开，避免"先开一堆键、每套都要维护"。
+- 「知识型 vs 闲聊」由模型自己分（一条模板里写两句），不做前置分类器：分类器要多一次调用，
   且在"库挂了"这种它自己也不确定的时刻最容易错。
-- 相似度分数的来源要核：PgVector 的 distance 与 `similarityThreshold` 的口径不同，
-  低分档的判据必须以**检索器实际用的那个分数**为准，这条在实现时先用真库测一次再定阈值。
-- 框架升级风险：`ContextualQueryAugmenter` 不再用之后，注入路径归本仓维护；
-  框架若换掉 `Query`/`Document` 的形状，这里要跟。
+- `min-similarity` 默认值没动：先让"被挡住"可见，再谈调参。
+
+## 复核
+
+复核：2026-12-01 `./scripts/verify.sh` —— 13 个模块 BUILD SUCCESS，失败 0 / 错误 0 / 跳过 0；
+`claw4j-rag` 13 个测试文件、单文件最多 26 个方法、行覆盖率 88.4%（上一版 87.6%）。
