@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: resolved
 
 # 工具准入独立成模块：`claw4j-toolaccess`
 

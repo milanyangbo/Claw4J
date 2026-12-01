@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class TurnSlots {
 
-    /** 拒绝计数。标签只有一个 {@code reason}，值目前只有 {@code concurrency}。 */
+    /** 拒绝计数。标签只有一个 {@code reason}，值有两个：{@code concurrency} 与 {@code quota}。 */
     public static final String REJECTED = "claw4j.turn.rejected";
 
     /**

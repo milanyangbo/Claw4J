@@ -98,16 +98,22 @@ cp claw4j-app/src/main/resources/application-local.yml.example \
 | 版本 | 在哪 | 建什么 | 谁在用 |
 | --- | --- | --- | --- |
 | `V1` `V2` | `claw4j-example-sales` | 业务表与种子（`business`） | 示例插件自己的工具 |
-| `V3` | `claw4j-agent` | 会话八张表（`claw4j_session`）：框架的 `ai_session` / `ai_session_event`，加我们的 `session_nodes` / `conversations` / `session_windows` / `session_conversations` / `session_progress_cards` / `standing_intents` | `agent.session` / `agent.goal` / `agent.progress` / `agent.intent` / `channel.kernel` |
+| `V3` | `claw4j-agent` | 会话八张表（`claw4j_session`）：框架的 `ai_session` / `ai_session_event`，加我们的 `session_nodes` / `conversations` / `session_windows` / `session_conversations` / `session_progress_cards` / `standing_intents` | `agent.session` / `agent.progress` / `agent.intent` / `channel.kernel` |
 | `V4` | `claw4j-agent` | 知识库的文件账 `source` 与索引身份 `index_meta`（`claw4j_rag`；块与向量在框架建的 `vector_store` 里）+ `vector` / `pg_trgm` 扩展 | `claw4j-rag` |
-| `V5` | `claw4j-agent` | 审批 / 定时任务 / 审计流水 / 执行决策事实 / exec 白名单 / 假名密钥（`claw4j_run`） | `agent.approval` / `agent.schedule` / `agent.audit` / `agent.exec` |
+| `V5` | `claw4j-agent` | 审批 / 定时任务 / 审计流水 / 执行决策事实 / exec 白名单 / 假名密钥（`claw4j_run`） | `governance.approval` / `agent.schedule` / `governance.audit` / `agent.exec` |
 | `V6` | `claw4j-agent` | 入站队列（`claw4j_channel`） | `channel.kernel` / `agent.channel` |
+| `V7` `V8` | `claw4j-toolaccess` | 工具索引与译文表（`claw4j_tool`） | `toolaccess` 里读写它们的那几个类 |
+| `V9` | `claw4j-governance` | 账号级 token 额度账本 `agent_usage_window`（`claw4j_run`） | `governance.quota` |
 
-**脚本不跟着代码分模块。** `V4` 建的是 `claw4j-rag` 的 schema，但文件留在 `claw4j-agent` 的迁移序列里：
-Flyway 的版本号是全局一条线，把 V4 拆到另一个 jar 之后，"先只部署 agent、后来才加 rag"的库里
-V4 会变成 out-of-order，默认直接报错。脚本集中、代码分模块，两边不冲突。
+**新迁移跟归属走，已经跑过的不搬。** 判据是下一节那一句：谁读这张表，DDL 就放在谁的模块里。
+`V7` / `V8` 随工具准入搬进了 `claw4j-toolaccess`，`V9` 直接长在 `claw4j-governance`。
+例外是 `V4`：它建的是 `claw4j-rag` 的 schema，文件却留在 `claw4j-agent`——因为已经执行过，
+搬一次等于让已部署的库下次启动报校验和不匹配（ADR-0057 的「不搬迁移」）。
 
-**这六份是基线，不是历史。** 四轮合并：
+Flyway 的版本号仍是全局一条线：把 `V4` 拆到另一个 jar 之后，"先只部署 agent、后来才加 rag"的库里
+它变成 out-of-order，默认直接报错。**版本号全局唯一是硬约束，文件在哪个 jar 里不是。**
+
+**这九份是基线，不是历史。** 四轮合并：
 
 - 2026-11-09：把 `claw4j-agent` 侧二十几个迁移按 schema 合成五份。那一轮的大半内容在
   反复改同一批表，而 `agent_run` / `agent_step` / `agent_run_delivery` 三张表与 `audit_trail` 视图

@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: resolved
 
 # 观测独立成模块：`claw4j-observability`
 

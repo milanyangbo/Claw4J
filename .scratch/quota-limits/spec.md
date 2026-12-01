@@ -1,4 +1,4 @@
-Status: done
+Status: resolved
 
 # 用量与并发的边界：账号级 token 额度 + 全局并发上限
 
@@ -27,7 +27,7 @@ ADR-0025）、A25/A26 的会话级预算（随 ADR-0027 决定五删除，结论
 
 | 票 | 事 | 依赖 | 状态 |
 | --- | --- | --- | --- |
-| 01 | 账号级每日 token 额度：`agent_usage_daily` + 轮边界先问后扣 | — | resolved |
+| 01 | 账号级每日 token 额度：`agent_usage_window` + 轮边界先问后扣 | — | resolved |
 | 02 | 全局并发上限：三条入口共用一个信号量，满了回"忙" | — | resolved |
 
 ## 不做什么

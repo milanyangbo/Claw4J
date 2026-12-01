@@ -808,9 +808,6 @@ public class AgentAutoConfiguration {
         io.github.claw4j.agent.turn.TurnSlots slots =
                 new io.github.claw4j.agent.turn.TurnSlots(quotaProperties.maxConcurrentTurns(),
                         meters.getIfAvailable());
-        // 额度这一层在下面单独接（ADR-0059）：它的归属是账号，不是目标——ADR-0027 决定五的
-        // "目标上的 token 额度"随目标一起下线了（2026-11-25），两件事别混。
-        //
         // span 由 Spring AI 的 observation 产出，门面不参与；但**首字延迟**只有这里量得到——
         // 流式的第一个字落在 SSE 写帧上，模型那段 span 量不到它。所以注册表还是要传。
         // 段（ADR-0026）也走 ObjectProvider，但它与 run 那一组不同进同出：
