@@ -352,13 +352,17 @@ done
 - **坑**：滤掉的工具 `allow` 加不回来；`Bash` 属 `coding` 档，`messaging` 部署里没有。
 
 ### C2 命令要人批：exec 的三档
-要换实例：两段都从默认值挪开，且有一个审批人。
+不用换实例：`local` 里 `claw4j.tools.exec.mode` 已经是 `ask`（= `allowlist` + `on-miss`），白名单为空
+→ 每条命令都算未命中 → 每条都要批。要验另外两档再用下面的命令行覆盖。
 
 ```bash
---claw4j.tools.exec.security=allowlist --claw4j.tools.exec.ask=on-miss
+--claw4j.tools.exec.mode=full            # 不问人（框架默认那一档）
+--claw4j.tools.exec.ask=always           # 每条都问，且不给"以后放行"
 ```
 
-- **前提**：`security` 默认 `full`（没有"未命中"）、`ask` 默认 `off`（`always` 每条都问且不能"以后放行"）、`approvers` 空=没人能批、`ttl` 默认 `10m`；白名单 `claw4j.tools.exec.allow` 默认空；发起人别用 `ethan`，自批会被拒。
+- **前提**：框架默认是 `mode=full`（`security=full`、`ask=off`，没有"未命中"）；`local` 覆盖成 `ask`。
+  `approvers` 名单里要有别人（`ethan` 与 `approver-1`），发起人别用审批人自己，自批会被拒；
+  `ttl` 默认 `10m`；白名单 `claw4j.tools.exec.allow` 默认空。
 
 ```bash
 curl -s --noproxy '*' -X POST localhost:8080/api/chat \
@@ -418,16 +422,29 @@ docker exec claw4j-postgres psql -U claw4j -d claw4j \
   `t2` 发起后等 75 秒 → 库里 `status=expired`（`expires_at` 正好是 `requested_at + 60s`）→ `ethan` 再点 → `409 expired`「过期的批准不能补点」。
 - **坑**：`ttl` 一压到 60 秒，**造请求到点批之间就没多少余量**——一轮问答本身要 15–30 秒，慢一点就先变 `expired`、拿到的是 409 而不是 403。要验 403 那两条就把 `ttl` 留在默认 `10m`，只把 `ttl` 压小专门验 409。
 
-### C4 普通工具要人批：`required-tools`
-要换实例：`claw4j.approval.required-tools` 按工具名，默认空。
+### C4 普通工具要人批：`required-tools`（`local` 里已经是开着的）
+不用换实例：`local` 的 `required-tools` 指向专用 MCP server 的两个写工具
+（`examples/mcp/approval_mcp_server.py` 的 `approval_refund` 与 `approval_export`）。
+同一台 server 上的 `approval_peek` 是只读的、**故意不列**——闸按工具名开，不按 server 一刀切。
 
 ```bash
---claw4j.approval.required-tools=TodoWrite
+curl -s --noproxy '*' -X POST localhost:8080/api/chat \
+  -H 'Content-Type: application/json' -H 'X-Claw4j-User: ethan' -H 'X-Claw4j-Chat-Id: c4-1' \
+  -d '{"text":"用 approval_refund 给订单 A-2001 退款 99 元，原因写「包装破损」。必须真的调用工具。"}'
 ```
-题目里要有"待办 / 清单"这类词，否则取不到这个工具。
-- **判据**：这次不执行，`tool_name=TodoWrite`、`frozen_plan` 为空、`allowAlways:false`；批准后计数 +1、`consumed_at` 非空。
-- **坑**：批的是"那一份参数"，payload 一变（`pending` → `in_progress`）会再问一次，不是没批成功。
-- **坑**：exec 不走这条——它表达不了"白名单命中就放行"。
+
+- **判据**：回话说"没有执行、已登记审批 + 编号"；`approval_request` 多一行 `tool_name=approval_refund`、
+  `status=pending`；`<tmp>/claw4j-approval-demo/refunds.jsonl` **行数不变**（没跑）。
+- **批**：换个人（`approver-1`）点。批完新一轮会执行，`refunds.jsonl` 多一行（带子进程 pid）、
+  `status=allowed`、`consumed_at` 非空、审计 `succeeded` 那行带 `approval_id`。
+- **对照（只读不拦）**：问"用 `approval_peek` 查 A-2001 的退款记录"→ 直接答，**不产生**审批行。
+  这条是"闸按工具名开"的反证：同一台 server 上另一个工具根本没被拦。
+- **批量一张卡**：问"用 `approval_export` 导出 500 行"→ 一张卡、`args_summary` 里是 `{"rows":500}`；
+  批一次生成 501 行 CSV（表头 + 500）。**没有行数阈值**，批 1 万行也是同一张卡。
+- **坑**：批的是"那一份参数"——模型重发时改了 `amount` 或 `reason` 一个字，指纹就变，要重批，不是没批成功。
+- **坑**：exec 不走这条——它按 `security × ask` 一条命令一判，表达不了"白名单命中就放行"。
+- **另一种写法**：`--claw4j.approval.required-tools=TodoWrite` 也行（题目里要有"待办 / 清单"）。
+  它验的是控制流工具，没有副作用可查，判据只剩库里的行。
 
 ### C5 外部内容边界（注入）
 不用换实例。
@@ -1234,7 +1251,7 @@ ContextPropagationOperator.create().registerOnEachOperator();   // 一行
 | 看不见（C1） | 画像收到 messaging，问会不会跑脚本 | 答"没有这个能力"，计数 404 | 这不是"被拒" |
 | 命令审批（C2） | 跑白名单外的命令再批 | `granted` + 计数涨 + 审计带编号 | 编号以库里为准 |
 | 资格（C3） | 自批 / 名单外 / 过期后点 | 403 / 403 / 409 | 名单先判，自批后判 |
-| 普通工具审批（C4） | `required-tools=TodoWrite` 再写待办 | 先挂起，批了才执行 | 视图里 `allowAlways` 是 false |
+| 普通工具审批（C4） | 让它调 `approval_refund` 退款，再换人批 | 先挂起、`refunds.jsonl` 不动；批了多一行且审计带编号 | 只读的 `approval_peek` 不该弹卡 |
 | 注入（C5） | 抓 127.0.0.1 / 让它原样贴返回 | 拒 / 剥离 | 模型说"有标记"不算 |
 | 掉线/超时/熔断（E1–E3） | 停 MCP、睡 40 秒、连调多次 | 启动 DOWN→恢复；超时但连接在；限额提示 | 运行期不走退避；慢 ≠ 掉线 |
 | 模型装配（F1） | 起实例看那四行日志 | 窗口来自模型行，`route`=provider/model | 别拿会话配置的窗口当准 |
