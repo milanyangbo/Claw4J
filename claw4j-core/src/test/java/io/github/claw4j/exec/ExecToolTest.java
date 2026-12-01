@@ -440,40 +440,29 @@ class ExecToolTest {
     }
 
     @Test
-    @DisplayName("冻结件不一致：批准的是另一条命令，拒（approval mismatch）")
+    @DisplayName("冻结件对不上就拒：换了命令、换了目录、或者干脆没带，三种都算 mismatch")
     void frozenPlanMismatchIsRejected() {
-        RecordingPort port = new RecordingPort(ExecApprovalPort.Decision.Kind.ALLOW_ONCE);
-        port.frozen = new FrozenPlan("echo bye", workspace.toString());
+        // 三种输入守的是同一条规则：批准的那份计划必须与这次请求逐字相同，
+        // 否则「批了 A 却跑了 B」。分开写三条只是把同一句断言抄三遍。
+        RecordingPort otherCommand = new RecordingPort(ExecApprovalPort.Decision.Kind.ALLOW_ONCE);
+        otherCommand.frozen = new FrozenPlan("echo bye", workspace.toString());
 
-        assertThatThrownBy(() -> tools(ExecProperties.of(ExecProperties.Mode.ASK, workspace, List.of()), port)
-                .bash("echo hi", null, "Echo hi", false))
-                .isInstanceOf(ExecViolationException.class)
-                .hasMessageContaining("approval mismatch");
-    }
+        RecordingPort otherCwd = new RecordingPort(ExecApprovalPort.Decision.Kind.ALLOW_ONCE);
+        otherCwd.frozen = new FrozenPlan("echo hi", workspace.resolve("elsewhere").toString());
 
-    @Test
-    @DisplayName("冻结件的工作目录不一致：同样按 mismatch 拒")
-    void frozenPlanCwdMismatchIsRejected() {
-        RecordingPort port = new RecordingPort(ExecApprovalPort.Decision.Kind.ALLOW_ONCE);
-        port.frozen = new FrozenPlan("echo hi", workspace.resolve("elsewhere").toString());
+        RecordingPort noPlan = new RecordingPort(ExecApprovalPort.Decision.Kind.ALLOW_ONCE);
+        noPlan.planMissing = true;
 
-        assertThatThrownBy(() -> tools(ExecProperties.of(ExecProperties.Mode.ASK, workspace, List.of()), port)
-                .bash("echo hi", null, "Echo hi", false))
-                .as("同一条命令换个目录就是另一件事：那条命令会在别的地方动文件")
-                .isInstanceOf(ExecViolationException.class)
-                .hasMessageContaining("approval mismatch");
-    }
-
-    @Test
-    @DisplayName("批准里没有冻结件：说不清批的是哪条命令，拒")
-    void approvalWithoutFrozenPlanIsRejected() {
-        RecordingPort port = new RecordingPort(ExecApprovalPort.Decision.Kind.ALLOW_ONCE);
-        port.planMissing = true;
-
-        assertThatThrownBy(() -> tools(ExecProperties.of(ExecProperties.Mode.ASK, workspace, List.of()), port)
-                .bash("echo hi", null, "Echo hi", false))
-                .isInstanceOf(ExecViolationException.class)
-                .hasMessageContaining("approval mismatch");
+        for (RecordingPort port : List.of(otherCommand, otherCwd, noPlan)) {
+            assertThatThrownBy(() -> tools(ExecProperties.of(ExecProperties.Mode.ASK, workspace, List.of()), port)
+                    .bash("echo hi", null, "Echo hi", false))
+                    .as("改动落在这个端口上时：%s",
+                            port == noPlan ? "批准里没带冻结件，说不清批的是哪条命令"
+                                    : port == otherCwd ? "同一条命令换个目录就是另一件事"
+                                            : "批准的是另一条命令")
+                    .isInstanceOf(ExecViolationException.class)
+                    .hasMessageContaining("approval mismatch");
+        }
     }
 
     /** 记账用的端口：不弹窗，只数次数、记下最后拆出来的段。 */
