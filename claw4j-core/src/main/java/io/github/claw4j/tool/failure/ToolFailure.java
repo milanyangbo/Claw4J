@@ -15,8 +15,12 @@ import java.util.concurrent.TimeoutException;
  *
  * <p>判定顺序有讲究：<b>超时优先于取消</b>。中断经常被包在 IO 异常里，边走边判会把"超时"
  * 记成"取消"，而两者下一步完全不同。
+ *
+ * <p>{@code retryable} 不单独存一份：它由种类决定，见 {@link #retryable()}。
+ * 存副本的写法曾经在 {@code of()} 里跟着每个分支抄一遍字面量，改枚举改不动回给模型的那个值，
+ * 而两处不一致不会报错。
  */
-public record ToolFailure(ToolFailureCode code, String message, boolean retryable) {
+public record ToolFailure(ToolFailureCode code, String message) {
 
     /** 回给模型的原因最多这么长：异常消息里常带整段 SQL 或路径，长了会把上下文吃掉。 */
     private static final int MESSAGE_LIMIT = 300;
@@ -29,28 +33,38 @@ public record ToolFailure(ToolFailureCode code, String message, boolean retryabl
      */
     public static ToolFailure of(Throwable failure) {
         if (failure == null) {
-            return new ToolFailure(ToolFailureCode.FAILED, "工具执行失败（没有异常信息）", false);
+            return new ToolFailure(ToolFailureCode.FAILED, "工具执行失败（没有异常信息）");
         }
         boolean cancelled = false;
         for (Throwable current = failure; current != null && current != current.getCause();
                 current = current.getCause()) {
             if (current instanceof TimeoutException
                     || current.getClass().getSimpleName().contains("Timeout")) {
-                return new ToolFailure(ToolFailureCode.TIMED_OUT,
-                        "工具调用超时，没有拿到结果", true);
+                return new ToolFailure(ToolFailureCode.TIMED_OUT, "工具调用超时，没有拿到结果");
             }
             if (current instanceof CancellationException || current instanceof InterruptedException) {
                 cancelled = true;
             }
         }
         if (cancelled) {
-            return new ToolFailure(ToolFailureCode.CANCELLED, "工具调用被打断，没有完成", true);
+            return new ToolFailure(ToolFailureCode.CANCELLED, "工具调用被打断，没有完成");
         }
         if (failure instanceof ExecViolationException || failure instanceof SecurityException) {
-            return new ToolFailure(ToolFailureCode.BLOCKED,
-                    "这次调用被策略拦下了，原样重试不会通过", false);
+            return new ToolFailure(ToolFailureCode.BLOCKED, "这次调用被策略拦下了，原样重试不会通过");
         }
-        return new ToolFailure(ToolFailureCode.FAILED, summarize(failure), false);
+        return new ToolFailure(ToolFailureCode.FAILED, summarize(failure));
+    }
+
+    /**
+     * 要不要建议模型再试一次。
+     *
+     * <p>来源只有 {@link ToolFailureCode} 一处：同一个种类在两条路上说两套话，
+     * 事后对不上，而这里正是模型据以决定下一步的那个字段。
+     *
+     * @return 建议重试时为 true
+     */
+    public boolean retryable() {
+        return this.code.retryable();
     }
 
     /**
@@ -61,7 +75,7 @@ public record ToolFailure(ToolFailureCode code, String message, boolean retryabl
      * @return 例如 {@code {"code":"tool_timed_out","retryable":true,"message":"…"}}
      */
     public String toModelText() {
-        return "{\"code\":\"" + this.code.code() + "\",\"retryable\":" + this.retryable
+        return "{\"code\":\"" + this.code.code() + "\",\"retryable\":" + retryable()
                 + ",\"message\":\"" + escape(this.message) + "\"}";
     }
 
