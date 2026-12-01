@@ -453,9 +453,48 @@ Authorization: Bearer <同一个 key>
 ### 位置与实现
 
 `RerankDocumentPostProcessor implements DocumentPostProcessor`：
-取候选池前 `rerank.candidates` 条（默认 10）、调一次端点、按返回的 `index` 重排。
-**它只换顺序，不改条数**——"最终留几段"是 `TopKDocumentPostProcessor` 的事（第五节末）。
+取候选池前 `rerank.candidates` 条（默认 20）、调一次端点、按返回的 `index` 重排，
+**把 `relevance_score` 写回 `Document.score`**，再按 `rerank.min-score` 剔掉分数不够的段落。
+"最终留几段"仍是 `TopKDocumentPostProcessor` 的事（第五节末）——两件事判的不是同一个问题：
+一个判"够不够相关"，一个判"最多给几段"。
 `return_documents=false`——只要下标与分数，文本我们手上已经有，不必来回传。
+
+写回而不是另存一个 metadata 键：下游读 `score` 的只有三处（低分档、span、指标），留两份就得
+再多一条"读哪份"的规矩。
+
+### 按分剔：分数写回之后才谈得上
+
+`relevance_score` 是 0~1、同一请求内可比、跨请求不可比。它原来只用来排序，分数直接扔了，
+于是出现三个后果：
+
+- 不相关的段落照样占 top-k 名额进提示词，而模型没有理由怀疑其中一段；
+- "政策题 + 零命中"不可达——全文那一路不受 `min-similarity` 管（那是向量路的），而政策题里
+  必然含语料里的词，所以一定有命中。`NONE` 那套"必须说无法核实"的规则，在一类最需要它的
+  题目上永远触发不了；
+- `answer.low-score-floor` 判的是融合分，刻度本来就不对。
+
+`claw4j.rag.rerank.min-score`（默认 `0` = 不剔）把这道闸补上：
+
+| 情况 | 剔不剔 |
+| --- | --- |
+| 重排成功、分数写回 | 剔掉 `< min-score` 的 |
+| 重排失败（端点错 / 超时 / 缺 `results`） | **不剔**：手上还是融合分，两个量纲不能比 |
+| 服务没点到的候选（返回条数少于请求、下标非法） | **不剔**：没有分就没有依据说它不相关 |
+| 没配凭据 | 不剔（这一轮根本没重排） |
+| `min-score: 0` | 不剔 |
+
+剔空是**合法结果**，不回填：这一轮就是"没有够相关的段落"，下游落 `KnowledgeHitKind.NONE`，
+模型被要求说"无法核实"。这正是这个开关想要的东西。
+
+阈值只能按部署调。给一个非零默认值，等于替所有部署拍一个它自己没量过的线——症状是"检索偶尔
+整批为空"。`min-score` 落在 `[0,1]` 之外直接启动失败：`>1` 会剔光每一段，表现与"文档没写"
+一模一样，静默夹成 1.0 只是把这个错误推迟到第一次提问。
+
+### 剔光了，和"没召回"是两件事
+
+`claw4j.rag.empty_recall` 判的是**剔之前**的召回条数，不是候选池。两者混在一起，看板会分不清
+"该告警的那条"与"阈值配高了"——而它们的处置完全不同。`claw4j.rag.retrieve` span 上同时有
+`claw4j.rag.recalled` 与 `claw4j.rag.candidates` 两个数字，差就是剔掉的量。
 
 HTTP 用 JDK 自带的 `java.net.http.HttpClient`，不用 `RestClient`：`claw4j-agent` 的 classpath
 上没有 `spring-web`（依赖树查过），为一个调用引一整个 web 模块不值得，而 Jackson 本来就在。
@@ -469,14 +508,21 @@ HTTP 用 JDK 自带的 `java.net.http.HttpClient`，不用 `RestClient`：`claw4
 
 | 情况 | 结果 |
 | --- | --- |
-| HTTP 4xx / 5xx | 候选**原样返回**，WARN 一行（含状态码，不含 key） |
+| HTTP 4xx / 5xx | `on-failure=fail`（默认）：**这一轮检索失败**；`fallback`：候选原样返回，WARN 一行 |
 | 超时（默认 2 秒） | 同上 |
-| 响应缺 `results`，或下标越界 / 重复 | 丢弃非法项，剩下的按原顺序补在后面；一条都不合法就原样返回 |
-| 没有 `QWEN_API_KEY` | 这一轮**不重排**，DEBUG 一行（默认开，但凭据在调用时取：`SpringSecretResolver` 不缓存，凭据轮换后不必重启。不在启动时禁用它，否则"补上凭据"也要重启才生效） |
+| 响应缺 `results` | 同上。`results: []` 不算失败——那是"没有一条相关"，会照常剔空 |
+| 下标越界 / 重复 | 丢弃非法项，剩下的按原顺序补在后面；一条都不合法就退回原顺序 |
+| 没有 `QWEN_API_KEY` | 这一轮**不重排**，退回原顺序，DEBUG 一行。**不算失败**：这是"这个部署没开重排"，不是端点挂了。凭据在调用时取（`PropertySecretResolver` 不缓存），轮换后不必重启 |
 | `claw4j.rag.rerank.enabled=false` | 不调端点 |
 
-重排是排序优化，不是检索。它挂掉时结果必须还在——否则一次接口抖动就会让用户得到
-"没有查到相关规定"，而那与"文档确实没写"分不开。
+**为什么失败默认报错，而不是原地降级。** 上一版是"一律退回原顺序"，理由写得很对——重排是
+排序优化，挂掉时结果必须还在。但那条理由只在**重排只排序**时成立。一旦它按 `min-score`
+承担筛选，失败就意味着"该剔的没剔"：端点正常时注入 3 段相关段落，端点抖动时注入 10 段、
+其中 7 段不相关，而回答仍然长得像模像样。同一份部署、同一个问题，检索质量悄悄换了一档，
+没有任何地方报错——这是静默降级，比一次明确的失败更难排查。
+
+代价是明确的：重排是外部服务，它抖动时这一轮对话会失败。要"宁可排序差一点也要答"的部署，
+把 `on-failure` 配成 `fallback`。那是个显式选择，不是默认，因为它把上面那种不一致重新引入。
 
 ### 这个端点给的是什么、不给什么
 
@@ -494,7 +540,7 @@ HTTP 用 JDK 自带的 `java.net.http.HttpClient`，不用 `RestClient`：`claw4
 | embedding 算不出来 | 这一路返回空，全文那一路照跑（`searchMode=fts-only`，与 OpenClaw 同形） |
 | 全文 SQL 报错 | 这一路返回空，向量那一路照跑 |
 | 两路都空 | 返回空列表 → advisor 走 `allowEmptyContext` 那条路，原样把问题交给模型（不劫持对话） |
-| rerank 失败 | 候选原样返回（第六节） |
+| rerank 失败 | 默认**这一轮检索失败**（第六节 `on-failure`）；配 `fallback` 时候选原样返回、不剔 |
 | `pg_trgm` 索引建不出来 | WARN 一行，查询扫全表，结果不变 |
 | `pg_trgm` 扩展装不上 | **不降级**：`V5` 里 `create extension` 直接让迁移失败，进程起不来（"索引"与"扩展"是两件事，见第四节） |
 | 没有 `QWEN_API_KEY` | 这一轮不重排（DEBUG 一行），检索与截断照常；向量那一路本来就依赖它，缺 key 时知识库整体起不来（与本次改动无关） |
@@ -532,6 +578,8 @@ claw4j:
       base-url: https://dashscope.aliyuncs.com/compatible-api/v1
       model: qwen3-rerank             # 可换：gte-rerank-v2 / bge-reranker-v2-m3
       timeout: 2s
+      min-score: 0                    # 重排分下限，0 = 不剔。跨请求不可比，先量再定
+      on-failure: fail                # fail（默认，这一轮失败）/ fallback（退回原顺序）
       # key 不在这里：复用 providers 里 name=qwen 那一条的 api-key（secret:qwen_api_key）
     parent:                           # 章节父块回填，默认关
       enabled: false
