@@ -28,6 +28,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 
 /**
  * 审批的唯一实现：请求落在 {@code claw4j_run.approval_request}，裁决落终态并回那段对话，
@@ -148,6 +150,15 @@ public class JdbcApprovals implements Approvals {
     /** 一条请求等多久。 */
     private final long ttlMillis;
 
+    /** 批准之后替模型执行那一趟；为 {@code null} 时仍走旧路（叫醒模型让它重发）。 */
+    private final ApprovedPlanRunner runner;
+
+    /**
+     * 执行用的线程池。虚拟线程：执行是 I/O（起进程、调 MCP），不占平台线程；
+     * 每任务一条，不排队，一个慢命令不会挡住别人。
+     */
+    private final Executor executor = Executors.newVirtualThreadPerTaskExecutor();
+
     /** 库读不出来的日志只打一次：每次工具调用都会走到这里。 */
     private volatile boolean degraded;
 
@@ -163,6 +174,24 @@ public class JdbcApprovals implements Approvals {
     public JdbcApprovals(JdbcTemplate jdbc, ApproverRoster roster, AgentPort agent,
                          JdbcExecAllowlist allowlist, ExecProperties exec,
                          List<ApprovalCards> cards, long ttlMillis) {
+        this(jdbc, roster, agent, allowlist, exec, cards, ttlMillis, null);
+    }
+
+    /**
+     * 带「批准后由框架执行」的构造：{@code runner} 为 {@code null} 时行为与七参那版完全一致。
+     *
+     * @param jdbc 主连接池，必填
+     * @param roster 审批人名单，必填
+     * @param agent 批准之后续跑用的门，可为 null
+     * @param allowlist 持久放行的落点，可为 null
+     * @param exec exec 配置，可为 null
+     * @param cards 卡片能力，可为 null
+     * @param ttlMillis 一条请求等多久，毫秒
+     * @param runner 执行器，为 {@code null} 时叫醒模型让它重发
+     */
+    public JdbcApprovals(JdbcTemplate jdbc, ApproverRoster roster, AgentPort agent,
+                         JdbcExecAllowlist allowlist, ExecProperties exec,
+                         List<ApprovalCards> cards, long ttlMillis, ApprovedPlanRunner runner) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.roster = Objects.requireNonNull(roster, "roster");
         this.agent = agent;
@@ -170,6 +199,7 @@ public class JdbcApprovals implements Approvals {
         this.exec = exec;
         this.cards = cards == null ? List.of() : List.copyOf(cards);
         this.ttlMillis = ttlMillis;
+        this.runner = runner;
         if (roster.nobody()) {
             log.warn("claw4j.approval.approvers 一个人都没有：待批请求会一直挂着，直到过期。"
                     + "要么把审批人填进去（飞书填 open_id，HTTP 填用户名），要么别把任何动作标成“要审批”。");
@@ -291,9 +321,80 @@ public class JdbcApprovals implements Approvals {
                     deniedText(row.toolName(), reason) + denialTrailer(reached));
         }
         int written = decision == ApprovalChoice.ALLOW_ALWAYS ? remember(row) : 0;
+        if (runner != null) {
+            // 框架执行（ADR-0053 裁决 2）：不让模型重发同参数，直接用冻结件跑。
+            // 异步：这是 HTTP 入口，一条命令可能跑几分钟，同步执行会把审批接口挂住。
+            executor.execute(() -> executeThenWake(row, decision, written));
+            return new Result(ApprovalVerdict.GRANTED,
+                    "已经批准，正在执行；结果会发回那段对话。");
+        }
         Reached reached = wake(row, grantedNote(row.toolName(), approvalId, decision, written,
                 row.frozenPlan()));
         return new Result(ApprovalVerdict.GRANTED, grantedTrailer(reached, decision, written));
+    }
+
+    /**
+     * 跑冻结件，然后带着真实结果叫醒原对话。
+     *
+     * <p>执行走的是同一个工具回调（闸在里面），所以消费、审计里的 {@code approval_id}、
+     * 冻结件比对全都复用现成那条路。失败不吞：写进叫醒文案，让对话知道"没成、要再来一次得重新批"。
+     *
+     * @param row 审批行（冻结件与来处都在里面）
+     * @param decision 结论档位
+     * @param written 写进放行表的条数（只有 allow-always 会 &gt; 0）
+     */
+    private void executeThenWake(Row row, ApprovalChoice decision, int written) {
+        String note;
+        try {
+            String result = runner.run(new ApprovedPlanRunner.Approved(row.toolName(),
+                    row.frozenPlan(), row.owner(), row.sessionKey(), row.channel(), row.chatRef(),
+                    row.principalSnapshot()));
+            note = executedNote(row.toolName(), decision, written, result);
+        }
+        catch (RuntimeException failure) {
+            log.warn("批准之后执行失败 tool={} session={}", row.toolName(), row.sessionKey(), failure);
+            note = failedNote(row.toolName(), failure);
+        }
+        wake(row, note);
+    }
+
+    /**
+     * 执行成功之后交给模型的话。
+     *
+     * <p>照 OpenClaw 的 follow-up 口径：说清已经做完、别重跑、给出精确结果，再让它如实回答。
+     * 缺"别重跑"那一句，模型会把同一件事再做一遍——而这一条的批准已经用掉了。
+     *
+     * @param toolName 工具名
+     * @param decision 结论档位
+     * @param written 写进放行表的条数
+     * @param result 工具的真实输出
+     * @return 叫醒文案
+     */
+    private static String executedNote(String toolName, ApprovalChoice decision, int written,
+                                       String result) {
+        StringBuilder text = new StringBuilder("[已执行] 工具 ").append(toolName)
+                .append(" 已经跑完了，结果在下面。不要再跑一次。");
+        if (decision == ApprovalChoice.ALLOW_ALWAYS && written > 0) {
+            text.append("这次选的是“以后都放行”：同一条命令段不再需要审批。");
+        }
+        return text.append("\n精确结果：\n").append(result == null ? "（没有输出）" : result)
+                .append("\n按这个结果如实回答用户；失败了就说清哪儿失败，不要重试。").toString();
+    }
+
+    /**
+     * 执行失败之后交给模型的话。
+     *
+     * <p>失败也算用掉（一次性凭证按"尝试"计数）：不说清这一点，模型会自己重试，而它那次调用
+     * 已经没有批准可兑了。
+     *
+     * @param toolName 工具名
+     * @param failure 失败原因
+     * @return 叫醒文案
+     */
+    private static String failedNote(String toolName, RuntimeException failure) {
+        return "[执行失败] 工具 " + toolName + " 批准之后执行失败了："
+                + failure.getClass().getSimpleName() + "。这次批准已经用掉，重试要重新发起审批。"
+                + "\n向用户说明这次没有成功，不要自己重复发起。";
     }
 
     /**

@@ -4,6 +4,7 @@ import io.github.claw4j.agent.turn.ChatClientAgentPort;
 import io.github.claw4j.agent.turn.ToolCallBudget;
 import io.github.claw4j.agent.AgentAutoConfiguration;
 import io.github.claw4j.agent.approval.ApprovalRequiredTools;
+import io.github.claw4j.agent.approval.ApprovedPlanRunner;
 import io.github.claw4j.agent.approval.JdbcApprovals;
 import io.github.claw4j.agent.audit.AuditLedger;
 import io.github.claw4j.agent.audit.JdbcDecisionFacts;
@@ -197,6 +198,56 @@ class ApprovalFlowTest {
                 .as("交给模型的是审批结论，不是从头再解释一遍背景")
                 .contains("[审批通过]")
                 .contains(TOOL);
+    }
+
+    /**
+     * 验收 3（ADR-0053 裁决 2）：批准那一刻由<b>框架</b>执行冻结计划，不问模型要不要重发。
+     *
+     * <p>与上面那条的分工：上面那条把"模型重发同参数"也写进了脚本，所以它绿了也证明不了
+     * "框架能自己跑"。这一条故意让唤醒那一轮<b>只说一句话、不发任何工具调用</b>——
+     * 今天它必然红（`tool.calls()` 停在 0），这正是本票要消除的行为：
+     * 参数早就在 `frozen_plan` 里，凭什么还要模型再抄一遍。
+     */
+    @Test
+    @DisplayName("批准即执行：模型一次都没重发，命令自己也跑了")
+    void approvalRunsTheFrozenPlanWithoutTheModelResending() throws Exception {
+        Harness harness = new Harness(requestTool(ARGS), answer("已经处理完了"));
+        RecordingTool tool = harness.withApprovalRequiredTool();
+
+        harness.port().reply(harness.mailer("发一封给张三的周报"));
+        assertThat(tool.calls()).as("批之前一次都不该跑").isZero();
+        String approvalId = onlyPendingId();
+
+        Approvals.Result result = harness.deciderThatExecutes().decide(approvalId, "approver-1", true, null);
+
+        assertThat(result.verdict()).isEqualTo(ApprovalVerdict.GRANTED);
+        awaitToolCalls(tool, 1);
+        assertThat(tool.calls()).as("批准那一刻执行冻结计划，不靠模型重发同参数").isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select consumed_at is not null from claw4j_run.approval_request where id = ?",
+                Boolean.class, approvalId))
+                .as("一次机会已经用掉：allow-once 按「尝试」计数，不按「成功」计数")
+                .isTrue();
+        assertThat(jdbc.queryForObject(
+                "select count(*) from claw4j_run.audit_event"
+                        + " where kind = 'tool_action' and status = 'succeeded' and approval_id = ?",
+                Integer.class, approvalId))
+                .as("执行那一行要带审批编号：谁批的、跑的是哪一次，只有这个键连得起来")
+                .isEqualTo(1);
+    }
+
+    /**
+     * 等工具有没有被执行：执行走的是异步（不占审批接口的线程），所以这里轮询。
+     *
+     * @param tool 被计数的工具
+     * @param count 期望的次数
+     * @throws InterruptedException 等的时候被打断
+     */
+    private static void awaitToolCalls(RecordingTool tool, int count) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+        while (System.nanoTime() < deadline && tool.calls() < count) {
+            Thread.sleep(50);
+        }
     }
 
     /**
@@ -629,11 +680,43 @@ class ApprovalFlowTest {
             return tool;
         }
 
+        /**
+         * 套过闸的清单：装配处与"框架执行"那条路共用同一份，否则两条路上的闸不一样。
+         *
+         * @return 套过审批闸的工具
+         */
+        private List<ToolCallback> gatedCallbacks() {
+            return AgentAutoConfiguration.withApprovalGate(
+                    List.copyOf(tools), gate(), new ApprovalRequiredTools(approvalRequired), audit);
+        }
+
+        /**
+         * 批准之后替模型执行的那一趟（ADR-0053 裁决 2）。
+         *
+         * <p>用发起人身份调同一个回调——闸在回调里，所以兑换、消费、审计编号全都走现成那条路。
+         *
+         * @return 执行器
+         */
+        private ApprovedPlanRunner runner() {
+            return plan -> {
+                ToolCallback callback = gatedCallbacks().stream()
+                        .filter(one -> one.getToolDefinition().name().equals(plan.toolName()))
+                        .findFirst()
+                        .orElseThrow(() -> new IllegalStateException("没有这个工具: " + plan.toolName()));
+                Map<String, Object> values = new HashMap<>();
+                values.put(io.github.claw4j.domain.ContextKeys.PRINCIPAL, new Principal(plan.owner()));
+                values.put(io.github.claw4j.domain.ContextKeys.EXECUTION_ID, "rerun-" + plan.toolName());
+                values.put(io.github.claw4j.domain.ContextKeys.CHANNEL, plan.channel());
+                values.put(io.github.claw4j.domain.ContextKeys.CHAT_REF, plan.chatRef());
+                values.put(org.springframework.ai.chat.memory.ChatMemory.CONVERSATION_ID, plan.sessionKey());
+                return callback.call(plan.argsJson(), new org.springframework.ai.chat.model.ToolContext(values));
+            };
+        }
+
         private ChatClientAgentPort port() {
             if (port == null) {
                 // 闸套在计量 callback 外层（与生产同一条路）：被拦下的调用照常记一次"发生过的调用"。
-                List<ToolCallback> gated = AgentAutoConfiguration.withApprovalGate(
-                        List.copyOf(tools), gate(), new ApprovalRequiredTools(approvalRequired), audit);
+                List<ToolCallback> gated = gatedCallbacks();
                 ChatClient chat = ChatClient.builder(model, ObservationRegistry.NOOP, null, null,
                                 ToolCallingAdvisor.builder()
                                         .toolCallingManager(ToolCallBudget.toolCallingManager(
@@ -667,6 +750,19 @@ class ApprovalFlowTest {
         private Approvals decider(Set<String> approvers) {
             return new JdbcApprovals(jdbc, new ApproverRoster(approvers), port(), null, null,
                     List.of(), TTL.toMillis());
+        }
+
+        /**
+         * 带「批准后由框架执行」的审批入口。
+         *
+         * <p>只有验那一条的用例用它：这一档会改变"批准之后发生什么"，其余用例验的是旧路的细节，
+         * 混着改等于一次换掉十个契约，红成一片却看不出哪条是真红。
+         *
+         * @return 会替模型执行的审批
+         */
+        private Approvals deciderThatExecutes() {
+            return new JdbcApprovals(jdbc, new ApproverRoster(APPROVERS), port(), null, null,
+                    List.of(), TTL.toMillis(), runner());
         }
 
         private List<String> prompts() {

@@ -130,9 +130,11 @@ public class ApprovalRequiredToolCallback implements ToolCallback {
             }
             return delegate.call(toolInput, toolContext);
         }
+        // 冻结件一定要存（ADR-0053）：批准之后由框架照着它执行，不再问模型要参数。
+        // 与 exec 那条同口径——批准的凭据是"那一次调用原文"，不是"某个工具名 + 指纹"。
         Optional<String> approvalId = approvals.ask(new Approvals.Ask(
                 text(toolContext, ContextKeys.EXECUTION_ID), principal.userId(), toolName, digest.get(),
-                toolInput, originOf(toolContext, principal)));
+                toolInput, originOf(toolContext, principal), toolInput, false));
         // 两条路都写一条 finished/blocked：这个工具这次没有执行，是工具侧的事实。
         // 与审批行不重复——那一行回答"批没批、谁批的"，这一行回答"这个工具被挂起了"。
         // 记成 failed 是不对的（ADR-0053）：没跑坏，是停在闸上。
