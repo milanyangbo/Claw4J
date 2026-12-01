@@ -114,7 +114,7 @@ class ApprovalFlowTest {
      * <p>回话内容在这里判（ADR-0053 之后这里判得动了）：待批时框架截断本轮、文案由
      * {@code ApprovalPendingStop} 给出，模型没有第二次发言机会，所以这段正文<strong>不是</strong>
      * 模型的自述，而是框架的承诺——断言它等于断言契约，不算断言脚本。
-     * 三个人都必须在这句话里：没执行、编号、批完自动接着做。
+     * 三件事都必须在这句话里：没执行、编号、批了才执行。
      */
     @Test
     @DisplayName("没有批准：这一轮以 done 收尾、审批行带上来处、工具一次没执行")
@@ -141,10 +141,10 @@ class ApprovalFlowTest {
         // 编号必须真的到用户手里：出站正文要与库里那条 pending 的 id 对上。
         // 这条同时钉住「框架那句英文不许漏出来」——中文正文是覆写 buildGeneration 挣来的。
         assertThat(reply.text())
-                .as("没执行、有编号、批完自动接着做")
+                .as("没执行、有编号、批了才执行")
                 .contains(pendingApprovals().get(0))
                 .contains("没有执行")
-                .contains("不用再发一次")
+                .contains("现在不用重复发起")
                 .doesNotContainIgnoringCase("tool call limit");
 
         // 来处与请求一起落（V21）：批准之后要回到那段对话开新一轮

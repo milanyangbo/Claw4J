@@ -183,7 +183,7 @@ public class ApprovalRequiredToolCallback implements ToolCallback {
                     .append("所以在修好之前它不会被放行。");
         } else {
             text.append("审批编号 ").append(approvalId)
-                    .append("，批准之后会自动接着做，不用重新说明背景。");
+                    .append("，批准之后会接着做，不用重新说明背景。");
         }
         return text.append("不要重试同一个调用：再发一次既不会变成批准，也不会生成新的审批；")
                 .append("向用户说明这个动作在等谁批准。").toString();

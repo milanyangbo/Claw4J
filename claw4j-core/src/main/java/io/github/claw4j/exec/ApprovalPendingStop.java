@@ -47,10 +47,10 @@ public final class ApprovalPendingStop extends ToolCallLimitExceededException {
     }
 
     /**
-     * 交给用户的那句话。
+     * 这一轮交给用户的那句话：正文直接由 {@link #text(String)} 给出。
      *
-     * <p>三件事必须都在：<b>没有执行</b>（不能让人以为做完了）、<b>编号</b>（否则他不知道批哪条）、
-     * <b>批准之后会自动接着做</b>（否则他会重发一遍，多生成一条审批）。
+     * <p>覆写它就不再需要外层替换正文——父类生成的是框架那句英文
+     * （{@code Tool call limit (N) exceeded for tool '…'}），而用户要看到的是中文的审批编号。
      *
      * @return 生成结果，正文即固定文案
      */
@@ -60,7 +60,16 @@ public final class ApprovalPendingStop extends ToolCallLimitExceededException {
     }
 
     /**
-     * 固定文案。编号为空时退化成「已登记审批」不带号——比编一个号好。
+     * 交给用户（也是模型）的那句话。
+     *
+     * <p>三件事必须都在：<b>没有执行</b>（不能让人以为做完了）、<b>编号</b>（否则他不知道批哪条）、
+     * <b>批准之后会继续</b>（否则他以为这件事到此为止了）。
+     *
+     * <p><b>「现在不用重复发起」必须带时间限定</b>：批准之后框架会往这段对话发一条通知，
+     * 要求模型把这次调用<b>原样重新发起</b>。若这里写成无条件的"不用再发一次"，两句就互相矛盾，
+     * 而模型往往听先出现的那句——2026-12-01 实测：批准之后模型回了一句"这次还是没有执行"，
+     * 命令一次都没跑（审批行停在 allowed 未消费）。加"现在"两个字就把两句话对上了：
+     * 批之前别重发，批之后按通知重发。
      *
      * @param approvalId 审批编号，可以为 null
      * @return 面向用户的文本
@@ -69,7 +78,7 @@ public final class ApprovalPendingStop extends ToolCallLimitExceededException {
         String head = approvalId == null || approvalId.isBlank()
                 ? "这个动作没有执行，已经登记成一条审批请求。"
                 : "这个动作没有执行，已经登记成一条审批请求（编号 " + approvalId + "）。";
-        return head + "批准之后会自动执行，并把结果发回这段对话；不用再发一次。";
+        return head + "现在不用重复发起；批准之后才会执行。";
     }
 
     private static ToolExecutionResult partial(String toolName) {

@@ -724,10 +724,10 @@ class ToolGovernanceTest {
         assertThat(tool.calls()).isZero();
         assertThat(stop.approvalId()).as("编号是用户唯一能拿去批的凭据").isEqualTo("ap-1");
         assertThat(stop.buildGeneration().getOutput().getText())
-                .as("这一轮用户看到的就是这句：没执行、有编号、批完自动接着做")
+                .as("这一轮用户看到的就是这句：没执行、有编号、批了才执行")
                 .contains("没有执行")
                 .contains("ap-1")
-                .contains("不用再发一次");
+                .contains("现在不用重复发起");
         assertThat(gate.asked).isEqualTo(1);
         assertThat(gate.lastAsk.owner()).isEqualTo("u-mailer");
         assertThat(gate.lastAsk.toolName()).isEqualTo(TOOL);
