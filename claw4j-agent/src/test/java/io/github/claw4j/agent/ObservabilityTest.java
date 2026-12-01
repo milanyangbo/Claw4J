@@ -403,6 +403,8 @@ class ObservabilityTest {
         assertThat(registry.get(MeteredToolCallback.TOOL_CALLS)
                 .tag("tool", "lookup")
                 .tag("outcome", "error")
+                // 失败原因也是标签的一部分（ADR-0058 票 02）：断言要连它一起给，否则拿到的是另一条序列
+                .tag("reason", "tool_failed")
                 .counter()
                 .count())
                 .as("工具错误在这里记一次，模型调用指标那边不该再记一次")

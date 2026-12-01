@@ -440,15 +440,28 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
      *                     <b>不能含花括号</b>（&#123; / &#125;）：那是模板占位符，混进来会让
      *                     {@code {query}} 与 {@code {context}} 的渲染错位，所以启动时就拦
      */
-    public record Answer(Boolean enabled, String instructions) {
+    public record Answer(Boolean enabled, String instructions, Double lowScoreFloor) {
 
         public Answer {
             enabled = enabled == null || enabled;
             instructions = (instructions == null || instructions.isBlank()) ? null : instructions.strip();
+            // 低分线落在 (0,1] 之外没有意义：<=0 等于不判，>1 会让每一轮都算低分。
+            lowScoreFloor = lowScoreFloor == null || lowScoreFloor <= 0
+                    ? null : Math.min(lowScoreFloor, 1.0);
+        }
+
+        /**
+         * 不判低分档的那一档。
+         *
+         * @param enabled      是否用"范围约束"那套用法
+         * @param instructions 自定义用法，空表示用内置中文
+         */
+        public Answer(Boolean enabled, String instructions) {
+            this(enabled, instructions, null);
         }
 
         static Answer defaults() {
-            return new Answer(null, null);
+            return new Answer(null, null, null);
         }
     }
 

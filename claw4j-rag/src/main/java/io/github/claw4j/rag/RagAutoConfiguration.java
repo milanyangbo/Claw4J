@@ -30,7 +30,7 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
-import org.springframework.ai.rag.generation.augmentation.ContextualQueryAugmenter;
+import org.springframework.ai.rag.generation.augmentation.QueryAugmenter;
 import org.springframework.ai.rag.preretrieval.query.transformation.QueryTransformer;
 import org.springframework.ai.rag.preretrieval.query.transformation.RewriteQueryTransformer;
 import org.springframework.ai.rag.retrieval.join.ConcatenationDocumentJoiner;
@@ -333,11 +333,12 @@ public class RagAutoConfiguration {
     public Advisor knowledgeAugmentationAdvisor(KnowledgeRetrievalPipeline pipeline,
                                                 RagProperties properties,
                                                 ObjectProvider<GuardedQueryRewriter> rewriter) {
-        ContextualQueryAugmenter augmenter = ContextualQueryAugmenter.builder()
-                .promptTemplate(new PromptTemplate(promptTemplate(properties.answer())))
-                .allowEmptyContext(true)
-                .documentFormatter(RagAutoConfiguration::formatDocuments)
-                .build();
+        RagProperties.Answer answer = properties.answer();
+        // 三档各一套用法（ADR-0058）：零命中时说"没查到、无法核实"，而不是"按你平时的方式回答"。
+        QueryAugmenter augmenter = new ExplicitQueryAugmenter(
+                new PromptTemplate(promptTemplate(answer)),
+                RagAutoConfiguration::formatDocuments,
+                answer == null ? null : answer.lowScoreFloor());
         RetrievalAugmentationAdvisor.Builder builder = RetrievalAugmentationAdvisor.builder()
                 .documentRetriever(pipeline)
                 .documentJoiner(KnowledgeRetrievalPipeline.passThroughJoiner())
@@ -526,11 +527,31 @@ public class RagAutoConfiguration {
      * @return 完整模板
      */
     static String promptTemplate(RagProperties.Answer config) {
-        String usage = !config.enabled() ? LEGACY_ANSWER_USAGE
-                : config.instructions() == null ? DEFAULT_ANSWER_USAGE : config.instructions();
+        // config 为 null 只在"整段 answer 都没配"的装配里出现。
+        if (config == null) {
+            return wrap(DEFAULT_ANSWER_USAGE);
+        }
+        if (!config.enabled()) {
+            return wrap(LEGACY_ANSWER_USAGE);
+        }
+        return wrap(config.instructions() == null ? DEFAULT_ANSWER_USAGE : config.instructions());
+    }
+
+    /**
+     * 把一段「用法」包成完整模板：头（含 {@code {context}}）+ 用法 + 尾（含 {@code {query}}）。
+     *
+     * <p>三种命中档（{@link io.github.claw4j.rag.retrieval.KnowledgeHitKind}）各有一套用法，
+     * 但拼法只有这一处——三处各拼一遍，迟早在某一份里漏掉占位符，而那种错要等到
+     * 第一次问知识型问题才炸。
+     *
+     * @param usage 用法那几行
+     * @return 完整模板
+     */
+    static String wrap(String usage) {
         if (usage.indexOf('{') >= 0 || usage.indexOf('}') >= 0) {
-            throw new IllegalStateException("claw4j.rag.answer.instructions 不能含花括号："
-                    + "那是 {query} / {context} 的占位符语法，混进来会让渲染错位：" + usage);
+            throw new IllegalStateException("claw4j.rag.answer.instructions 不能含花括号"
+                    + "（内置模板同理）：那是 {query} / {context} 的占位符语法，"
+                    + "混进来会让渲染错位：" + usage);
         }
         return PROMPT_HEADER + usage.strip() + PROMPT_FOOTER;
     }

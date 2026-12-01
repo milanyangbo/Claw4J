@@ -1,5 +1,6 @@
 package io.github.claw4j.toolaccess;
 
+import io.github.claw4j.tool.failure.ExplicitToolFailureProcessor;
 import io.micrometer.observation.ObservationRegistry;
 import org.springframework.ai.model.tool.ToolCallLimitBehavior;
 import org.springframework.ai.model.tool.ToolCallingManager;
@@ -92,6 +93,9 @@ public final class ToolCallBudget {
                 // 模型点名一个没披露的工具时别抛异常把整轮打掉：回一条工具结果，让它自己改道。
                 .toolCallbackResolver(UndisclosedToolFallback.INSTANCE)
                 .resolutionFallbackEnabled(true)
+                // 失败要带种类回给模型（ADR-0058 票 02）：默认那条只回异常消息，
+                // 于是"超时""被拦""参数错"在模型眼里长得一样。
+                .toolExecutionExceptionProcessor(new ExplicitToolFailureProcessor())
                 .build();
     }
 }

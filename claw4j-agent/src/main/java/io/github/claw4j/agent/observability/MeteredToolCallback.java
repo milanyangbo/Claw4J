@@ -6,6 +6,8 @@ import io.github.claw4j.governance.audit.ToolCallScopes;
 import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.exec.ApprovalPendingStop;
 import io.github.claw4j.observability.LlmContentObservationHandler;
+import io.github.claw4j.tool.failure.ToolFailure;
+import io.github.claw4j.tool.failure.ToolFailureCode;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.Observation;
@@ -141,11 +143,11 @@ public class MeteredToolCallback implements ToolCallback {
         catch (RuntimeException failure) {
             if (failure instanceof ApprovalPendingStop) {
                 // 与带上下文那一路同口径：挂起等批不算错误，理由见 awaitingApproval
-                count("blocked");
+                count("blocked", ToolFailureCode.BLOCKED.code());
                 throw failure;
             }
             markFailure(failure);
-            count("error");
+            count("error", ToolFailure.of(failure).code().code());
             throw failure;
         }
     }
@@ -192,7 +194,7 @@ public class MeteredToolCallback implements ToolCallback {
             // 与被拒绝（根本没执行）是两件事——修法与改配置完全不同。
             toolFinished(scope, toolInput, failure.getClass().getSimpleName(), toolCallId);
             markFailure(failure);
-            count("error");
+            count("error", ToolFailure.of(failure).code().code());
             throw failure;
         }
     }
@@ -214,7 +216,7 @@ public class MeteredToolCallback implements ToolCallback {
         if (audit != null) {
             audit.rejected(scope, toolName, toolInput, toolCallId);
         }
-        count("blocked");
+        count("blocked", ToolFailureCode.BLOCKED.code());
     }
 
     
@@ -318,7 +320,17 @@ public class MeteredToolCallback implements ToolCallback {
         }
     }
 
-    private void count(String outcome) {
+    /**
+     * 记一次调用。
+     *
+     * <p>{@code reason} 是失败的种类（ADR-0058 票 02）：只有 {@code outcome} 时看得见"失败了"，
+     * 看不见是超时、被拦还是代码抛错，而这三件事的处置完全不同。成功那一路写 {@code none}，
+     * 让同一个指标名下所有序列的标签集一致——标签集不一致时，按 outcome 聚合的查询会漏掉一部分。
+     *
+     * @param outcome ok / blocked / error
+     * @param reason  失败种类，成功时为 {@code null}
+     */
+    private void count(String outcome, String reason) {
         if (registry == null) {
             return;
         }
@@ -326,7 +338,12 @@ public class MeteredToolCallback implements ToolCallback {
                 .description("工具调用次数")
                 .tag("tool", toolName)
                 .tag("outcome", outcome)
+                .tag("reason", reason == null ? "none" : reason)
                 .register(registry)
                 .increment();
+    }
+
+    private void count(String outcome) {
+        count(outcome, null);
     }
 }
