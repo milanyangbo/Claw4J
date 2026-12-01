@@ -15,8 +15,11 @@ import java.util.List;
  */
 public final class IntentBlock {
 
-    /** 整块最多多少字。 */
-    public static final int MAX_CHARS = 600;
+    /** 整块最多多少字（与它的 {@code INTENT_INJECTION_MAX_CHARS} 一致）。 */
+    public static final int MAX_CHARS = 1200;
+
+    /** 整块最多几条（与它的 {@code INTENT_INJECTION_MAX_COUNT} 一致）。 */
+    public static final int MAX_COUNT = 3;
 
     /** 单条最多多少字。 */
     public static final int MAX_ITEM_CHARS = 160;
@@ -38,13 +41,18 @@ public final class IntentBlock {
             return "";
         }
         StringBuilder out = new StringBuilder("（你之前留下过几条提醒，正好对上了）\n");
+        int kept = 0;
         for (StandingIntent intent : fired) {
+            if (kept >= MAX_COUNT) {
+                break;
+            }
             String line = "- " + intent.createdAt().atZone(ZoneId.systemDefault()).format(DAY)
                     + " 留下的：" + shorten(intent.description()) + "\n";
             if (out.length() + line.length() > MAX_CHARS) {
                 break;
             }
             out.append(line);
+            kept++;
         }
         return out.toString();
     }

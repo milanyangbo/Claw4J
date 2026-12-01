@@ -30,6 +30,8 @@ public final class JdbcStandingIntents implements StandingIntents {
 
     private final String selectEligible;
 
+    private final String selectEligibleWithQuery;
+
     private final String cancel;
 
     private final String fire;
@@ -63,6 +65,20 @@ public final class JdbcStandingIntents implements StandingIntents {
                         or last_fired_at + make_interval(secs => cooldown_seconds) <= ?)
                    and (channel_scope is null or channel_scope = coalesce(?, channel_scope))
                    and (sender_scope is null or sender_scope = coalesce(?, sender_scope))
+                 order by created_at
+                 limit ?
+                """.formatted(table);
+        this.selectEligibleWithQuery = """
+                select * from %s
+                 where owner = ?
+                   and status in ('armed', 'fired')
+                   and expires_at > ?
+                   and fire_count < max_fires
+                   and (last_fired_at is null
+                        or last_fired_at + make_interval(secs => cooldown_seconds) <= ?)
+                   and (channel_scope is null or channel_scope = coalesce(?, channel_scope))
+                   and (sender_scope is null or sender_scope = coalesce(?, sender_scope))
+                   and to_tsvector('simple', trigger_keywords) @@ to_tsquery('simple', ?)
                  order by created_at
                  limit ?
                 """.formatted(table);
@@ -115,9 +131,13 @@ public final class JdbcStandingIntents implements StandingIntents {
 
     @Override
     public List<StandingIntent> eligible(String owner, String channel, String sender,
-                                         Instant now, int limit) {
-        return jdbc.query(selectEligible, mapper(), owner, Timestamp.from(now),
-                Timestamp.from(now), channel, sender, limit);
+                                         Instant now, int limit, String fullTextQuery) {
+        if (fullTextQuery == null || fullTextQuery.isBlank()) {
+            return jdbc.query(selectEligible, mapper(), owner, Timestamp.from(now),
+                    Timestamp.from(now), channel, sender, limit);
+        }
+        return jdbc.query(selectEligibleWithQuery, mapper(), owner, Timestamp.from(now),
+                Timestamp.from(now), channel, sender, fullTextQuery, limit);
     }
 
     @Override

@@ -53,11 +53,13 @@ public interface StandingIntents {
      * @param owner   归属人
      * @param channel 这一轮的频道，可为 null
      * @param sender  这一轮的发送者，可为 null
-     * @param now     现在
-     * @param limit   上限（它的口径是 256）
+     * @param now           现在
+     * @param limit         上限（它的口径是 256）
+     * @param fullTextQuery 全文召回的查询串，null 表示不过滤（含 CJK 的原话走这一档）
      * @return 候选，按创建时间升序
      */
-    List<StandingIntent> eligible(String owner, String channel, String sender, Instant now, int limit);
+    List<StandingIntent> eligible(String owner, String channel, String sender, Instant now, int limit,
+                                  String fullTextQuery);
 
     /**
      * 记一次触发：复查作用域之外的一切（状态、过期、冷却、预算）后 {@code fire_count + 1}。

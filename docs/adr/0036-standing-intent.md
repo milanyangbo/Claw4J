@@ -8,6 +8,30 @@ date: 2026-11-22
 要对齐 OpenClaw 的 standing intents：用户留一句嘱咐（"以后有人问客户数，先确认是签约数还是活跃数"），
 系统记住，等条件出现时提醒一次。它与定时任务是两档东西——定时任务"到点做"，它"遇到才做"。
 
+## 修订记录
+
+**2026-12-01：索引与全文召回按上游补齐（票 01，`.scratch/standing-intent-alignment/`）。**
+
+对照 `src/state/openclaw-agent-schema.sql:770`、`packages/memory-host-sdk/src/host/memory-search-schema.ts`
+与 `extensions/memory-core/src/standing-intents-{kernel,model,search,tool}.ts` 逐项核过，三处与上游不一致：
+
+1. **索引少列**。上游 `idx_standing_intents_lifecycle` 是 `(status, expires_at, last_fired_at)`，
+   我们原来是 `(status, expires_at)`；上游 `idx_standing_intents_scope` 是
+   `(status, channel_scope, sender_scope)`，我们原来是 `(owner, channel_scope, sender_scope)`。
+   前者不是纯对齐：候选查询与 `fire` 的 `where` 都带 `last_fired_at + cooldown_seconds <= now`，
+   索引少了这列只能回表。后者补上 `status`，`owner` 留在首列（决定一：一个库多租户）。
+2. **没有全文召回**。上游对不含 CJK 的原话先用 `standing_intents_fts` 召回候选，再做字面校验；
+   我们一律全量取候选。本轮补 `to_tsvector('simple', trigger_keywords)` 的 GIN 索引，
+   查询串按 OR 拼（`IntentMatcher#ftsQuery`）——AND 语义会把整句召回到零条，
+   与上游"任一实词命中即算候选"的效果不符。含 CJK 仍取全量：`simple` 把无空格文字整段折成
+   一个 token，与上游 `needsLiteralIntentCandidates` 同一个理由。
+3. **注入上限不同**。上游 `INTENT_INJECTION_MAX_COUNT = 3`、`INTENT_INJECTION_MAX_CHARS = 1200`，
+   我们原来是 600 字、无条数上限。已对齐。
+
+**`trigger_embedding` 维持"建列不写"（决定一不变）。** 这一列在上游四个源文件里引用为 0，
+是死列；我们同样只留位置。将来真要做语义召回，再单独裁决：它要每轮一次 embedding 调用，
+成本与延迟都不在这条链路原本的预算里。
+
 ## Context
 
 现有三档里缺这一档：

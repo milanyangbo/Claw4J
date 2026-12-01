@@ -444,7 +444,7 @@ class BuildContractTest {
         // 断言跑完之后历史里有什么，而不是这一次执行了几条：同一份容器被两条用例共用，
         // 谁先跑都会把迁移做完。
         //
-        // 九份脚本，一个 schema 一份（V9 例外：它只改列注释，不建 schema）：
+        // 十份脚本，一个 schema 一份（V9 只改列注释、V10 只重建索引，都不建 schema）：
         // 会话（含进度卡与事件条件意图）、知识库、审批/定时/审计/白名单、
         // 入站队列、工具检索的向量与描述译文（票 07 / 票 16）、以及示例插件的业务库（V1 建表 + V2 种子）。
         // 改表结构的地方直接改对应的那一份，不往上叠补丁——补丁串读不出"现在的形状"，
@@ -460,9 +460,13 @@ class BuildContractTest {
         // **它故意不回并进 V5**：已有库跑过 V5，改它校验和对不上，而只为一句话让所有库重建基线，
         // 代价远大于收益。上面那句"不往上叠补丁"针对的是**形状**——多一列、少一张表，
         // 补丁串读不出来；这一条补丁不产生形状，它只是让注释追上代码。
+        //
+        // **2026-12-01 加 V10**：意图的两条 btree 按 OpenClaw 补列（lifecycle 加 last_fired_at、
+        // scope 加 status），外加一条 `to_tsvector('simple', trigger_keywords)` 的 GIN 索引。
+        // 同理不回并进 V3：表形状没变，变的是索引。
         assertThat(flyway.info().applied())
                 .extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
 
         var jdbc = new JdbcTemplate(dataSource());
 

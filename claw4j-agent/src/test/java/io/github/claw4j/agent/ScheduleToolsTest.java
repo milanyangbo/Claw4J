@@ -3,6 +3,7 @@ package io.github.claw4j.agent;
 import io.github.claw4j.agent.channel.DeliveryTarget;
 import io.github.claw4j.agent.schedule.Schedule;
 import io.github.claw4j.agent.approval.ApprovalRequiredTools;
+import io.github.claw4j.agent.intent.IntentBlock;
 import io.github.claw4j.agent.intent.IntentMatcher;
 import io.github.claw4j.agent.intent.IntentTools;
 import io.github.claw4j.agent.intent.StandingIntent;
@@ -24,6 +25,7 @@ import org.springframework.ai.tool.execution.ToolExecutionException;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -311,6 +313,50 @@ class ScheduleToolsTest {
     private static ToolContext alice() {
         return new ToolContext(Map.of(ContextKeys.PRINCIPAL, new Principal("alice"),
                 "claw4j.channel", "http"));
+    }
+
+    @Test
+    @DisplayName("命中后最多提 3 条：再多只提最前面的三条")
+    void intentBlockKeepsAtMostThree() {
+        List<StandingIntent> fired = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            fired.add(fired("提醒 " + i));
+        }
+
+        String block = IntentBlock.of(fired);
+
+        assertThat(block)
+                .as("它的 INTENT_INJECTION_MAX_COUNT 是 3")
+                .contains("提醒 0", "提醒 1", "提醒 2")
+                .doesNotContain("提醒 3");
+    }
+
+    @Test
+    @DisplayName("整块上限与它一致：1200 字、单条 160 字")
+    void intentBlockCapsMatchOpenClaw() {
+        assertThat(IntentBlock.MAX_CHARS).isEqualTo(1200);
+        assertThat(IntentBlock.MAX_COUNT).isEqualTo(3);
+
+        // 单条先被截到 160 字，三条加起来到不了 1200——字数上限是防御，不是常走的路。
+        String block = IntentBlock.of(List.of(fired("一".repeat(300)), fired("二".repeat(300)),
+                fired("三".repeat(300))));
+        assertThat(block)
+                .as("三条各 300 字被截到 160 字，整块仍在上限内")
+                .hasSizeLessThan(1200)
+                .contains("…");
+    }
+
+    /**
+     * 一条刚触发的意图，描述可指定。
+     *
+     * @param description 命中时提醒什么
+     * @return 意图
+     */
+    private static StandingIntent fired(String description) {
+        Instant now = Instant.now();
+        return new StandingIntent("abc12345", "alice", description, "客户数", null, null, "alice",
+                StandingIntent.Status.FIRED, now.plus(Duration.ofDays(90)), 3, 1, 86_400,
+                now, now, "s-1");
     }
 
     @Test

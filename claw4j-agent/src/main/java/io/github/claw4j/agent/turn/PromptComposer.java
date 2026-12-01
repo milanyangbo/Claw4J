@@ -63,8 +63,11 @@ final class PromptComposer {
         }
         try {
             Instant now = clock.instant();
+            // 含 CJK 的原话不走全文召回：无空格文字在 simple 配置下整段是一个 token，查不到。
+            String fullTextQuery = IntentMatcher.needsFullScan(text) ? null : IntentMatcher.ftsQuery(text);
             List<StandingIntent> candidates = intents.eligible(principal.userId(),
-                    message.channel(), principal.userId(), now, IntentMatcher.MAX_CANDIDATES);
+                    message.channel(), principal.userId(), now, IntentMatcher.MAX_CANDIDATES,
+                    fullTextQuery);
             List<StandingIntent> matched = IntentMatcher.match(candidates, text);
             if (matched.isEmpty()) {
                 return "";

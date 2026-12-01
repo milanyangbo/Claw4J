@@ -1,6 +1,7 @@
 package io.github.claw4j.agent.intent;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -30,7 +31,44 @@ public final class IntentMatcher {
     /** 是否含 CJK（汉字、假名、谚文）。 */
     private static final Pattern CJK = Pattern.compile("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}]");
 
+    /** 全文召回里拼 tsquery 用的词：只留字母、数字、下划线，其余当分隔。 */
+    private static final Pattern QUERY_TERM = Pattern.compile("[\\p{L}\\p{N}_]+");
+
     private IntentMatcher() {
+    }
+
+    /**
+     * 这句话要不要跳过全文召回、直接取全量候选。
+     *
+     * <p>与它同一个理由：无空格文字在 {@code simple} 配置下整段折成一个 token，拿它去查召回不到，
+     * 字面匹配反而准。
+     *
+     * @param text 用户这一句
+     * @return 含 CJK 即 true
+     */
+    public static boolean needsFullScan(String text) {
+        return text != null && CJK.matcher(text).find();
+    }
+
+    /**
+     * 把原话拼成全文召回的查询串。
+     *
+     * <p>用 {@code |} 而不是 {@code &}：这里要的是"原话里任一个词出现在触发词里"，
+     * 每个词都得在会把绝大多数句子召回到零条。
+     *
+     * @param text 用户这一句
+     * @return 形如 {@code customer | count}；没有可用的词时为 null
+     */
+    public static String ftsQuery(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        LinkedHashSet<String> terms = new LinkedHashSet<>();
+        Matcher m = QUERY_TERM.matcher(text.toLowerCase(java.util.Locale.ROOT));
+        while (m.find()) {
+            terms.add(m.group());
+        }
+        return terms.isEmpty() ? null : String.join(" | ", terms);
     }
 
     /**

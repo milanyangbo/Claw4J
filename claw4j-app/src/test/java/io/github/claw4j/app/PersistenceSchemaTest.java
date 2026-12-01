@@ -519,11 +519,11 @@ class PersistenceSchemaTest {
                 "确认是签约数还是活跃数", "客户数", null, null, "alice",
                 now.plus(Duration.ofDays(90)), 3, 86_400, "s-1"));
 
-        assertThat(intents.eligible("alice", "http", "alice", now, 256))
+        assertThat(intents.eligible("alice", "http", "alice", now, 256, null))
                 .as("刚建的直接 armed，能参与匹配")
                 .hasSize(1);
         assertThat(intents.fire(created.id(), now)).isTrue();
-        assertThat(intents.eligible("alice", "http", "alice", now.plusSeconds(1), 256))
+        assertThat(intents.eligible("alice", "http", "alice", now.plusSeconds(1), 256, null))
                 .as("冷却靠那条 update 的 where 判，不靠调用方记得")
                 .isEmpty();
         assertThat(intents.fire(created.id(), now.plusSeconds(1)))
@@ -543,7 +543,7 @@ class PersistenceSchemaTest {
 
         assertThat(intents.fire(created.id(), now)).isTrue();
 
-        assertThat(intents.eligible("alice", "http", "alice", now.plusSeconds(1), 256))
+        assertThat(intents.eligible("alice", "http", "alice", now.plusSeconds(1), 256, null))
                 .as("次数用完了就不该再参与匹配")
                 .isEmpty();
         assertThat(intents.list("alice").getFirst().status())
@@ -558,9 +558,70 @@ class PersistenceSchemaTest {
         intents.create(new StandingIntents.New("alice", "已经过期了", "客户数", null, null, "alice",
                 now.minusSeconds(1), 3, 0, "s-1"));
 
-        assertThat(intents.eligible("alice", "http", "alice", now, 256))
+        assertThat(intents.eligible("alice", "http", "alice", now, 256, null))
                 .as("expires_at 在过去的行不该被捞出来")
                 .isEmpty();
+    }
+
+    @Test
+    @DisplayName("清扫与冷却共用一个索引：lifecycle 上要带 last_fired_at")
+    void lifecycleIndexCoversLastFiredAt() {
+        assertThat(indexColumns("standing_intents_lifecycle"))
+                .as("候选查询与 fire 的 where 都带 last_fired_at + cooldown，缺列只能回表")
+                .containsExactly("status", "expires_at", "last_fired_at");
+    }
+
+    @Test
+    @DisplayName("候选查询的索引首列是 owner，且带着 status")
+    void scopeIndexLeadsWithOwnerAndCoversStatus() {
+        assertThat(indexColumns("standing_intents_scope"))
+                .as("一个库多租户，owner 必须在首列；status 是查询的第一道过滤")
+                .containsExactly("owner", "status", "channel_scope", "sender_scope");
+    }
+
+    @Test
+    @DisplayName("触发词上有全文索引：英文原话靠它召回候选")
+    void triggerKeywordsCarryAFullTextIndex() {
+        assertThat(jdbc.queryForObject(
+                "select count(*) from pg_indexes where schemaname = 'claw4j_session'"
+                        + " and tablename = 'standing_intents' and indexdef like '%to_tsvector%'",
+                Integer.class))
+                .as("没有它，全文召回只能全表扫")
+                .isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("英文原话按任一实词召回：OR 而不是 AND")
+    void fullTextQueryRecallsByAnyWord() {
+        StandingIntents intents = new JdbcStandingIntents(jdbc, "claw4j_session");
+        Instant now = Instant.now();
+        intents.create(new StandingIntents.New("alice", "问退款", "refund", null, null, "alice",
+                now.plus(Duration.ofDays(90)), 3, 86_400, "s-1"));
+        intents.create(new StandingIntents.New("alice", "问客户数", "customer", null, null, "alice",
+                now.plus(Duration.ofDays(90)), 3, 86_400, "s-2"));
+
+        assertThat(intents.eligible("alice", "http", "alice", now, 256, "customer | count"))
+                .as("AND 语义会让这句一条都召回不到")
+                .extracting(StandingIntent::triggerKeywords)
+                .containsExactly("customer");
+    }
+
+    /**
+     * 一个索引上的列，按索引里的顺序。
+     *
+     * @param indexName 索引名
+     * @return 列名
+     */
+    private List<String> indexColumns(String indexName) {
+        return jdbc.queryForList("""
+                select a.attname
+                  from pg_index i
+                  join pg_class c on c.oid = i.indexrelid
+                  join unnest(i.indkey) with ordinality as k(attnum, ord) on true
+                  join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum
+                 where c.relname = ?
+                 order by k.ord
+                """, String.class, indexName);
     }
 
     @Test
