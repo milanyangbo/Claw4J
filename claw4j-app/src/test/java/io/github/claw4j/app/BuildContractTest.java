@@ -436,7 +436,7 @@ class BuildContractTest {
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("pgvector/pgvector:pg16");
 
     @Test
-    @DisplayName("跨 jar 的迁移按版本号合并：八份脚本全跑到，六个 schema 都在")
+    @DisplayName("跨 jar 的迁移按版本号合并：九份脚本全跑到，六个 schema 都在")
     void migrationsFromEveryModuleLandInOneHistory() {
         var flyway = flyway();
         flyway.migrate();
@@ -444,7 +444,8 @@ class BuildContractTest {
         // 断言跑完之后历史里有什么，而不是这一次执行了几条：同一份容器被两条用例共用，
         // 谁先跑都会把迁移做完。
         //
-        // 八份脚本，一个 schema 一份：会话（含进度卡与事件条件意图）、知识库、审批/定时/审计/白名单、
+        // 九份脚本，一个 schema 一份（V9 例外：它只改列注释，不建 schema）：
+        // 会话（含进度卡与事件条件意图）、知识库、审批/定时/审计/白名单、
         // 入站队列、工具检索的向量与描述译文（票 07 / 票 16）、以及示例插件的业务库（V1 建表 + V2 种子）。
         // 改表结构的地方直接改对应的那一份，不往上叠补丁——补丁串读不出"现在的形状"，
         // 而这张表正是为了让人一眼看见它。
@@ -452,10 +453,16 @@ class BuildContractTest {
         // **2026-11-30 重建基线**：原来 V7 是一条"删会话身份层四张表"的补丁，之所以不并回 V3，
         // 是因为 V3 已经在开发库与验收库里跑过、改它会让那些库的校验和对不上。这次连同基线一起
         // 重建（本地开发库重建，其余环境本来就是新库），那四张表从 V3 里直接没建过，V7 一并删掉、
-        // 后面的号顺次补齐。所以现在版本是连续的 1–8。
+        // 后面的号顺次补齐。所以那一轮之后版本是连续的 1–8。
+        //
+        // **2026-12-01 加 V9**：它只有一句 `comment on column`，改的是审批表 consumed_by 的说明
+        // （票 06：批准即消费之后，这一列记的是批准人，不是"谁把这条批准执行掉"）。
+        // **它故意不回并进 V5**：已有库跑过 V5，改它校验和对不上，而只为一句话让所有库重建基线，
+        // 代价远大于收益。上面那句"不往上叠补丁"针对的是**形状**——多一列、少一张表，
+        // 补丁串读不出来；这一条补丁不产生形状，它只是让注释追上代码。
         assertThat(flyway.info().applied())
                 .extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
 
         var jdbc = new JdbcTemplate(dataSource());
 

@@ -155,6 +155,21 @@ class PersistenceSchemaTest {
     }
 
     @Test
+    @DisplayName("consumed_by 的注释说的是批准人，不是「谁把批准执行掉」")
+    void theConsumedByColumnSaysWhoApprovedIt() {
+        // 票 02 之后「用掉」就是批准本身：落 allowed 的那条 SQL 里一起写 consumed_at / consumed_by。
+        // 注释停在旧模型里的话，读库的人会去找一个并不存在的「兑付方」，而那一栏永远是空的。
+        // 断言读的是库里真实的注释（V9 写的），不是源码里的字符串——注释漂移只有这里看得见。
+        assertThat(jdbc.queryForObject(
+                "select col_description('claw4j_run.approval_request'::regclass,"
+                        + " (select attnum from pg_attribute"
+                        + " where attrelid = 'claw4j_run.approval_request'::regclass"
+                        + " and attname = 'consumed_by'))", String.class))
+                .as("这一列记的是批准人")
+                .contains("批准人");
+    }
+
+    @Test
     @DisplayName("额度不再按会话累计：agent_session_budget 这张表不存在")
     void theSessionBudgetTableIsGone() {
         assertThat(jdbc.queryForObject(
