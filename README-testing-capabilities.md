@@ -1,4 +1,4 @@
-# 验收：我加的能力，到底生效了没有
+# 验收：能力到底生效了没有
 
 [README-adding-capabilities.md](README-adding-capabilities.md) 讲**怎么加**，这一份讲**怎么验**。
 全量的逐条清单在 [docs/capability-tests.md](docs/capability-tests.md)。
@@ -33,7 +33,7 @@
 | **L 可观测** | 链路树、用户原话、完整提示词、披露了哪些工具、思维链、日志带 traceId、RAG 与历史、工具入参与 MCP、指标与资源属性、Langfuse 出口、reactor 上下文传播、LLM 标准指标 | L1–L13 |
 
 - **题目怎么出**：装配/通道（A1 A2 E1）、权限（C2 C4）、技能脚本（B4）、流式与故障注入（H3 E2）**要点名工具**；工具选择/检索（B2 B8）**绝不点名**——点名等于替模型指路，测出来的只是"会不会照指令做"。判据随之变：装配类看"那个工具涨没涨"，选择类看"涨的是不是对的那一个"。实测产物写在本机 `docs/acceptance/<日期>/`，**不入库**——日志与样张是跑完就该丢的东西。
-- **出题的三条硬约束**（2026-11-27 复跑踩出来的，违反必红且红得没意义）：
+- **出题的三条硬约束**（违反必红，而且红得没意义）：
   1. **算得过来**：单工具 ≤8 次、一轮 ≤20 次（`ToolCallBudget`，两条都可配：`tool-call-limit-per-tool` / `tool-call-limit`）。要"数一遍目录"又要"读几个文件"就会撞
      `Tool call limit (3) exceeded`，而且那行错误会**当成回答**返回给用户；
   2. **不做工具做不到的事**：`WebFetch` 是"抓回来按 prompt 提炼"的，问它"原样抄、不要总结"永远红；
@@ -94,11 +94,11 @@ grep "工具检索规则命中" /tmp/claw4j.log | cut -c1-260                   
 
 别再翻 `claw4j.tool.calls` 或 `audit_event` 找 `toolSearchTool` —— 那两处永远没有它，漏看会得出"一次都没搜"的错误结论。
 `query` 与"置顶了谁"这两行最值钱：检索只在**索引里的工具**中排名，规则层在此基础上把命中的工具
-提到最前（**不删任何候选**，2026-11-28 起；之前那道"没命中就拿掉"的准入闸已删）。
+提到最前（**不删任何候选**；早先那道"没命中就拿掉"的准入闸已删）。
 很多"模型说它没有这个工具"的红，根子在这两行里，不在提示词。
 
 > **下文出现的 `/绝对路径` 都要换成仓库根的绝对路径**（`pwd` 的结果）。原样粘会让模型读不到文件，
-> 看起来像"能力不通"，实际是题目喂错了输入——这一条已经被踩过。
+> 看起来像"能力不通"，实际是题目喂错了输入。下面每节把这类题面坑单列出来了。
 
 ## A. 装配：接上了吗
 
@@ -110,7 +110,7 @@ grep "工具检索规则命中" /tmp/claw4j.log | cut -c1-260                   
 
 ### A2 MCP 连上了
 
-验什么：`local` 自带四个 server（`demo` / `github` / `mail` 走 stdio，`java-http` 走 HTTP）；点名 `demo_now` 是刻意的，本节验的就是那条通道接没接上。
+验什么：`local` 自带十三个 server（`demo` / `approval` / `github` / `mail` 与八个生活域走 stdio，`java-http` 走 HTTP）；点名 `demo_now` 是刻意的，本节验的就是那条通道接没接上——换成任何一个 stdio server 同样成立。
 
 ```bash
 curl -s --noproxy '*' -X POST localhost:8080/api/chat \
@@ -186,7 +186,9 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 - **判据**：区间那问 → 华东 **128400**（换区域同理：华北 31500、华南 26000）；单日 11-19 → **74400**；每次 `querySales` 的 `ok` 多 1。跑之前想确认库是哪一版种子：`select min(order_date), max(order_date) from business.sales_order` 应是 `2026-11-02` / `2026-11-23`。
 - **坑**：区间那问若把 `CANCELLED` 那单算进去是 **178400**（差 50000，一眼看得出来），数字对了才算排除写对。计数 404 → 工具没执行，换新用户问同一句，再看日志里有没有 `工具检索 hybrid`；计数涨了但数字错 → 问题在工具本身（SQL、时区、`CANCELLED` 没排），不在装配。别把"上周"塞回判据：数据钉在 11 月，问"上周"必然空，空 ≠ 工具坏了。
 
-  **2026-11-28 复跑实测**：`claw4j.rag.enabled=true`（`local` 的默认）时，这一问 2/2 答"查不到，资料里没有"、检索 0 次；同一句在 `--claw4j.rag.enabled=false` 的实例上 2/2 答 128,400.00、检索各 1 次。同一形态还出现在 B2 的 `Grep` / `WebFetch`、B5 的派单、B7 的提问、G2 的意图上——**知识库先返回了一批"像但不相关"的文档，模型就把"资料里没写"当成了"查不到"，不再翻工具目录**。所以这条红了先看两件事：日志里有没有 `工具检索 hybrid`（没有 = 它没检索），以及实例的 `rag.enabled`。
+  **`rag.enabled=true` 时会假红**：知识库先返回一批"像但不相关"的文档，模型就把"资料里没写"当成"查不到"，
+  这一问会答"查不到"。同一形态也出现在 B2 的 `Grep` / `WebFetch`、B5 的派单、B7 的提问、G2 的意图上。
+  红了先看两件事：日志里有没有 `工具检索 hybrid`（没有 = 它没检索），以及实例的 `rag.enabled`。
 
 ### B2 默认工具：`Read` / `Grep` / `Glob` 常驻，`WebFetch` 按用户原话给
 
@@ -211,13 +213,10 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 ```
 
 - **判据**：列 `.md` → `Glob` +1 且文件名真存在；读开头六行 → `Read` +1 且逐字一致；refund → `Grep` +1 且匹配行搜得到；这页讲什么 → **`WebFetch` +1**，回来的是提炼过的话，不是 HTML 源码。`WebFetch` 不是常驻，是**按用户原话点亮**：话里有"网址/网页/链接/URL"就进清单，日志会打 `用户原话命中「网址|…」，这一轮直接给出：[WebFetch]`——**不必先检索**。**题目只能问"讲了什么"**——这工具是"抓回来让模型按 prompt 提炼"的，要求它"原样抄、不要总结"是让它做做不到的事，那种题面永远红，别写。
-- **坑（2026-11-28 实测，deepseek-flash；按审计与抓包还原过整条链）**：用户原话是「examples 里有没有提到 refund 的地方？把相关那几行发我。」——这一轮**一次检索都没发**，先调常驻的 `Glob`（成功），紧接着点了 `Bash(grep -rn -i refund …)`。`Bash` 不在这一轮披露的 12 个工具里，框架抛 `IllegalStateException: No ToolCallback found for tool name: Bash`，**整轮 500、回答是空的**；审计里 `Bash` 没有 `tool_action` 行（它根本没执行），`agent_run` 记 `failed`。
-  它为什么改道：思维链写的是"Grep 可能跳过点目录，`.review/…` 在隐藏目录里"。**这个猜测是错的**——`GrepTool` / `GlobTool` 的 `isIgnoredPath` 只排 `.git/ node_modules/ target/ build/ .idea/ .vscode/ dist/ __pycache__/`，`.review/` 照样搜；而且这句问的是"内容里有没有"（`Glob` 只匹配文件名，本来就答不了），常驻的 `Grep` 一问就有：`grep -rl refund examples` 是那 5 个文件，`.review/refund-triage.properties` 文件名带 refund、内容里没有。
-  所以这条要分开看：**"Bash 该不该给"和"点名没披露的工具要不要 500"是两个问题**。前者看检索有没有召回、规则有没有点名（2026-11-28 起不再有"没命中就删"的准入闸，触发词表只在命中时把工具提前）；后者才是缺口。
-  **2026-11-28 已补**：`ToolCallBudget` 给 manager 挂了 `UndisclosedToolFallback`（占位回调，不是真工具），
-  未披露的名字现在回一条工具结果——「不在这一轮的工具清单里…要就自己写 query 去 `toolSearchTool` 检索一次」——
-  模型下一轮自己改道，不再 500。判据从"有没有异常栈"变成"回答里有没有出现「不在这一轮」这类转述，
-  以及这一轮是不是接着走下去了（`agent_run` 记 `succeeded` 而不是 `failed`）。
+- **坑**：模型有时会点名一个**这一轮没披露的工具**（典型是拿 `Bash` 去 grep）。现在它收到的是一条工具结果
+  ——「不在这一轮的工具清单里…要就自己写 query 去 `toolSearchTool` 检索一次」——下一轮自己改道，不会 500。
+  判据因此是"回答里有没有出现「不在这一轮」这类转述 + 这一轮接着走下去了（`agent_run` 记 `succeeded`）"。
+  想少撞见：问"内容里有没有"而不是"文件名里有没有"，常驻的 `Grep` 一问就有。
 - **坑**：`Read` / `Grep` / `Glob` 常驻，`WebFetch` 靠"用户原话命中"进清单——**它自己不会想起去检索**（实测让它"先检索一下有没有抓网页的工具"，它先回一句"我这边上不了网"就收工了）。所以题面里要出现网址、而不是要求它先找工具。写文件默认关（要开 `CLAW4J_FILES_WRITE_ENABLED=true`，日志写「Write / Edit 已开」），`WebSearch` 没 `BRAVE_API_KEY` 不装配，`Path is outside the allowed directories` = 超出启动日志那行「文件工具的边界目录」。
 
 ### B3 Skill：正文真的进了上下文吗
@@ -225,7 +224,7 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 验什么：`--claw4j.skills.directory=examples/skills` + 人设（`--claw4j.agent.directory=examples/agents --claw4j.agent.default=assistant`）；还要有 `examples/skills/.review/weekly-sales.properties`（`status=approved`、`by`、`sha256`），没有就不加载。
 
 **题目要问"格式"，不要只问"口径"**：具体取数口径在 `querySales` 的工具描述里（schema 段），
-而 `glossary/metrics.md` 只定"一次统计要交代哪四件事"（2026-11-28 起它不再写具体指标），Skill 正文开头就写明"那段由人设给出，这里不再抄一遍"——所以问口径它不必打开 Skill，`querySales` 加人设照样答得对。只有"按固定格式出周报"这类事（三区+合计的排版、末尾那句环比提示）才只在正文里。
+而 `glossary/metrics.md` 只定"一次统计要交代哪四件事"（它不写具体指标），Skill 正文开头就写明"那段由人设给出，这里不再抄一遍"——所以问口径它不必打开 Skill，`querySales` 加人设照样答得对。只有"按固定格式出周报"这类事（三区+合计的排版、末尾那句环比提示）才只在正文里。
 
 ```bash
 curl -s --noproxy '*' -X POST localhost:8080/api/chat \
@@ -267,7 +266,9 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 - **判据**：`capacity-triage` 给堆已用/上限 + 百分比、线程数，不给扩容数值；`weekly-digest` 给三区 + 合计 **185900**、环比写"不可比"；`Task` 的 `ok` +1。
 - **坑**：模型自己写 SQL，区间会偶发写错（表现"这一段 0、另一段 185900"）——答 0 就换新用户重跑，连错两次才是检索或工具问题；加 `--logging.level.org.springframework.ai=DEBUG` 能看到 `委派 task 给 Subagent … 它这趟能用的工具是 [...]`，多出一项就是白名单没生效；白名单点了容器里没有的工具启动不失败、第一次委派才点名，`Task` 不在常驻名单，零计数先确认检索有没有把它交出去。
 
-  **2026-11-28 实测（抓包看过）**：模型会**一次响应里并行发两个 `toolSearch`**（一个找子 Agent、一个找取数工具），一轮就用掉两次（当时单工具上限 3）；再补一次到 3，第四次直接被 `Tool call limit (3) exceeded for tool 'toolSearchTool'` 中止，用户看到「这一步做了太多次」。**不是它重复搜，是计数按"每次调用"算、而它按"要查几件事"并行发**。2026-11-28 起两条一起放宽：单工具 8、整轮 20（都可配），检索与业务工具同一个 per-tool 数。看到这句先数日志里 `工具检索 hybrid` 的行数、看这些 query 是不是各查各的，再决定是调上限还是改预算口径。
+- **坑**：模型会**一次响应里并行发两个 `toolSearch`**（一个找子 Agent、一个找取数工具），一轮就用掉两三次——
+  不是它重复搜，是它按"要查几件事"并行发。单工具上限 8、整轮 20（都可配）。撞到 `Tool call limit`
+  时先数日志里 `工具检索 hybrid` 的行数、看这些 query 是不是各查各的，再决定调上限还是改题面。
 
 ### B6 知识库：从一堆文档里挑对，还带出处
 
@@ -279,7 +280,10 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 知识库同步完成：111 份文档里重建 111 份、跳过 0 份、删掉 0 份，现有 440 段（切块 …, 目录 …）
 ```
 
-- **判据**：份数与 `find examples/knowledge -name '*.md' | wc -l` 对得上；`现有 N 段` 不是 0（实测 111 份切 440 段）；`混合检索 开`、`重排 开` 都是开（`最终取 / 每路候选` 跟着 `claw4j.rag.top-k` 默认 10 与 `hybrid.candidates-per-route` 默认 25 走）。`重建 / 跳过 / 删掉` 三个数不当判据，只反映跟上一次比变了什么。
+- **判据**：份数与 `find examples/knowledge -name '*.md' | wc -l` 对得上；`现有 N 段` 不是 0；
+  `混合检索 开`、`重排 开` 都是开（`最终取 / 每路候选` 跟着 `claw4j.rag.top-k` 默认 10 与
+  `hybrid.candidates-per-route` 默认 25 走）。`重建 / 跳过 / 删掉` 三个数不当判据，
+  只反映跟上一次比变了什么。
 **B6.1 单跳：答案只在一份文档里的一句**
 
 ```bash
@@ -329,7 +333,7 @@ curl -s --noproxy '*' -o /dev/null -w '%{http_code}\n' -X POST localhost:8080/ap
 ```
 
 - **判据**：`/questions` 里出现那道题（选项 2–4 个、推荐项排第一），`answer` 返 **204**，挂住那条才返回且回答里出现「预发」；不点名工具也一样。
-- **坑**：**三条命令必须带同一个 `X-Claw4j-Chat-Id`**（不带就各自落到新对话，`/questions` 永远空——2026-11-28 踩过）；第一句要等它真的调起工具（本机 15–25 秒，索引大时更久），别 5 秒就查表。IM 上不用这两条命令，直接回一句就是答案（答复人须与提问人一致）；不想等 15 分钟就 `--claw4j.tools.ask.timeout-seconds=30`。它常驻（`pinned`），不必先检索；超时/被中断都按「没人答」继续，不会挂死。**子 Agent 里没有这个工具**（照 OpenClaw 只在主会话）：给它等于让父链陪着一个没人盯着的会话等满 900 秒；判断方法是看日志里那行 `委派 task 给 Subagent …：它这趟能用的工具是 […]` 有没有它。
+- **坑**：**三条命令必须带同一个 `X-Claw4j-Chat-Id`**（不带就各自落到新对话，`/questions` 永远空）；第一句要等它真的调起工具（本机 15–25 秒，索引大时更久），别 5 秒就查表。IM 上不用这两条命令，直接回一句就是答案（答复人须与提问人一致）；不想等 15 分钟就 `--claw4j.tools.ask.timeout-seconds=30`。它常驻（`pinned`），不必先检索；超时/被中断都按「没人答」继续，不会挂死。**子 Agent 里没有这个工具**（照 OpenClaw 只在主会话）：给它等于让父链陪着一个没人盯着的会话等满 900 秒；判断方法是看日志里那行 `委派 task 给 Subagent …：它这趟能用的工具是 […]` 有没有它。
 
 ### B8 工具检索：翻到了没有、翻回来的是哪几个
 
@@ -450,20 +454,15 @@ docker exec claw4j-postgres psql -U claw4j -d claw4j \
 
 ### C3 谁能批：资格与过期
 不用换实例（验过期加 `--claw4j.approval.ttl=60s`）。
-- **判据**：自批 → `403 self_approval`；不在 `approvers` → `403 not_approver`；不在通道白名单 → `401`；过 `ttl` → `409 expired`（行变 `expired` + `timeout`）。
+- **判据**：自批 → `403 self_approval`；不在 `approvers` → `403 not_approver`；不在通道白名单 → `401`；
+  过 `ttl` → `409 expired`（行变 `expired` + `timeout`）。**自批被拒之后那条请求仍然 pending**，
+  换个人还能批——拒绝一次不消耗它。
 - **坑**：先判名单后判自批——名单外的人批自己的请求只会拿到 `not_approver`。
-- **坑**：清扫按 `claw4j.approval.sweep-interval`（默认 `PT1M`）落 `expired`，日志 `审批清扫：1 条超时未处理，已落成 expired`，但不通知那段对话。
-- **2026-12-01 实测（默认 `ttl=10m`，三条一次跑完，不重启）**：
-  `ethan`（在名单里）自己发起、再自己批 → `403 self_approval`「这条请求是你自己提的…」；
-  同一条请求让 `d1`（不在 `approvers`）批 → `403 not_approver`「你不在审批人名单里…」；
-  `nobody`（不在 `channel.http.users`）查审批与发对话 → 都是 `401`。
-  自批被拒之后那条请求**仍然 pending**，换个人还能批——拒绝一次不消耗它。
-- **2026-11-28 实测（`--approval.ttl=60s --approval.sweep-interval=PT10S`，四条一次跑完）**：
-  发起人 `ethan`（在名单里）自批 → `403 self_approval`「这条请求是你自己提的」；
-  `t1` 发起、`sam2`（不在名单）批 → `403 not_approver`「你不在审批人名单里」；
-  `t9`（不在 `channel.http.users`）发对话与查审批 → 都是 `401`；
-  `t2` 发起后等 75 秒 → 库里 `status=expired`（`expires_at` 正好是 `requested_at + 60s`）→ `ethan` 再点 → `409 expired`「过期的批准不能补点」。
-- **坑**：`ttl` 一压到 60 秒，**造请求到点批之间就没多少余量**——一轮问答本身要 15–30 秒，慢一点就先变 `expired`、拿到的是 409 而不是 403。要验 403 那两条就把 `ttl` 留在默认 `10m`，只把 `ttl` 压小专门验 409。
+- **坑**：清扫按 `claw4j.approval.sweep-interval`（默认 `PT1M`）落 `expired`，日志
+  `审批清扫：1 条超时未处理，已落成 expired`，但不通知那段对话。
+- **坑**：`ttl` 一压到 60 秒，**造请求到点批之间就没多少余量**——一轮问答本身要 15–30 秒，
+  慢一点就先变 `expired`、拿到的是 409 而不是 403。要验 403 就把 `ttl` 留在默认 `10m`，
+  只把 `ttl` 压小专门验 409。
 
 ### C4 普通工具要人批：`required-tools`（`local` 里已经是开着的）
 不用换实例：`local` 的 `required-tools` 指向专用 MCP server 的两个写工具
@@ -521,10 +520,10 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 两类假阳性，验任何一条之前先排掉。
 
 ### D1 语义缓存：命中时没有模型调用
-默认开着。同一句话问两次，第二次 `模型调用` 不涨、回答一字不差 = 命中；阈值 0.93。命中范围实测过三种：同一段对话、同一个人换 `Chat-Id`、换一个人 —— 三种都命中过。
+默认开着。同一句话问两次，第二次 `模型调用` 不涨、回答一字不差 = 命中；阈值 0.93。
+命中范围包括三种：同一段对话、同一个人换 `Chat-Id`、换一个人。
 - **判据**：命中就看 `claw4j.model.calls` **不涨** + 回答一字不差；只像不算。两次请求挨得极近（前一次还没写回）时可能两次都不命中，那不是缺陷。验能力时第一行参数必须带 `--claw4j.advisor.cache.enabled=false`。
-- **前提**：要三样同时在——`qwen_api_key` 有真值（缓存挂在 `QwenModelCondition` 上，DeepSeek 没有 embedding 接口）、Redis 是**带 `search` 模块的** Redis Stack、`cache.enabled` 没被关。装配靠 `SemanticCacheAdvisor`，连不上 Redis 是**启动失败**，不是降级。
-- **2026-11-28 实测（不关缓存）**：`d1a` 问「1+1 等于几？只给数字」→ `model.calls = 1`；换人 `d1b` + 换 `Chat-Id` 问同一句 → 仍是 `1`，回答一字不差（`2 [1][2]…[10]`），两次 `executionId` 不同。查不到命中先看日志有没有 Redis 报错，别怀疑阈值。
+- **前提**：要三样同时在——`qwen_api_key` 有真值（缓存挂在 `QwenModelCondition` 上，DeepSeek 没有 embedding 接口）、Redis 是**带 `search` 模块的** Redis Stack、`cache.enabled` 没被关。装配靠 `SemanticCacheAdvisor`，连不上 Redis 是**启动失败**，不是降级。查不到命中先看日志有没有 Redis 报错，别怀疑阈值。
 
 ### D2 种子日期：钉死在 2026-11，问"上周"必然空
 种子日期由 `V2__pin_seed_dates.sql` 写死成 **2026-11-02 ~ 2026-11-23**，不随建库日期变，重灌也不变。所以判据里那些数字（128400 / 74400 / 185900）永远对得上，不用每周重灌。
@@ -543,8 +542,9 @@ docker exec -i claw4j-postgres psql -U claw4j -d <临时库> \
 ### E1 MCP 掉线：启动时重连，运行期不重连
 不用换实例，手动 kill / 起 server。
 - **判据**：启动时连不上 → WARN `MCP server java-http 暂时不可用（… 连不上：Client failed to initialize …）`、状态行 `java-http → DOWN(15 秒后重试)`，应用照常起；起回后按 15 秒起、每次翻倍、封顶 10 分钟重连，日志 `第 N 次重试后恢复，工具 3 个`。
-- **2026-11-28 实测（不用手动 kill，控制启动顺序就行）**：8082 没起时直接起应用 → 22:32:56.216 那行 WARN + `MCP server 状态：demo → UP(工具 2 个)，java-http → DOWN(15 秒后重试)…`，`Started Claw4jApplication in 5.4s` 照常；
-  再起 8082 → 22:33:11.384 `MCP server java-http 第 1 次重试后恢复，工具 3 个`（正好 15 秒）。要验"翻倍、封顶 10 分钟"就得让它继续失败下去，本机不划算，只认第一次跳变。
+- **验法（不用手动 kill，控制启动顺序就行）**：先起应用、8082 还开着 → 状态行里 `java-http → DOWN(15 秒后重试)`，
+  `Started Claw4jApplication` 照常；再起 8082 → 15 秒后 `第 1 次重试后恢复，工具 3 个`。
+  要验"翻倍、封顶 10 分钟"得让它继续失败下去，本机不划算，只认第一次跳变。
 - **坑**：运行期 `kill` 掉 server，问一句拿 **500**（已知缺陷）；起回后第一句仍可能 500，第三句起稳；运行期不走退避，日志里没有 DOWN。
 
 ### E2 超时：慢不等于掉线
@@ -612,11 +612,10 @@ for u in g1 g2 g3; do
 done
 ```
 
-- **判据**：每句都答得出，`qwen/qwen-plus&outcome:ok` 与句数相等，而 `model_not_found` **不按句数 1:1 涨**。
-  2026-11-28 实测：6 问涨 3（三次打主家、三次直接换备），**别指望"停在 2"**——原因见下面的坑。
+- **判据**：每句都答得出，`qwen/qwen-plus&outcome:ok` 与句数相等，而 `model_not_found` **不按句数 1:1 涨**——
+  实测 6 问涨 3，**别指望"停在 2"**，原因见下面的坑。
 - **坑**：跳过靠"冷却 + 探测节流"两层（`ProbeThrottle`：冷却还剩 2 分钟以上就别探；两次探测至少隔 30 秒），
-  而 `model_not_found` 的冷却本身很短。所以**句与句挨得近就会跳过，隔半分钟以上就会各打一次**——
-  2026-11-28 实测 22:04:23 / 22:04:46 / 22:05:22 三问全打（间隔 23s、36s），随后并发两问却没打。
+  而 `model_not_found` 的冷却本身很短。所以**句与句挨得近就会跳过，隔半分钟以上就会各打一次**。
   要看"真跳过"：并发发两问，看 `model_not_found` 只涨 1；日志里不写"跳过"，它只写"调用失败"。
 
 ### F4 白名单：把主模型排除 → 启动失败
@@ -636,7 +635,7 @@ done
 curl -s --noproxy '*' 'localhost:9090/actuator/metrics/claw4j.model.tokens?tag=kind:cache-read'
 ```
 
-- **判据**：一次对话后就有数（2026-11-28 实测 8832，`prompt` 12181 / `completion` 23）；OpenAI 兼容侧读 `getCacheReadInputTokens()`，DeepSeek 侧读 `promptTokensDetails.cachedTokens()`。**数值随前缀长度变，有数就算过**，别拿 12416 去比。
+- **判据**：一次对话后就有数（`prompt` 与 `completion` 两个明细都该有）；OpenAI 兼容侧读 `getCacheReadInputTokens()`，DeepSeek 侧读 `promptTokensDetails.cachedTokens()`。**数值随前缀长度变，有数就算过**，别拿某一次的数去比。
 - **坑**：两边都取不到时什么都不记（不是记 0），所以这个指标 **404 是正常的**。要让它出数得靠**服务端前缀缓存命中**——问一句新的、短的（"1+1 等于几"）大概率 404；同一前缀（同一段对话、同一份人设）连着问才是它涨的场景。
 - **别和 D1 混**：这个 `kind:cache-read` 指的是**模型侧的 prompt cache**，跟语义缓存（Redis）没有任何关系。语义缓存命中时这一轮压根没有模型调用，`cache-read` 也不会动。
 
@@ -690,7 +689,7 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 - **判据**：建完 `status=armed`、`owner`/`sender_scope` 取自身份证；`intent-2` 后 `fire_count=1`、`status=fired`、`last_fired_at` 有值；冷却内再问仍是 1；撤掉变 `cancelled` 后不再涨。
 - **坑**：同一段对话里它凭上文就追问口径，拿这个当命中是假过——只认"全新 chat id + `fire_count` 涨"；且只做关键词（中文子串、英文整词），`trigger_embedding` 恒 null。表里 0 行时先分两种：`intent` 计数 404 **且那轮日志没有 `工具检索 hybrid`** ＝它压根没检索、嘴上"已记下"；检索了但没调 `intent` ＝工具给了它不接，才轮到查落库。
 
-  **2026-11-28 实测（deepseek-flash）**：`standing_intents` 0 行，但模型回「记好了…这条已写入长期记忆」。原因是人设里写着「用户说记住…当场写进记忆文件」，它就走了记忆，没走 `intent`——所以这条红要先看落盘落在哪：`~/.claw4j/memory/<用户>/` 里有条目、表里 0 行，是**选错了工具**，不是没接工具。
+  **这条最容易假红**：`standing_intents` 0 行，但模型回「记好了…这条已写入长期记忆」。原因是人设里写着「用户说记住…当场写进记忆文件」，它就走了记忆，没走 `intent`——所以这条红要先看落盘落在哪：`~/.claw4j/memory/<用户>/` 里有条目、表里 0 行，是**选错了工具**，不是没接工具。
 
 ### G3 提示词预算：超了会喊一声，且只喊一次
 
@@ -765,14 +764,14 @@ curl -sN --noproxy '*' -X POST localhost:8080/api/chat/stream \
 ```
 
 - **判据**：1 个 `chunk`（"现在有点忙，请稍后再问一次。"）+ 1 个 `done`，0.1 秒就回。
-- **坑**：lane 是**按对话**排的（`channel + chatId`）——换一个 `Chat-Id` 就是另一条 lane，两条各跑各的，永远验不到这一支（2026-11-28 踩过）。默认 60 秒是排队，看到的是两条正常回答；用带 `finalChunk` 的工厂就变成"沉默 + 两个 done"。
+- **坑**：lane 是**按对话**排的（`channel + chatId`）——换一个 `Chat-Id` 就是另一条 lane，两条各跑各的，永远验不到这一支。默认 60 秒是排队，看到的是两条正常回答；用带 `finalChunk` 的工厂就变成"沉默 + 两个 done"。
 
 ### H5 超时 / 断流：没有 `done`
 
 验什么：话说到一半没了，客户端只能靠缺 `done` 分辨。起实例加 `--claw4j.channel.http.stream-timeout=20s`，再让它写一篇长东西。
 - **判据**：**连接被切断 + `done` 出现 0 次 + 总耗时贴着超时值**；有 `chunk` 更好，没有也算断流。
   HTTP 层拿到的是 **503**（`{"status":503,"error":"Service Unavailable"}`），不是 200 的空体。
-- **坑**：`chunk` 为 0 只说明**首字还没到**，不说明"没断流"。2026-11-28 三次实测：20 秒超时 → 20 秒处 503、0 chunk；
+- **坑**：`chunk` 为 0 只说明**首字还没到**，不说明"没断流"。三次实测：20 秒超时 → 20 秒处 503、0 chunk；
   40 秒超时 + 1200 字 → 21 秒正常跑完（799 chunk + 1 done，没触发）；40 秒超时 + 6000 字 → 41 秒处 503、0 chunk
   （首字就超过 40 秒）。本机首字从 2 秒到 40 秒以上都出现过，**先跑一次看首字再定超时**；想要"先有 chunk 再断"，
   得让回答本身比超时长。
@@ -1058,7 +1057,7 @@ PY
 
 ## L. 可观测：链路里看得到什么
 
-span 全部由 Spring AI 的 observation 产出（ChatClient、每个 advisor、ChatModel、Tool 各一条），**没有自建埋点**：`execution` / `model.turn` / `tool.*` 三类已在 2026-11-28 删掉，它们的作用由框架 span 加两条自定义属性取代。
+span 全部由 Spring AI 的 observation 产出（ChatClient、每个 advisor、ChatModel、Tool 各一条），**没有自建埋点**：`execution` / `model.turn` / `tool.*` 三类已删掉，它们的作用由框架 span 加两条自定义属性取代。
 
 起后端（Docker Hub 直连超时，走镜像源）：
 
@@ -1149,9 +1148,9 @@ grep -oE "\[[0-9a-f]{32},[0-9a-f]{16}\]" /tmp/claw4j.log | tail -3
 
 - **判据（本地工具）**：`execute_tool query-sales` 上除了框架的 `spring.ai.tool.call.id` / `definition.name` / `definition.schema`，还有 `claw4j.tool.arguments`（模型给的那串 JSON，实测 385 字符）、`claw4j.tool.result`（工具返回，实测 60 字符）与 `claw4j.tool.outcome`（`ok` / `error`）。**这几种必须分开记**：模型说"我查了"、工具其实回了空——空返回也是一条证据（属性是空串，不是没有属性）。
 - **判据（工具失败）**：失败必须让 span 变成 `status=ERROR` 且带 `error.type`，否则「按错误过滤」永远空。实测读一个越界路径：`execute_tool -read` 是 `status=ERROR`、`outcome=error`、`error.type=ToolReportedError`。
-  **两条失败通道都要认**：① 抛异常——被框架的 `ToolExecutionExceptionProcessor` 吞成一条工具结果，观察本身不出错，靠 `MeteredToolCallback` 往 context 记一笔；② 文本——Spring AI 自带的工具（`Read` 等）不抛异常，直接返回 `Error: …` 字符串。**只看异常会把这类失败记成成功**（这正是 2026-11-29 之前的状态）。
+  **两条失败通道都要认**：① 抛异常——被框架的 `ToolExecutionExceptionProcessor` 吞成一条工具结果，观察本身不出错，靠 `MeteredToolCallback` 往 context 记一笔；② 文本——Spring AI 自带的工具（`Read` 等）不抛异常，直接返回 `Error: …` 字符串。**只看异常会把这类失败记成成功**（早先就是这样）。
 - **判据（MCP 工具）**：`execute_tool weather_forecast` 下面多一条 `mcp <server>` 子 span（实测 `mcp weather`，5.9 秒），挂 `claw4j.mcp.server` / `claw4j.mcp.tool` / `claw4j.mcp.outcome`（`ok` / `error` / `transport_error`）/ `claw4j.mcp.result_chars`。它分的是「慢在模型、慢在传输、还是慢在对端」——外层 `execute_tool` 分不出来。
-- **判据（MCP 握手）**：**启动期就有**。起实例后每个 server 一条 `mcp connect <server>`（实测 12 个 server 各一条，`claw4j.mcp.phase=startup`、`claw4j.mcp.outcome=up`、`claw4j.mcp.tools=3`，耗时 46–203ms）；连不上时 `outcome=unreachable` 并把失败挂成 span 的 error，重连时 `phase=retry` 且 `claw4j.mcp.retry` 是第几次。**E1 的 DOWN→UP 现在不看日志也能看**。
+- **判据（MCP 握手）**：**启动期就有**。起实例后每个 server 一条 `mcp connect <server>`（`claw4j.mcp.phase=startup`、`claw4j.mcp.outcome=up`、`claw4j.mcp.tools=3`，耗时几十到两百毫秒）；连不上时 `outcome=unreachable` 并把失败挂成 span 的 error，重连时 `phase=retry` 且 `claw4j.mcp.retry` 是第几次。**E1 的 DOWN→UP 现在不看日志也能看**。
 - **坑**：
   - 工具名在 span 名里是**烤串式**（`execute_tool query-sales`），与 `definition.name`（`querySales`）不同——按名字 grep span 时别拿驼峰去找。
   - `claw4j.tool.arguments` 只记参数，不记「模型为什么调它」；那是 `claw4j.reasoning` 的事（L5）。
@@ -1211,7 +1210,7 @@ npx -y langfuse-lite sql "SELECT name,type,input,output FROM observations"
   `SessionBaggageSpanProcessor` 在新 span 开始时拷成属性。OTel 的 session 约定原文本就要求
   session id 出现在该 session 生命期内产生的**所有** span 上。`remoteFields` 留空，所以这两个键
   只在本进程内传播，不会随出站请求发给 MCP server。
-- **坑①：trace 级 input/output 只读根 observation。** 我们的根是 Boot 的 `http post /api/chat`，它自己
+- **坑①：trace 级 input/output 只读根 observation。** 根是 Boot 的 `http post /api/chat`，它自己
   不带业务语义，所以由 ChatClient 那一层在 `onStart` 存下父 span、`onStop` 把问与答写回去
   （`LlmContentObservationHandler#tagRoot`）。**症状**：trace 列表里 input/output 两列空着，而
   generation 下面明明有内容——那是写错了层级，不是没写到。
