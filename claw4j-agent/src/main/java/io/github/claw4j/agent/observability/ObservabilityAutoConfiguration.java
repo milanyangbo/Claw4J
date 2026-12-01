@@ -18,6 +18,7 @@ import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.common.AttributesBuilder;
 import io.opentelemetry.exporter.otlp.http.logs.OtlpHttpLogRecordExporter;
 import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
+import io.opentelemetry.exporter.logging.LoggingSpanExporter;
 import io.opentelemetry.instrumentation.reactor.v3_1.ContextPropagationOperator;
 import io.opentelemetry.sdk.logs.SdkLoggerProvider;
 import io.opentelemetry.sdk.logs.export.BatchLogRecordProcessor;
@@ -26,9 +27,11 @@ import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.SdkTracerProviderBuilder;
 import io.opentelemetry.sdk.trace.export.BatchSpanProcessor;
+import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import io.opentelemetry.sdk.trace.samplers.Sampler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.bridge.SLF4JBridgeHandler;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -36,6 +39,7 @@ import org.springframework.beans.factory.BeanFactoryAware;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -61,8 +65,9 @@ import java.util.concurrent.TimeUnit;
  *
  * <p>三个 bean 的边界：
  * <ul>
- *   <li>{@link SdkTracerProvider} 只在**至少一个出口配好**时存在（通用 OTLP 或 Langfuse，配了哪个用哪个）。
- *       它是「导不导」唯一可断言的东西。</li>
+ *   <li>{@link SdkTracerProvider} 只在**至少一个出口配好**时存在（通用 OTLP、Langfuse、控制台，
+ *       配了哪个用哪个）。它是「导不导」唯一可断言的东西。控制台那个默认开，所以观测一开就有 span，
+ *       只是没有远端收。</li>
  *   <li>{@code observationInstrumentation} 是个 {@link BeanPostProcessor}：**注册表一被创建就装上
  *       handler**。早先挂在 {@code SmartInitializingSingleton} 上，代价是启动期那些 span 抓不到
  *       （MCP 握手在 bean 构造里发生，早于「全部单例建完」）；晚于注册表创建又会写进一个随后被替换的
@@ -127,6 +132,11 @@ public class ObservabilityAutoConfiguration {
                 // 会话与用户逐 span 携带（票 10）：OTel 的 session 约定要求这对属性出现在该 session 内
                 // 产生的**所有** span 上，不只是根。恒挂——它对 Jaeger 同样有用，不随 Langfuse 开关变。
                 .addSpanProcessor(new SessionBaggageSpanProcessor());
+        if (properties.consoleExporting()) {
+            // 控制台出口：同步、不排队，span 一结束就打出来。它走 java.util.logging，
+            // 由 julBridge 那个 bean 接到 logback 上——不接的话输出会绕开下面这套前缀格式。
+            builder.addSpanProcessor(SimpleSpanProcessor.create(LoggingSpanExporter.create()));
+        }
         if (properties.exporting()) {
             builder.addSpanProcessor(batch(properties, OtlpHttpSpanExporter.builder()
                     .setEndpoint(properties.tracesEndpoint())
@@ -304,8 +314,9 @@ public class ObservabilityAutoConfiguration {
                             + "补上它，或把 claw4j.observability.langfuse.enabled 关掉", langfuse.missing());
                 }
                 else {
-                    log.warn("观测已开但没有配出口（claw4j.observability.endpoint 或 langfuse 那一组）："
-                            + "这一轮不会导出任何 span");
+                    log.warn("观测已开但没有配出口（claw4j.observability.endpoint、langfuse 那一组、"
+                            + "以及 console-spans 都被关掉了）：这一轮不会导出任何 span，"
+                            + "日志里也不会有 traceId");
                 }
                 return;
             }
@@ -345,8 +356,11 @@ public class ObservabilityAutoConfiguration {
          */
         private static String sinks(ObservabilityProperties properties) {
             StringBuilder sinks = new StringBuilder();
+            if (properties.consoleExporting()) {
+                sinks.append("控制台");
+            }
             if (properties.exporting()) {
-                sinks.append("通用 OTLP");
+                sinks.append(sinks.isEmpty() ? "" : " + ").append("通用 OTLP");
             }
             if (properties.langfuse().exporting()) {
                 sinks.append(sinks.isEmpty() ? "" : " + ").append("Langfuse");
@@ -422,6 +436,47 @@ public class ObservabilityAutoConfiguration {
         @Override
         public void close() {
             operator.resetOnEachOperator();
+        }
+    }
+
+    /**
+     * 把 {@code java.util.logging} 接到 SLF4J 上（票 01）。
+     *
+     * <p>只为一件事：官方的 {@link LoggingSpanExporter} 走的是 JUL，不是 SLF4J。不接桥，它的输出
+     * 由 JUL 自己的 {@code ConsoleHandler} 打到 stderr，格式是「日期 + 两行 + 信息:」，既没有本仓库的
+     * {@code [traceId,spanId]} 前缀，也不受 logback 的级别与文件配置管。接上之后它就和别的日志一样了。
+     *
+     * <p><b>为什么只在控制台出口开着时装</b>：{@code install()} 是全局副作用——它把**所有** JUL 日志
+     * 改道到 logback。没开控制台出口的部署没有理由承担这个变化，所以条件跟的是
+     * {@code console-spans}，不是总开关。
+     *
+     * <p>{@code removeHandlersForRootLogger()} 必须先调：root 上默认挂着 JUL 的 {@code ConsoleHandler}，
+     * 不摘掉的话每条 span 会打两遍——一遍走 logback，一遍还是 JUL 原样。
+     *
+     * @return 装了桥的收尾 bean，容器关闭时摘掉
+     */
+    @Bean(destroyMethod = "close")
+    @ConditionalOnBooleanProperty(value = "claw4j.observability.console-spans", matchIfMissing = true)
+    public JulBridge julBridge() {
+        return new JulBridge();
+    }
+
+    /**
+     * JUL → SLF4J 的桥，装上与摘掉。
+     */
+    static final class JulBridge implements AutoCloseable {
+
+        JulBridge() {
+            SLF4JBridgeHandler.removeHandlersForRootLogger();
+            SLF4JBridgeHandler.install();
+            log.info("控制台 span 出口已开：每条 span 结束时打一行（JUL 已接到 SLF4J，"
+                    + "前缀与级别跟 logback 走）。关掉用 claw4j.observability.console-spans=false");
+        }
+
+        /** 摘掉：同一 JVM 里别的组件不该被我们改道。 */
+        @Override
+        public void close() {
+            SLF4JBridgeHandler.uninstall();
         }
     }
 

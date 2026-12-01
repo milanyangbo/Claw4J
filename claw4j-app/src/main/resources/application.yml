@@ -670,6 +670,10 @@ claw4j:
     # 要不要把提示词、思维链、工具入参与返回写进 span。默认开——本项目的排障全靠它们；
     # 生产上这些算业务数据，按合规要求可以关成 false（结构与耗时都还在，只是内容是空的）。
     capture-content: ${CLAW4J_OBSERVABILITY_CAPTURE_CONTENT:true}
+    # 每条 span 结束时往控制台打一行（官方 LoggingSpanExporter，走 JUL 再桥到 logback）。
+    # 默认开：本机排障不用起 Jaeger、不用等批量导出。代价是一轮对话三十来行日志，
+    # 嫌吵就设 false——那时只剩遥测出口，控制台上一条 span 都没有。
+    console-spans: ${CLAW4J_OBSERVABILITY_CONSOLE_SPANS:true}
     # Langfuse 出口（票 09）。与上面的 endpoint 并列：配了哪个用哪个，两个都配就各送一份。
     # 打开要三样齐全——开关 + 两个 key。缺 key 时不建这一条出口并打一条点名的 WARN：
     # 真 Langfuse 会回 401，而 exporter 的失败只留一行日志，「以为接上了、其实一条没到」最难查。

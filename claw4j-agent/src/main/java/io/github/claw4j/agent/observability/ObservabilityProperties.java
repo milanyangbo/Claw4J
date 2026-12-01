@@ -48,6 +48,8 @@ import java.util.OptionalDouble;
  * @param pricingWindows 折扣时段（ADR-0047）：命中哪个窗口，这一轮的单价就整体乘它的因子。空 = 不分时段
  * @param logsEndpoint OTel 事件（logs）的出口。空 = 不发：今天没有一个后端收 logs
  * @param quality 质量评估：1% 采样的相关性与忠实度判定，见 {@link Quality}
+ * @param consoleSpans 要不要把每条 span 打到控制台。默认开——它是本机排障最省事的一条路：
+ *     不用起 Jaeger、不用等批量导出，一轮对话下来直接在日志里看见谁慢、调了什么。
  */
 @ConfigurationProperties("claw4j.observability")
 public record ObservabilityProperties(Boolean enabled,
@@ -64,7 +66,8 @@ public record ObservabilityProperties(Boolean enabled,
                                       Map<String, ModelPrice> pricing,
                                       List<PricingWindow> pricingWindows,
                                       String logsEndpoint,
-                                      Quality quality) {
+                                      Quality quality,
+                                      Boolean consoleSpans) {
 
     /** 默认服务名。与项目同名：后端里一眼能认出这一堆 span 是谁的。 */
     public static final String DEFAULT_SERVICE_NAME = "claw4j";
@@ -115,6 +118,9 @@ public record ObservabilityProperties(Boolean enabled,
         pricingWindows = pricingWindows == null ? List.of() : List.copyOf(pricingWindows);
         logsEndpoint = logsEndpoint == null ? "" : logsEndpoint.strip();
         quality = quality == null ? Quality.disabled() : quality;
+        // 没写就是开：这一条是「本机排障能不能一眼看到 span」的开关，默认关掉的话，
+        // 想看一眼还得先改配置重启。代价（每轮三十来行日志）写在 ADR-0054 的代价一节。
+        consoleSpans = consoleSpans == null || consoleSpans;
     }
 
     /**
@@ -124,7 +130,7 @@ public record ObservabilityProperties(Boolean enabled,
      */
     public static ObservabilityProperties defaults() {
         return new ObservabilityProperties(false, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null);
+                null, null, null, null, null, null);
     }
 
     /**
@@ -200,6 +206,19 @@ public record ObservabilityProperties(Boolean enabled,
      */
     public boolean exportingAny() {
         return exporting() || langfuse.exporting();
+    }
+
+    /**
+     * 控制台算不算一个出口。
+     *
+     * <p>单独一个判据而不是并进 {@link #exportingAny()}：那个方法回答的是「有没有远端要收」，
+     * 这个回答的是「本机要不要看」。混成一个的话，只开控制台的部署会被判成「一个出口都没有」，
+     * provider 不建，连 traceId 都进不了 MDC。
+     *
+     * @return 观测开着且控制台出口没被关时为真
+     */
+    public boolean consoleExporting() {
+        return enabled && Boolean.TRUE.equals(consoleSpans);
     }
 
     /**

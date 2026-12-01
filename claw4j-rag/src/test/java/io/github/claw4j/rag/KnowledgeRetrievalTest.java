@@ -16,6 +16,8 @@ import io.github.claw4j.rag.postprocess.RerankDocumentPostProcessor;
 import io.github.claw4j.rag.postprocess.TopKDocumentPostProcessor;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationHandler;
 import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -633,6 +635,39 @@ class KnowledgeRetrievalTest {
                 .as("空召回也要算进注入分布，否则这个分布系统性偏高").isZero();
         assertThat(meters.find("claw4j.rag.top_score").summary())
                 .as("没有召回就没有第一名，不能记一个 0 冒充相关度为零").isNull();
+    }
+
+    @Test
+    @DisplayName("检索 span 带上前几段的分数：只有首段分数时，看不出「第二段是不是也差不多」（票 01）")
+    void retrievalSpanCarriesTheScoreDistribution() {
+        ObservationRegistry registry = ObservationRegistry.create();
+        List<String> captured = new ArrayList<>();
+        registry.observationConfig().observationHandler(new ObservationHandler<Observation.Context>() {
+            @Override
+            public boolean supportsContext(Observation.Context context) {
+                return true;
+            }
+
+            @Override
+            public void onStop(Observation.Context context) {
+                context.getHighCardinalityKeyValues().forEach(keyValue -> {
+                    if ("claw4j.rag.scores".equals(keyValue.getKey())) {
+                        captured.add(keyValue.getValue());
+                    }
+                });
+            }
+        });
+        List<Document> pool = List.of(scored("a", "returns/a.md", 1, 0.82),
+                scored("b", "returns/b.md", 2, 0.744), scored("c", "warehouse/sku.md", 3, 0.51));
+        KnowledgeRetrievalPipeline pipeline = new KnowledgeRetrievalPipeline(
+                new HybridDocumentRetriever(q -> pool, null, joiner()),
+                new ConcatenationDocumentJoiner(), null, null, 5, registry, null);
+
+        pipeline.retrieve(query("退货"));
+
+        assertThat(captured)
+                .as("两位小数、逗号分隔，按名次；缺分数的段落写 n/a，不写 0")
+                .containsExactly("0.82,0.74,0.51");
     }
 
     private static KnowledgeRetrievalPipeline pipelineWith(List<Document> pool, MeterRegistry meters) {

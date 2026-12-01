@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  控制台日志（票 01）。
+
+  这一份不换格式——Boot 的默认版式由上面两个 include 带来，`application.yml` 里那条
+  `logging.pattern.level` 照旧生效。它只多做一件事：把官方 span exporter 的输出单独接到一条
+  appender 上，让 span 行与业务日志在形状上就分得开。
+
+  为什么要单独一条：`LoggingSpanExporter` 走 java.util.logging，经 `SLF4JBridgeHandler`
+  接到 SLF4J 之后，logger 名是它自己的包名。挂一条独立 appender 就能单独调级、单独关掉，
+  不用为此把整个应用的日志格式改一遍。
+-->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+    <!--
+      不在这里再放一次 [traceId]：exporter 的正文开头就是 "traceId spanId"，
+      而且外层 span 结束时 MDC 已经恢复成空（onStop 逆序，MDC 先撤、span 后结束），
+      前缀会变成一对空方括号。重复一遍不如让它只出现在正文里。
+    -->
+    <appender name="SPAN_CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %5p span %msg%n</pattern>
+            <charset>${CONSOLE_LOG_CHARSET:-UTF-8}</charset>
+        </encoder>
+    </appender>
+
+    <logger name="io.opentelemetry.exporter.logging.LoggingSpanExporter" level="INFO" additivity="false">
+        <appender-ref ref="SPAN_CONSOLE"/>
+    </logger>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>

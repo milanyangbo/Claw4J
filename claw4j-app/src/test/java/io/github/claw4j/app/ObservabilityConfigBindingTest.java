@@ -80,6 +80,14 @@ class ObservabilityConfigBindingTest {
     }
 
     @Test
+    @DisplayName("控制台 span 出口默认开：不配 console-spans 也打得出 span（票 01）")
+    void consoleSpansAreOnByDefault() {
+        assertThat(bind().consoleSpans())
+                .as("默认关的话，想看一眼 span 还得先改配置重启——本机排障不会有人这么干")
+                .isTrue();
+    }
+
+    @Test
     @DisplayName("Prometheus 端点被暴露，且注册表真的在 classpath 上")
     void prometheusIsExposed() {
         List<String> exposed = Binder.get(ENV)

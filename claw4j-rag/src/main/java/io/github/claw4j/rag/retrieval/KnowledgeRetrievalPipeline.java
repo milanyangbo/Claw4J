@@ -31,6 +31,9 @@ import java.util.Objects;
  */
 public class KnowledgeRetrievalPipeline implements DocumentRetriever {
 
+    /** span 上带前几段的分数。取 5 与默认 top-k 同量级，信号够用、又不让 span 变长几倍。 */
+    private static final int SCORES_IN_SPAN = 5;
+
     /**
      * 两路召回。收具体类型而不是 {@link DocumentRetriever}：这一层的语义就是「向量 + 全文 + 加权融合」，
      * 换掉等于换掉这个类，而不是塞一个别的实现进来。
@@ -167,6 +170,9 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
                 Double top = injected.get(0).getScore();
                 observation.highCardinalityKeyValue("claw4j.rag.top_score",
                         top == null ? "n/a" : String.format(java.util.Locale.ROOT, "%.4f", top));
+                // 前几段的分数一起打：只有首段分数时，「第二段是不是也差不多」看不出来，
+                // 而截断到 top-k 的决定恰恰靠这个分布（票 01）。
+                observation.highCardinalityKeyValue("claw4j.rag.scores", scores(injected));
                 observation.highCardinalityKeyValue("claw4j.rag.injected_chars",
                         String.valueOf(injected.stream().mapToInt(d -> d.getText() == null ? 0 : d.getText().length()).sum()));
             }
@@ -175,6 +181,30 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
         } finally {
             observation.stop();
         }
+    }
+
+    /**
+     * 注入那几段的分数，前 {@value #SCORES_IN_SPAN} 条、两位小数、逗号分隔。
+     *
+     * <p>为什么只取前几条：它是给人一眼看趋势的，不是全量数据。整串塞进 span 会让它变长几倍，
+     * 而排在末尾的那些分数本来也不会改变「这次检索得好不好」的判断。
+     *
+     * <p>没有分数的段落写 {@code n/a}，不写 0——0 会被读成「相关度为零」，那是另一件事。
+     *
+     * @param documents 最终注入的段落，按名次
+     * @return 例如 {@code 0.82,0.74,0.61}
+     */
+    private static String scores(List<Document> documents) {
+        int limit = Math.min(documents.size(), SCORES_IN_SPAN);
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < limit; i++) {
+            Double score = documents.get(i).getScore();
+            if (i > 0) {
+                out.append(',');
+            }
+            out.append(score == null ? "n/a" : String.format(java.util.Locale.ROOT, "%.2f", score));
+        }
+        return out.toString();
     }
 
     /**

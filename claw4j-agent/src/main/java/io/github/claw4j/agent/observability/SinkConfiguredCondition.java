@@ -22,6 +22,10 @@ import org.springframework.core.type.AnnotatedTypeMetadata;
  * <p>判据不在这里重新实现一遍「什么算配好」：绑定一次 {@link ObservabilityProperties}，问它
  * {@link ObservabilityProperties#exportingAny()}。否则 {@code public-key} 与 {@code secret-key}
  * 必须同时存在这条规则会出现在两个地方，改一处忘一处时表现是「条件成立、出口没建」。
+ *
+ * <p><b>控制台也算一个出口</b>（票 01）：它默认开，所以「观测开着、一个远端都不配」的部署现在也有
+ * provider。不加这一条的话，那种部署会被判成没出口——provider 不建，连 MDC 里的 traceId 都没有，
+ * 而这恰好是本机排障最常用的那种起法。
  */
 class SinkConfiguredCondition implements Condition {
 
@@ -34,6 +38,6 @@ class SinkConfiguredCondition implements Condition {
         ObservabilityProperties properties = Binder.get(environment)
                 .bind(PREFIX, Bindable.of(ObservabilityProperties.class))
                 .orElseGet(ObservabilityProperties::defaults);
-        return properties.exportingAny();
+        return properties.exportingAny() || properties.consoleExporting();
     }
 }

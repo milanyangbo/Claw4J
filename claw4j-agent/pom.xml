@@ -212,6 +212,19 @@
             <artifactId>opentelemetry-exporter-otlp</artifactId>
         </dependency>
         <!--
+          控制台出口：官方那个把每条 span 打到日志的 exporter（票 01）。
+          它走 java.util.logging 而不是 SLF4J，所以要配 jul-to-slf4j 的桥，否则输出绕开
+          logback 的前缀与格式，变成 JUL 那套两行中文。版本仍由根 pom 的 opentelemetry-bom 管。
+        -->
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-exporter-logging</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>jul-to-slf4j</artifactId>
+        </dependency>
+        <!--
           reactor 链的上下文传播：官方 library instrumentation，用起来只有一行
           `ContextPropagationOperator.create().registerOnEachOperator()`（ADR-0044）。
           它替我们覆盖 `publishOn` / `subscribeOn` / `flatMap` 这类跨线程，不再靠「进线程池

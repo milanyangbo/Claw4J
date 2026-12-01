@@ -451,7 +451,7 @@ class ObservabilityTest {
     }
 
     @Test
-    @DisplayName("默认不导：没开观测时容器里没有 provider；开了却没配端点也一个都不建（P14）")
+    @DisplayName("默认不导：没开观测时容器里没有 provider；开了却既没端点也没控制台，也一个都不建（P14 / 票 01）")
     void tracingIsOffUntilAnEndpointIsConfigured() {
         new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(ObservabilityAutoConfiguration.class))
@@ -459,12 +459,15 @@ class ObservabilityTest {
                     assertThat(context).doesNotHaveBean(SdkTracerProvider.class);
                 });
 
+        // 控制台出口默认开，所以这一段必须显式关掉它：这里要守的仍是「一个出口都没有就不建
+        // provider」，而不是「没配端点就不建」——后者在票 01 之后已经不成立。
         new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(ObservabilityAutoConfiguration.class))
-                .withPropertyValues("claw4j.observability.enabled=true")
+                .withPropertyValues("claw4j.observability.enabled=true",
+                        "claw4j.observability.console-spans=false")
                 .run(context -> {
                     assertThat(context)
-                            .as("开着却没端点：不造 provider，于是也不会有出站请求")
+                            .as("开着却没有任何出口：不造 provider，于是也不会有出站请求")
                             .doesNotHaveBean(SdkTracerProvider.class);
                 });
 

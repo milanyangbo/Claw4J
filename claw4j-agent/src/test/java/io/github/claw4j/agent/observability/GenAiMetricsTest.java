@@ -243,7 +243,7 @@ class GenAiMetricsTest {
         return new ObservabilityProperties(true, "", "claw4j", 1.0, Duration.ofSeconds(5), 64,
                 "", "", true, null, "deepseek",
                 Map.of(model, new ObservabilityProperties.ModelPrice(input, output, cacheRead)),
-                windows, null, null);
+                windows, null, null, false);
     }
 
     /** 跑一次模型调用，把指标与 span 都收下来。 */
