@@ -4,8 +4,9 @@ import io.github.claw4j.agent.observability.MeteredToolCallback;
 
 import io.github.claw4j.agent.audit.ToolCallAudit;
 import io.github.claw4j.domain.ContextKeys;
-import io.github.claw4j.domain.principal.Principal;
 import io.github.claw4j.domain.port.Approvals;
+import io.github.claw4j.domain.principal.Principal;
+import io.github.claw4j.exec.ApprovalPendingStop;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
@@ -15,12 +16,14 @@ import org.springframework.ai.tool.metadata.ToolMetadata;
 import java.util.Optional;
 
 /**
- * 给"声明了要人批"的工具套一层闸：执行前问一次，没批准就<b>回一条工具结果</b>（票 05）。
+ * 给"声明了要人批"的工具套一层闸：执行前问一次（票 05）。
  *
- * <p>为什么不在 Advisor 层做：Advisor 只能改写模型的回答，或者把整轮拦掉。前者会让模型以为
- * "这件事我做了"（它拿到了拒绝文本，却看不见自己那条工具调用被换掉），后者会让这一轮彻底结束，
- * 用户还得再问一遍。工具回调上的闸没有这两个问题：拒绝就是一次"调用了、没执行、返回了理由"的
- * 工具结果，模型在同一回合里拿到它，接着往下说。
+ * <p><b>待批时抛 {@link ApprovalPendingStop}，不回工具结果</b>（ADR-0053）。原来的写法是回一条
+ * "这个动作要先审批"的结果，模型拿到它还会再说一段——而它说的那段可以是"已经做完了"。
+ * 现在由工具循环停下，用户看到的是带编号的固定文案，模型没有第二次发言机会。
+ *
+ * <p>拒绝（明确说不）与"没带身份"仍回工具结果：那两条的下一步是"换个人/找管理员"，
+ * 模型解释一句有信息量；待批的下一步是"等人"，模型说什么都是多余的。
  *
  * <p>为什么只挂在声明了要审批的工具上：读、检索这类工具每读一次弹一次审批，人两天就学会闭眼点
  * 批准。它那边的对应物也一样——{@code write} / {@code edit} 走沙箱与策略，不走审批。
@@ -134,8 +137,12 @@ public class ApprovalRequiredToolCallback implements ToolCallback {
             // 登记都没登记上：这一条在修好之前同样永远不会被放行，与"没有身份"同一个结局。
             // 登记上了就什么都不写——等审批这件事的真相在 approval_request 一张表里，写两遍迟早对不上。
             blocked(toolContext, toolName, toolInput);
+            return denial(null);
         }
-        return denial(approvalId.orElse(null));
+        // 登记上了 = 真的在等人批。这一轮到此为止（ADR-0053）：交回一条工具结果的话，模型会拿到
+        // 第二次发言机会，把这一轮说成"已经做完了"。抛出去让工具循环停下，文案由
+        // ApprovalPendingStop 统一给（带编号）。
+        throw new ApprovalPendingStop(approvalId.get(), toolName);
     }
 
     /**

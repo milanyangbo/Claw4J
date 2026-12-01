@@ -13,6 +13,7 @@ import io.github.claw4j.agent.approval.ApprovalRequiredToolCallback;
 import io.github.claw4j.agent.approval.ApprovalRequiredTools;
 import io.github.claw4j.domain.ApprovalChoice;
 import io.github.claw4j.domain.ApprovalVerdict;
+import io.github.claw4j.exec.ApprovalPendingStop;
 import io.github.claw4j.domain.port.Approvals;
 import org.springframework.ai.tool.definition.DefaultToolDefinition;
 import org.springframework.ai.tool.toolsearch.ToolIndex;
@@ -50,6 +51,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -699,28 +701,31 @@ class ToolGovernanceTest {
         assertThat(events.getFirst().status()).isEqualTo(AuditStatus.BLOCKED);
 
         // ③ 登记上了就什么都不写：等审批这件事的真相在 approval_request 一张表里。
+        //    这一档现在会抛停止信号（ADR-0053），所以要用 catchThrowableOfType 接住。
         events.clear();
-        new ApprovalRequiredToolCallback(new GatedTool(TOOL), new RecordingGate(), audit)
-                .call("{\"to\":\"zhang@example.com\"}", gateContext());
+        catchThrowableOfType(() -> new ApprovalRequiredToolCallback(new GatedTool(TOOL), new RecordingGate(), audit)
+                .call("{\"to\":\"zhang@example.com\"}", gateContext()), ApprovalPendingStop.class);
         assertThat(events).as("等审批不写审计").isEmpty();
     }
 
     @Test
-    @DisplayName("没有批准：回一条带编号与「不要重试」的结果，delegate 一次都不执行")
-    void withoutApprovalItReturnsAResultInsteadOfThrowing() {
+    @DisplayName("没有批准：抛停止信号，不回工具结果——模型因此没有第二次发言机会（ADR-0053）")
+    void withoutApprovalStopsTheTurn() {
         GatedTool tool = new GatedTool(TOOL);
         RecordingGate gate = new RecordingGate();
         ApprovalRequiredToolCallback callback = new ApprovalRequiredToolCallback(tool, gate);
 
-        String result = callback.call("{\"to\":\"zhang@example.com\"}", gateContext());
+        ApprovalPendingStop stop = catchThrowableOfType(
+                () -> callback.call("{\"to\":\"zhang@example.com\"}", gateContext()),
+                ApprovalPendingStop.class);
 
         assertThat(tool.calls()).isZero();
-        assertThat(result)
-                .contains("先审批")
-                .contains("ap-1")
+        assertThat(stop.approvalId()).as("编号是用户唯一能拿去批的凭据").isEqualTo("ap-1");
+        assertThat(stop.buildGeneration().getOutput().getText())
+                .as("这一轮用户看到的就是这句：没执行、有编号、批完自动接着做")
                 .contains("没有执行")
-                .contains("不要重试")
-                .contains("没有新的输出");
+                .contains("ap-1")
+                .contains("不用再发一次");
         assertThat(gate.asked).isEqualTo(1);
         assertThat(gate.lastAsk.owner()).isEqualTo("u-mailer");
         assertThat(gate.lastAsk.toolName()).isEqualTo(TOOL);

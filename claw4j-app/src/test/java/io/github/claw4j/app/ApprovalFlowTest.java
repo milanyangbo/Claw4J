@@ -111,9 +111,10 @@ class ApprovalFlowTest {
      * {@code approval_request} 多一行 pending。只断言回话里"提到要审批"是不够的——
      * 那样的话，"回一句话然后照常把工具跑了"也会绿。
      *
-     * <p>回话里那句"审批编号 xxx"不在这里判：ADR-0030 之后闸挂在工具回调上，拦住时返回的是一条
-     * 工具结果，模型在同一回合里拿到它再转述给人——转述成什么样是模型的自由，用假模型断言它
-     * 等于断言脚本。那句话本身由 {@code ApprovalRequiredToolCallbackTest} 钉着。
+     * <p>回话内容在这里判（ADR-0053 之后这里判得动了）：待批时框架截断本轮、文案由
+     * {@code ApprovalPendingStop} 给出，模型没有第二次发言机会，所以这段正文<strong>不是</strong>
+     * 模型的自述，而是框架的承诺——断言它等于断言契约，不算断言脚本。
+     * 三个人都必须在这句话里：没执行、编号、批完自动接着做。
      */
     @Test
     @DisplayName("没有批准：这一轮以 done 收尾、审批行带上来处、工具一次没执行")
@@ -129,6 +130,15 @@ class ApprovalFlowTest {
                 .as("这一轮确实结束了：它回给用户的是「我需要你批准」。等审批不是一种能跨请求的状态")
                 .isEqualTo("succeeded");
         assertThat(pendingApprovals()).as("这一轮登记了一条待批请求，工具一次没跑").hasSize(1);
+
+        // 编号必须真的到用户手里：出站正文要与库里那条 pending 的 id 对上。
+        // 这条同时钉住「框架那句英文不许漏出来」——中文正文是覆写 buildGeneration 挣来的。
+        assertThat(reply.text())
+                .as("没执行、有编号、批完自动接着做")
+                .contains(pendingApprovals().get(0))
+                .contains("没有执行")
+                .contains("不用再发一次")
+                .doesNotContainIgnoringCase("tool call limit");
 
         // 来处与请求一起落（V21）：批准之后要回到那段对话开新一轮
         assertThat(jdbc.queryForMap("select session_key, channel, chat_ref, principal_snapshot"
@@ -153,7 +163,7 @@ class ApprovalFlowTest {
     @Test
     @DisplayName("批准之后在同一段对话里开新一轮：工具终于执行，旧的那一轮仍是 done")
     void approvingStartsTheNextTurnInTheSameConversation() {
-        Harness harness = new Harness(requestTool(ARGS), answer("好的，等审批"), requestTool(ARGS), answer("已发给张三"));
+        Harness harness = new Harness(requestTool(ARGS), requestTool(ARGS), answer("已发给张三"));
         RecordingTool tool = harness.withApprovalRequiredTool();
 
         OutboundMessage first = harness.port().reply(harness.mailer("发一封给张三的周报"));
@@ -211,9 +221,9 @@ class ApprovalFlowTest {
         assertThat(jdbc.queryForObject("select reason from claw4j_run.approval_request where id = ?",
                 String.class, approvalId)).isEqualTo(reason);
 
-        // 三次：被拦那一轮里问了两次模型（第一次它要调工具，闸拦下后它接着把话说完），
+        // 两次：被拦那一轮只问了模型一次（要调工具，闸一拦这一轮就停了，模型没有第二次发言机会），
         // 拒绝之后又开了一轮去向用户解释。
-        assertThat(harness.prompts()).as("拒绝也要回灌一句：模型不能一直以为还在等").hasSize(3);
+        assertThat(harness.prompts()).as("拒绝也要回灌一句：模型不能一直以为还在等").hasSize(2);
         assertThat(harness.prompts().getLast())
                 .as("照 OpenClaw 的三句：没有执行、不要重试、没有新输出")
                 .contains("[审批被拒]")
@@ -280,7 +290,7 @@ class ApprovalFlowTest {
     @Test
     @DisplayName("提问人批不了自己的请求：不落结论，换个人点照样能通过")
     void theRequesterCannotApproveTheirOwnRequest() {
-        Harness harness = new Harness(requestTool(ARGS), answer("好的，等审批"), requestTool(ARGS), answer("已发给张三"));
+        Harness harness = new Harness(requestTool(ARGS), requestTool(ARGS), answer("已发给张三"));
         RecordingTool tool = harness.withApprovalRequiredTool();
         Set<String> roster = Set.of("u-mailer", "approver-1");
 
@@ -345,7 +355,7 @@ class ApprovalFlowTest {
     @Test
     @DisplayName("批准后改参数仍被拦：换参数不能搭上一条批过的批准")
     void aChangedArgumentDoesNotRideOnAnEarlierGrant() {
-        Harness harness = new Harness(requestTool(ARGS), answer("好的，等审批"), requestTool(WIDER_ARGS), answer("又卡住了一轮"));
+        Harness harness = new Harness(requestTool(ARGS), requestTool(WIDER_ARGS), answer("又卡住了一轮"));
         RecordingTool tool = harness.withApprovalRequiredTool();
 
         OutboundMessage first = harness.port().reply(harness.mailer("发一封给张三的周报"));
@@ -463,7 +473,7 @@ class ApprovalFlowTest {
     @Test
     @DisplayName("同一条审批点两次：第二次是「已经有结论了」，不会再开一轮")
     void decidingTheSameRequestTwiceDoesNotStartAnotherTurn() {
-        Harness harness = new Harness(requestTool(ARGS), answer("好的，等审批"), requestTool(ARGS), answer("已发送"));
+        Harness harness = new Harness(requestTool(ARGS), requestTool(ARGS), answer("已发送"));
         RecordingTool tool = harness.withApprovalRequiredTool();
 
         harness.port().reply(harness.mailer("发一封给张三的周报"));
@@ -492,7 +502,7 @@ class ApprovalFlowTest {
     @Test
     @DisplayName("批准之后执行的那一次：审计行带着审批编号，视图里查得到谁批的")
     void theExecutedCallCarriesTheApprovalItWasLetThroughBy() {
-        Harness harness = new Harness(requestTool(ARGS), answer("好的，等审批"), requestTool(ARGS), answer("已发给张三"));
+        Harness harness = new Harness(requestTool(ARGS), requestTool(ARGS), answer("已发给张三"));
         RecordingTool tool = harness.withApprovalRequiredTool();
 
         OutboundMessage first = harness.port().reply(harness.mailer("发一封给张三的周报"));

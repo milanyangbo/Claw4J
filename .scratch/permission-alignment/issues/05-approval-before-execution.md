@@ -69,8 +69,8 @@
 
 | 判什么行为 | 用例名 | 落在哪 |
 | --- | --- | --- |
-| 被拒时模型在**同一回合**收到一条工具结果并继续 | `ToolGovernanceTest#withoutApprovalItReturnsAResultInsteadOfThrowing` | ✅ 返回值里带编号与三句，delegate 一次没执行 |
-| 被拒的文案含"没跑 / 不要重跑 / 没有新输出" | `ToolGovernanceTest#withoutApprovalItReturnsAResultInsteadOfThrowing` | ✅ |
+| 待批时模型在**同一回合**收到一条工具结果并继续 | `ToolGovernanceTest#withoutApprovalStopsTheTurn` | ⚠️ 已被 ADR-0053 推翻：现在抛 `ApprovalPendingStop` 截断本轮，不再回工具结果 |
+| 待批的文案含"没跑 / 不要重跑 / 没有新输出" | `ToolGovernanceTest#withoutApprovalStopsTheTurn` | ⚠️ 已被 ADR-0053 改口径：文案换成「没有执行 + 编号 + 批完自动接着做」 |
 | 异步批准完成后以 follow-up 注入同一会话 | `ApprovalFlowTest#approvingStartsTheNextTurnInTheSameConversation` | ✅ 原有那条覆盖（本轮不动它，04 重写） |
 | 子 Agent 会话的被拒不投递 | `ExecApprovalTest#denialForASubagentSessionIsNotDelivered` | ✅ |
 | cron 会话的被拒不投递 | `ExecApprovalTest#denialForACronSessionIsNotDelivered` | ✅ |
@@ -78,10 +78,10 @@
 | 冻结计划：批准之后改一个字 → 拒 | `ExecApprovalTest#aChangedCommandDoesNotRideOnTheOldApproval`、`ExecToolTest#frozenPlanMismatchIsRejected` | ✅ 前者走真库（指纹换一条），后者钉后端那句 mismatch |
 | 冻结计划：改 `cwd` 同样被拒 | `ExecToolTest#frozenPlanMismatchIsRejected` | ✅ 用的就是 cwd 不同的那份 |
 | 批准里没有冻结件 → 拒 | `ExecToolTest#approvalWithoutFrozenPlanIsRejected` | ✅ |
-| `askFallback=deny` 且没人能批 → 拒绝而不是放行 | `ExecToolTest#undecidedIsDeniedByDefault` | ✅ |
+| `askFallback=deny` 且没人能批 → 拒绝而不是放行 | `ExecToolTest#undecidedStopsTheTurnAndNamesTheApproval` | ✅ 语义从「回一条拒绝文案」变成「截断本轮并给出编号」 |
 | 兜底档不能比 `security` 更宽 | `ExecToolTest#fallbackCannotBeWiderThanSecurity`、`ExecPolicyTest#fallbackIsClampedBySecurity` | ✅ |
 | `askFallback=full` 且 `security=full` 时放行一次 | `ExecToolTest#fallbackFullRunsWithoutADecision` | ✅ |
-| 声明要审批的工具在**调用前**被拦住，拿到的是工具结果不是异常 | `ToolGovernanceTest#withoutApprovalItReturnsAResultInsteadOfThrowing` | ✅ |
+| 声明要审批的工具在**调用前**被拦住，delegate 一次不执行 | `ToolGovernanceTest#withoutApprovalStopsTheTurn` | ⚠️ 已被 ADR-0053 改口径：拦住时抛停止信号，不再是工具结果 |
 | 读、检索类 core 工具没有这道闸 | `ToolGovernanceTest#onlyListedToolsAreGated` | ✅ |
 | `allow-always` 按段落的、第二次不再问 | `ExecApprovalTest#allowAlwaysWritesOneRowPerSegment` | ✅ |
 | `ask=always` 时不接受 `allow-always` | `ExecApprovalTest#askAlwaysRefusesThePersistentChoice` | ✅ 接口/服务侧；卡片上的第三个按钮同一条判断（`Pending#allowAlways`） |

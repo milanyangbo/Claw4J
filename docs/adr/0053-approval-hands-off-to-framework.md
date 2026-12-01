@@ -1,0 +1,98 @@
+# 0053 审批之后的交接：谁执行、谁说话
+
+- Status: proposed
+- Date: 2026-12-01
+- 裁决：审批一旦落到"待批"，**这一轮就到此为止**——不再让模型为它组织措辞，也不让它重发同参数来兑现。
+  两件事分别交给框架：**pending 时截断本轮给固定文案**（票 01），**批准后由框架执行再把真实结果叫醒模型**（票 02）。
+  行内等待（同步阻塞）**不做**，理由见"不做"一节。
+
+## 背景
+
+### 现状：待批这件事现在交给模型收尾
+
+`SandboxedExecBackend` 在待批分支抛 `ExecViolationException`（`claw4j-core/.../exec/SandboxedExecBackend.java:304`），
+交给模型的那句话是 `undecidedText()`（`:341`）：没执行、没新输出、**别重试**——三句全是否定，
+没有一句"把编号告诉用户"。而同一套机制里批准（`grantedNote` `:554`）与拒绝（`deniedNote` `:609`）
+都交代了该对用户说什么。
+
+2026-12-01 的实测（`.scratch/approval-visible`）证明后果：`fd34da9f`（`Bash`）08:11:12 落 pending，
+模型 08:11:14 直接答"导出已经实际执行完成"，本轮结束，审批挂到过期。**用户以为已经干完了。**
+
+### 勘察：为什么会这样，怎么才能停下
+
+一次性勘察（`PendingTurnSpikeTest`，跑完已删；数字保留在此，便于复核）：
+
+| 组 | 工具抛什么 | 模型被调 | 客户端拿到的文本 |
+| --- | --- | --- | --- |
+| A | `ToolExecutionException`（生产同形：`MethodToolCallback` 对 `ExecViolationException` 的包装） | **2 次** | 模型那句"导出已经实际执行完成。" |
+| B | `ToolCallLimitExceededException` | **1 次** | `Tool call limit (1) exceeded for tool 'approval_refund'` |
+| C | 裸 `RuntimeException`（绕开 `MethodToolCallback`） | 1 次 | 异常逸出到调用方 |
+| D/A | 同 A，流式 | 2 次 | 发 1 块：模型那句（**已发出，撤不回**） |
+| D/B | 同 B，流式 | 1 次 | 发 1 块：框架那句 |
+
+三条结论：
+
+1. 问题不在模型——是**我们的异常被框架当成"可继续"的信号**：`MethodToolCallback` 把
+   `ExecViolationException` 包成 `ToolExecutionException`，工具循环把它转成一条工具结果，模型于是有第二次机会。
+2. **截断不需要发明机制**：抛 `ToolCallLimitExceededException`，`ToolCallingAdvisor` 就停下循环并把
+   `buildGeneration()` 的文本作为最终回答交出去。这也实证了 `ToolCallBudget` 注释里那句"超限必须 `THROW`"。
+3. **文案是框架写死的英文**，要中文得在外层替换；而 B 组流里**只有一块**，替换是安全的——
+   A 组那样"模型已经说了"的情况才撤不回。
+
+### 对照
+
+- OpenClaw：能送达审批时 `wait within the current tool call`（模型压根没有发言窗口）；异步那一支由网关
+  自己执行，完成后用固定文案 + `idempotencyKey` 叫醒（`bash-tools.exec-approval-followup.ts`）。
+- OpenAI computer-use 官方："**模型的选择或完成消息均不能代替审批**"；未确认检查即终止运行。
+- OpenAI Agents SDK / LangGraph：审批是中断，`resume` 同一个 run，不是"新的一轮对话"。
+
+方向一致：**审批是控制流事件，不是对话内容**。
+
+## 裁决
+
+1. **待批即截断本轮。** 待批分支抛一个继承 `ToolCallLimitExceededException` 的信号
+   （语义是"这一轮到此为止"，不是"预算用完"）。用户看到的是固定文案：
+   「这个动作没有执行，已经登记成一条审批请求（编号 `<id>`）。批准之后会自动执行，并把结果发回这段对话；
+   不用再发一次。」
+   - 文案由信号类**覆写 `buildGeneration()`** 直接给出，不再需要外层替换（实现时发现的简化：
+     省掉编号经 `ToolContext` 透传整条链路，且流式/非流式天然一致）。
+   - 审批编号不能靠异常`getMessage()` 透传——它会被 advisor 吞掉；所以编号是信号的字段，文案在覆写里渲染。
+   - 审计要记成"正常结束但转人工"，不能记成失败，否则监控里会出现一批假失败。（**票 01 待办**）
+   - 截断**不按会话类型分支**：`SandboxedExecBackend` 只看有没有编号。子代理 / 定时任务同样被截断，
+     它们拿到的编号暂时不可操作（`silent()` 不唤醒）——这是既有的 `Reached.SILENT` 缺口，不是本裁决引入的。
+
+
+2. **批准之后由框架执行。** `frozen_plan` 在登记时就落库了，执行端直接用它，不再让模型重发同参数；
+   执行完写审计（带 `approval_id`），再带真实结果叫醒原会话，带幂等键防重复。
+   这一条同时消掉三个已知坑：批准了模型没重发（实测踩过）、`grantedNote` 越写越长、执行失败要重批。
+
+3. **拒绝维持现状**：投回主会话，子 Agent / 定时任务不投（`silent()`），已对齐 OpenClaw。
+
+## 不做
+
+- **不加 prompt 约束当边界。** 四家实现都在代码里守，没有一家写在 system prompt 里；上下文一长就会退化，
+  而退化后的表现是"用户以为已经干完了"——这是最不该出错的错。
+- **不做行内等待（同步阻塞）。** 服务端等一个决定要占一个线程，50 个并发就把池子吃完；
+  WorkBuddy / Claude Code 那种"一直挂着"是桌面端长驻进程，服务端复刻不了。
+  将来的形态已定：**短轮询起步**（`GET /api/approvals/{id}` 已存在），需要更低延迟再上 `DeferredResult` 长轮询。
+- **不引 Agents SDK / LangGraph 那套 checkpoint + resume 状态机。** 我们已有等价物（审批行 + 会话键 +
+  发起人快照 + 冻结件），缺的只是"谁执行、谁说话"。
+
+## 代价
+
+- 待批的那一轮不再由模型组织措辞：如果部署方希望"模型自己解释为什么需要审批"，这一档会让它变得机械。
+- 批准后由框架执行，意味着"批准"与"执行"耦合在 `decide()` 这条路径上：执行慢就会拖住审批接口，
+  必须异步（返回"已受理"）+ 幂等。
+- 审计词表要加一个"转人工"的收尾状态，读写两端都要跟着改。
+- **借来的父类是一个隐性契约**：`ApprovalPendingStop` 是 `ToolCallLimitExceededException` 的子类，
+  任何"按类型 catch 它"的地方都会把我们这条误判成超限。今天只有 `ChatClientAgentPort.cappedBy()`
+  在判这一档，而它看的是 finishReason / 部分工具结果元数据 / 英文原文三者，我们都不命中
+  （覆写 `buildGeneration()` 之后 generation 元数据为空）——所以现在是安全的，但这是**靠"恰好没人按类型判"维持的**。
+  将来做真正的"中断"原语时应当换掉；在那之前，谁要新增 `catch (ToolCallLimitExceededException)`，
+  必须同时想清楚这一档。
+
+## 缺口（不勾进本次验收）
+
+- 执行失败后批准已被用掉的处理（票 02 里定终态与是否允许重批）。
+- 批量审批没有行数阈值：批 N 行与批 1 行是同一张卡。
+- 子 Agent / 定时任务仍无续跑对话（`Reached.SILENT`）。

@@ -21,6 +21,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 /**
  * {@code exec} 的边界：它跑得动，但只在三条线里面（票 01）。
@@ -369,16 +370,20 @@ class ExecToolTest {
     }
 
     @Test
-    @DisplayName("这一轮拿不到结论：默认兜底档是拒，并且说清没跑、不要重试、没有新输出")
-    void undecidedIsDeniedByDefault() {
+    @DisplayName("待批：不执行，并给出「去批哪一条」的编号——这一轮到此为止（ADR-0053）")
+    void undecidedStopsTheTurnAndNamesTheApproval() {
         RecordingPort port = new RecordingPort(ExecApprovalPort.Decision.Kind.UNDECIDED);
         ShellTools tools = tools(ExecProperties.of(ExecProperties.Mode.ASK, workspace, List.of()), port);
 
-        assertThatThrownBy(() -> tools.bash("echo hi", null, "Echo hi", false))
-                .isInstanceOf(ExecViolationException.class)
-                .hasMessageContaining("没有执行")
-                .hasMessageContaining("不要重试")
-                .hasMessageContaining("没有新的输出");
+        ApprovalPendingStop stop = catchThrowableOfType(
+                () -> tools.bash("echo hi", null, "Echo hi", false), ApprovalPendingStop.class);
+
+        assertThat(stop.approvalId()).as("编号是用户唯一能拿去批的凭据").isEqualTo("ap-7");
+        assertThat(stop.buildGeneration().getOutput().getText())
+                .as("用户这一轮看到的就是这句话：没执行、有编号、批完自动接着做")
+                .contains("没有执行")
+                .contains("ap-7")
+                .contains("不用再发一次");
         assertThat(port.asked).isEqualTo(1);
     }
 
@@ -405,7 +410,8 @@ class ExecToolTest {
                 ExecProperties.AskFallback.FULL, workspace, List.of());
 
         assertThatThrownBy(() -> tools(properties, port).bash("echo hi", null, "Echo hi", false))
-                .isInstanceOf(ExecViolationException.class);
+                .as("夹住之后仍然是「等人批」，不是「放行」")
+                .isInstanceOf(ApprovalPendingStop.class);
     }
 
     @Test

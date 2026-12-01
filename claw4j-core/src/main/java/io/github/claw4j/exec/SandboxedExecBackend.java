@@ -301,6 +301,13 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
                 if (ExecPolicy.fallbackAllows(settings)) {
                     return;
                 }
+                // 有编号 = 确实是「等你批」。这一档必须让循环停下（ADR-0053）：交回工具结果的话，
+                // 模型会拿到第二次发言机会，把这一轮说成「已完成」。没有编号是登记失败，仍按失败处理。
+                if (decision.approvalId() != null && !decision.approvalId().isBlank()) {
+                    ExecCallContext context = ExecCallContext.current();
+                    throw new ApprovalPendingStop(decision.approvalId(),
+                            context == null ? null : context.toolName());
+                }
                 throw new ExecViolationException(undecidedText(decision));
             }
         }
