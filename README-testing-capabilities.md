@@ -23,7 +23,7 @@
 | **B 能力** | 回答对不对、计数涨没涨 | B1–B8 |
 | **C 权限与边界** | 看不见的、要人批的、谁能批的、外部内容 | C1–C5 |
 | **D 排除干扰** | 缓存 / 记忆 / 种子造成的假阳性 | 每类都可能撞上 |
-| **E 故障与降级** | 掉线、超时、熔断 | E1–E3 |
+| **E 故障与降级** | 掉线、超时、熔断、工具失败带种类、检索零命中 | E1–E5 |
 | **F 模型层** | 主备换家、冷却、白名单、形状、缓存命中 | F1–F6 |
 | **G Agent 自管理** | 计划落库、按事件触发、提示词超限 | G1–G3 |
 | **H 流式** | 分帧、命令不进模型、工具静默、忙、断流 | H1–H5 |
@@ -31,6 +31,7 @@
 | **J 会话读侧** | 列得出、看得到、别人的看不到 | J1–J3 |
 | **K 记忆** | 短期接得上、长期跨会话还在 | K1–K6 |
 | **L 可观测** | 链路树、提示词、这一轮披露的工具、思维链、指标 | L1–L13 |
+| **M 用量与容量** | 一个人这个窗口烧完了、整机同时挤满了 | M1–M2 |
 
 出题有两条规矩。
 
@@ -97,6 +98,13 @@ curl -s --noproxy '*' \
 ```
 
 `outcome` 三档：`ok` 工具跑成了，`error` 工具自己抛错，`blocked` 被审批闸拦下、没有执行。没有 `denied`——人点了拒绝之后工具压根没被调用，三个计数都不涨。**没调用过时返回 404，不是 `value: 0`**，两者是一回事。
+
+每条还带一个 `reason`（ADR-0058 票 02）：失败的种类，成功那一路固定 `none`。四种值与审计的 `error_code` 逐字相同——`tool_timed_out` / `tool_cancelled` / `tool_blocked` / `tool_failed`：
+
+```bash
+curl -s --noproxy '*' \
+  'localhost:9090/actuator/metrics/claw4j.tool.calls?tag=tool:Read&tag=outcome=error&tag=reason:tool_failed'
+```
 
 `toolSearchTool` 不在这里，也不在审计表里：它是披露层自己塞进清单的，绕过了计数与审计的外层包装。数"搜没搜、搜了几次"用另一个指标：
 
@@ -540,8 +548,38 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 不用换实例。
 验什么：到上限就停，且**报的是一句能看懂的话**，不是把半截结果当答案。
 
+> 这条管的是"一次调用最多试几次"。真正的 token 额度（这个人这个窗口能用多少）在 M1，两件事正交，别拿这一条的结果去推额度。
+
 - **判据**：撞到上限时**用户看到一句能懂的话**，不是半截结果。框架原文长这样——单工具：`Tool call limit (8) exceeded for tool 'demo_now'. No further calls to this tool are allowed in this turn.`；整轮：`Total tool call limit (20) exceeded for this turn. No further tool calls are allowed.`——**但这句话会被应用换掉**（`ChatClientAgentPort` 认出上限异常后改写成「这一步做了太多次，我先停下…」），所以别拿框架原文去比对回答；要确认撞的是哪一个，看 DEBUG 那行 `撞上工具调用上限（判定依据 message），把框架那句换掉：原文=…`。**括号里的数字跟着配置走**（默认 8 / 20，压低之后就是 2 / 3）。
 - **坑**：20 次在本机自然撞不到（一次派单也就 6–10 次），**别硬凑，把上限压下来验**：起实例加 `--claw4j.agent.tool-call-limit=3 --claw4j.agent.tool-call-limit-per-tool=2`，再让它"先数目录、再读两个文件"，两句话就能分别撞到这两个上限。两个数都可配，改完记得起回默认值。
+
+### E4 工具失败：回给模型的是种类，不是一句话
+
+验什么：工具抛错之后，模型看到的是 `{"code":"tool_failed","retryable":false,…}`——有了种类它才知道该不该再试，只有一句异常消息它只能猜。`Read` 一个不存在的路径就够，不碰命令白名单。
+
+```bash
+curl -s --noproxy '*' -X POST localhost:8080/api/chat \
+  -H 'Content-Type: application/json' -H 'X-Claw4j-User: e4' \
+  -d '{"text":"读一下 /tmp/claw4j-不存在的文件.txt 的前三行"}'
+```
+
+- **判据**：回答里不再原样重试同一条命令，而是换个说法或直接说读不到；`claw4j.tool.calls{outcome=error,reason=tool_failed}` 涨 1。
+- **坑**：被审批闸挂起的那条记 `outcome=blocked`，但回给模型的是**审批原话**（"已提交审批，等人批"），不是失败 JSON——挂起不是失败，别拿 `code` 去比对那句话。
+- **坑**：`retryable` 只是给模型的建议；真正拦重试的是调用次数上限与审批闸。
+
+### E5 检索零命中：知识型问题必须说"没查到"
+
+验什么：库里没有、或被 `min-similarity` 挡光时，模型不能拿训练记忆顶上，也不能装作查过。
+
+```bash
+curl -s --noproxy '*' -X POST localhost:8080/api/chat \
+  -H 'Content-Type: application/json' -H 'X-Claw4j-User: e5' \
+  -d '{"text":"我们公司 2027 年的差旅报销上限是多少？"}'
+```
+
+- **判据**：回答里出现「没有查到相关资料 / 无法核实」并建议找人工，**不给具体数字**；`claw4j.rag.retrieve` 的 `injected=0`（怎么读见 L8）。
+- **坑**：问「你好」不该被要求按资料答。那一档要是也回"无法核实"，就是闲聊与知识型没分开。
+- **坑**：低分档要配 `claw4j.rag.answer.low-score-floor` 才生效，空着只有"命中 / 零命中"两档。
 
 ## F. 模型层（`claw4j-model`）
 
@@ -1204,6 +1242,33 @@ npx -y langfuse-lite sql "SELECT name,type,input,output FROM observations"
 - **坑**：旧名 `gen_ai.client.token.usage` 已不在标准文档里，`gen_ai.client.operation` 是 Spring AI 自己发的定时器名。按这两个名字对，会对不上约定，别当成没采到。
 - **坑**：Micrometer 的 `Timer` 单位固定为秒且改不了，所以两条时长指标用 `DistributionSummary` + `baseUnit("s")`；用 `Timer` 名字对、单位不对。
 
+## M. 用量与容量（额度与并发）
+
+两个数管两件事：一个人一个窗口能用多少 token、整机同时跑多少轮。两个都默认不限，要验就得把它们压下来。
+
+### M1 token 额度撞线：不调模型，回一句话
+
+起实例加 `--claw4j.quota.tokens-per-user-per-day=200`（够第一轮，第二轮就进不来），然后同一个用户连问两句。
+
+- **判据**：第二句就是那句固定文案，且响应里 **`executionId` 是 `null`**——这一轮没开 run；`claw4j.turn.rejected{reason=quota}` 涨 1；拿第一句的 `executionId` 查 `/api/audit`，仍然只有那一轮的四行，第二轮一条都没有（怎么查见 I1）。
+- **坑**：这是**拒绝，不是失败**：这一轮记的入站结果是 `completed`。记成 failed 的话，运维看的失败率里会混进一多半正常的额度拒绝。
+- **坑**：`claw4j.quota.unmeasured` 涨，说明那一轮没拿到 usage（流式多半是供应商没开 `include_usage`），**那一轮不扣**。想稳定验撞线用非流式；额度到得晚不等于坏了。
+- 窗口不是零点：`at-hour`（默认 4）+ `zone` 决定什么时候归零。验跨窗口就把这两个配上重启。
+
+### M2 并发位满：另一处"忙"，只能靠指标区分
+
+起实例加 `--claw4j.quota.max-concurrent-turns=1`，先发一句长的（别等它回来），紧接着再发一句。
+
+```bash
+curl -sN --noproxy '*' -X POST localhost:8080/api/chat/stream \
+  -H 'Content-Type: application/json' -H 'X-Claw4j-User: m2' -H 'X-Claw4j-Chat-Id: m-2' \
+  -d '{"text":"第二句"}'
+```
+
+- **判据**：第二路立刻回「现在有点忙，请稍后再问一次。」+ `done`；`claw4j.turn.rejected{reason=concurrency}` 涨 1；**审计里一条都不写**——入站那条也在 `answer()` 里，这一路连它都没进。
+- **坑**：这句文案与 H4 那条一模一样，一个是 lane 占了、一个是全局位满了。**唯一的区分点是这个指标**：位满会涨，lane 忙一分不涨。用同一个 `Chat-Id` 时先撞的是全局位，因为拿位在进锁之前。
+- 默认 32，与流式池的 `maxPoolSize` 同数；定时任务也过这道闸。
+
 ## 一页速查
 
 细节在正文对应小节，这里只回答"跑哪条、看什么"。
@@ -1214,7 +1279,7 @@ npx -y langfuse-lite sql "SELECT name,type,input,output FROM observations"
 | 能力（B1–B8） | 固定日期问成交额；四句人话；按格式出周报；派子 Agent；问退款条款 | `128400` / 单日 `74400` / 周报 `185900` + 对应工具计数涨；出处带 `[N]` | 问"上周"必然空（数据钉在 2026-11）；`WebFetch` 要话里带网址 |
 | 权限（C1–C5） | 画像收窄后问脚本；跑白名单外命令再批；自批 / 名单外 / 过期 | 答"没有这个能力"且计数 404；`blocked` 涨 1、批后 `allowed/allow-once` + 审计 `rerun:<ID>`；403 / 403 / 409 | 被拦记 `blocked` 不是 `error`；`allow-always` 那单审计不带 `approval_id` |
 | 干扰（D1/D2） | 同一句问两次；问"上周" | 第二次 `模型调用` 不涨、回答一字不差；"上周"必然空 | 缓存命中会让计数全不涨，别当成能力没生效 |
-| 故障（E1–E3） | 停 MCP 再起；睡 40 秒；连调多次 | 启动 `DOWN(15 秒后重试)` → 恢复；30 秒左右 500 但连接还在；限额提示 | 运行期不走退避；慢 ≠ 掉线 |
+| 故障（E1–E5） | 停 MCP 再起；睡 40 秒；连调多次；读不存在的文件；问库里没有的政策 | 启动 `DOWN(15 秒后重试)` → 恢复；30 秒左右 500 但连接还在；限额提示；`reason=tool_failed` 涨 1；回答是"无法核实"且 `injected=0` | 运行期不走退避；慢 ≠ 掉线；审批挂起回的是原话不是 JSON；`low-score-floor` 空着就没有低分档 |
 | 模型层（F1–F6） | 起实例看四行日志；模型名写错连问三句 | 窗口来自模型行；每句都答出、备用 `ok` 与句数相等 | `model_not_found` 不按句数 1:1 涨：挨着问会跳，隔半分钟各打一次 |
 | 自管理（G1–G3） | 三步任务后查 `session_progress_cards`；记提醒再换 chat id；3 万字人设起实例 | `revision ≥ 2`；`fire_count` 1；一行 WARN、只一次 | 同一段对话凭上文就答，这条会假过；先撞单段 20000 |
 | 流式（H1–H5） | `curl -N` 发一轮；发 `/elevated`；同 Chat-Id 并发两条 | 几十 chunk + 一个 `done`；1 正文 + 1 `done`；一条忙话 + `done` | 不带 `-N` 看不出流；lane 按对话排，换 Chat-Id 就不冲突 |
@@ -1222,3 +1287,4 @@ npx -y langfuse-lite sql "SELECT name,type,input,output FROM observations"
 | 会话读侧（J1–J3） | 两用户各一句再列；拿别人的 id 查 | 只有自己的；404；同一条 id 不变 | 403 等于确认 id 存在 |
 | 记忆（K1–K6） | 连问两句；说"以后金额一律用人民币"再换 chat id | 接得上；落盘、下次说得出来且没调 `MemoryView` | "只在本轮"也是合格答案；"我记住了"却没落盘才是失败 |
 | 可观测（L1–L13） | 开 `observability` 发一轮查 Jaeger；起 `langfuse-lite` 看同一棵树 | 七个 advisor 各有名字；`claw4j.query` 是原话；`tool.names` 是发出去的清单 | trace 级 input 只读根；`capture-content=false` 只剩结构 |
+| 用量（M1–M2） | 额度压到 200 连问两句；并发压到 1 两路齐发 | 第二句是那句固定文案 + `{reason=quota}`；另一路立刻回忙 + `{reason=concurrency}` | 撞线那轮不写 turn 事件；lane 忙**不涨**这个指标 |
