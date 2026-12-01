@@ -57,7 +57,15 @@
    - 文案由信号类**覆写 `buildGeneration()`** 直接给出，不再需要外层替换（实现时发现的简化：
      省掉编号经 `ToolContext` 透传整条链路，且流式/非流式天然一致）。
    - 审批编号不能靠异常`getMessage()` 透传——它会被 advisor 吞掉；所以编号是信号的字段，文案在覆写里渲染。
-   - 审计要记成"正常结束但转人工"，不能记成失败，否则监控里会出现一批假失败。（**票 01 待办**）
+   - 审计口径：**工具那一行记 `finished / blocked` + `tool_blocked`，不记 `failed`**；
+     整轮仍是 `succeeded`（回一句"等审批"也是一次正常收尾）。不新增状态、不新增错误码——
+     词表是与外部 schema 对齐的闭合表，为一个中间态加值要连迁移与配对约束一起动；
+     代价是「被拒」与「等批」在按 code 统计时混在一起，要看细分就看有没有对应的 `approval_request` 行。
+   - **停止信号必须在反射包装之外拆出来**：`MethodToolCallback` 把 `@Tool` 方法里抛的任何
+     `Exception` 包成 `ToolExecutionException`（`:192`），而工具调用管理器接住之后是把它转成
+     **一条工具结果**——信号因此失效，用户看到的是框架那句 `Tool call limit (1) exceeded`，
+     模型还有第二次发言机会。2026-12-01 实测（`ExecToolTest#pendingSurvivesTheProductionWrapper`
+     先红后绿）：拆出的位置在 `ExecContextToolCallback`，它是生产链路里第一处"我们自己的、又在包装外"的代码。
    - 截断**不按会话类型分支**：`SandboxedExecBackend` 只看有没有编号。子代理 / 定时任务同样被截断，
      它们拿到的编号暂时不可操作（`silent()` 不唤醒）——这是既有的 `Reached.SILENT` 缺口，不是本裁决引入的。
 

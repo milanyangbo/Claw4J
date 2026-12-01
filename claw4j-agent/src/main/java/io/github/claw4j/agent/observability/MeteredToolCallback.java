@@ -4,6 +4,7 @@ import io.github.claw4j.agent.audit.AuditEvent;
 import io.github.claw4j.agent.audit.ToolCallAudit;
 import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.domain.principal.Principal;
+import io.github.claw4j.exec.ApprovalPendingStop;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.Observation;
@@ -138,6 +139,11 @@ public class MeteredToolCallback implements ToolCallback {
             return result;
         }
         catch (RuntimeException failure) {
+            if (failure instanceof ApprovalPendingStop) {
+                // 与带上下文那一路同口径：挂起等批不算错误，理由见 awaitingApproval
+                count("blocked");
+                throw failure;
+            }
             markFailure(failure);
             count("error");
             throw failure;
@@ -176,6 +182,12 @@ public class MeteredToolCallback implements ToolCallback {
             return result;
         }
         catch (RuntimeException failure) {
+            // 转人工（ADR-0053）不是故障：调用确实没执行，但等批准之后还能过。
+            // 记成 failed 的话，「工具失败率」会把「等人批」算进去——监控上看到的是事故，实际是流程。
+            if (failure instanceof ApprovalPendingStop) {
+                awaitingApproval(scope, toolInput, toolCallId);
+                throw failure;
+            }
             // 抛异常也是一次「发生过的调用」：审计里它是 finished + failed，
             // 与被拒绝（根本没执行）是两件事——修法与改配置完全不同。
             toolFinished(scope, toolInput, failure.getClass().getSimpleName(), toolCallId);
@@ -183,6 +195,26 @@ public class MeteredToolCallback implements ToolCallback {
             count("error");
             throw failure;
         }
+    }
+
+    /**
+     * 一次「挂起等批」的调用怎么记账。
+     *
+     * <p>结局是 {@code blocked}，不是 {@code failed}：这一条没有开始跑、也没有跑坏，
+     * 它停在审批这一道闸上。与「被拒绝」共用 {@code tool_blocked} 是现状的取舍——
+     * 词表是与外部 schema 对齐的闭合表，为一个中间状态加值要连迁移与配对约束一起动；
+     * 代价是「被拒」与「等批」在按 code 统计时混在一起，要看细分就看有没有对应的
+     * {@code approval_request} 行。
+     *
+     * @param scope 这一轮的身份与位置
+     * @param toolInput 工具参数原文
+     * @param toolCallId 这次调用的编号
+     */
+    private void awaitingApproval(AuditEvent.Scope scope, String toolInput, String toolCallId) {
+        if (audit != null) {
+            audit.rejected(scope, toolName, toolInput, toolCallId);
+        }
+        count("blocked");
     }
 
     

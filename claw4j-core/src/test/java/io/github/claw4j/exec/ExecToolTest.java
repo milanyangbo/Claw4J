@@ -8,6 +8,7 @@ import org.springaicommunity.agent.common.exec.ExecBackend;
 import org.springaicommunity.agent.common.exec.ExecSpec;
 import org.springaicommunity.agent.exec.LocalExecBackend;
 import org.springaicommunity.agent.tools.ShellTools;
+import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
@@ -187,6 +188,30 @@ class ExecToolTest {
         assertThatThrownBy(() -> bash.call("{\"command\":\"rm -rf /\"}"))
                 .isInstanceOf(ToolExecutionException.class)
                 .hasMessageContaining("白名单");
+    }
+
+    @Test
+    @DisplayName("待批经生产那层包装后仍是停止信号：被包成 ToolExecutionException 就等于没截断（ADR-0053）")
+    void pendingSurvivesTheProductionWrapper() {
+        RecordingPort port = new RecordingPort(ExecApprovalPort.Decision.Kind.UNDECIDED);
+        ToolCallback raw = Arrays.stream(MethodToolCallbackProvider.builder()
+                        .toolObjects(tools(ExecProperties.of(ExecProperties.Mode.ASK, workspace, List.of()), port))
+                        .build().getToolCallbacks())
+                .filter(callback -> "Bash".equals(callback.getToolDefinition().name()))
+                .findFirst()
+                .orElseThrow();
+        // 生产链路最外那层：装配处就是拿 ExecContextToolCallback 包住 MethodToolCallback 的
+        ToolCallback production = new ExecContextToolCallback(raw);
+        ToolContext identity = new ToolContext(Map.of(
+                io.github.claw4j.domain.ContextKeys.PRINCIPAL,
+                new io.github.claw4j.domain.principal.Principal("u-1")));
+
+        assertThatThrownBy(() -> production.call("{\"command\":\"echo hi\"}", identity))
+                .as("MethodToolCallback 会把工具里抛的任何 Exception 包成 ToolExecutionException，"
+                        + "而工具调用管理器接住它之后是转成一条工具结果——模型于是又有一次发言机会。"
+                        + "该包的这一层必须把停止信号原样放出去")
+                .isInstanceOf(ApprovalPendingStop.class);
+        assertThat(port.asked).isEqualTo(1);
     }
 
     @Test

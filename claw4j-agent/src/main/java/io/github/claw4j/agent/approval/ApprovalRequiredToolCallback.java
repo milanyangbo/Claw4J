@@ -133,10 +133,12 @@ public class ApprovalRequiredToolCallback implements ToolCallback {
         Optional<String> approvalId = approvals.ask(new Approvals.Ask(
                 text(toolContext, ContextKeys.EXECUTION_ID), principal.userId(), toolName, digest.get(),
                 toolInput, originOf(toolContext, principal)));
+        // 两条路都写一条 finished/blocked：这个工具这次没有执行，是工具侧的事实。
+        // 与审批行不重复——那一行回答"批没批、谁批的"，这一行回答"这个工具被挂起了"。
+        // 记成 failed 是不对的（ADR-0053）：没跑坏，是停在闸上。
+        blocked(toolContext, toolName, toolInput);
         if (approvalId.isEmpty()) {
             // 登记都没登记上：这一条在修好之前同样永远不会被放行，与"没有身份"同一个结局。
-            // 登记上了就什么都不写——等审批这件事的真相在 approval_request 一张表里，写两遍迟早对不上。
-            blocked(toolContext, toolName, toolInput);
             return denial(null);
         }
         // 登记上了 = 真的在等人批。这一轮到此为止（ADR-0053）：交回一条工具结果的话，模型会拿到

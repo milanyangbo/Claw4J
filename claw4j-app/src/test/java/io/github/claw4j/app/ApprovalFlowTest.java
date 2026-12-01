@@ -131,6 +131,13 @@ class ApprovalFlowTest {
                 .isEqualTo("succeeded");
         assertThat(pendingApprovals()).as("这一轮登记了一条待批请求，工具一次没跑").hasSize(1);
 
+        // 工具那一行记 blocked（不是 failed）：调用没执行，但它停在审批这道闸上，
+        // 与「跑失败了」不是一件事——混在一起的话「工具失败率」会把等人批算成事故。
+        // 与审批行的对应关系靠 execution_id，这一行不带 approval_id（那时批准还没被兑现）。
+        assertThat(onlyAuditRow(reply.executionId(), "blocked"))
+                .as("挂起等批：blocked + tool_blocked")
+                .satisfies(row -> assertThat(row.get("error_code")).isEqualTo("tool_blocked"));
+
         // 编号必须真的到用户手里：出站正文要与库里那条 pending 的 id 对上。
         // 这条同时钉住「框架那句英文不许漏出来」——中文正文是覆写 buildGeneration 挣来的。
         assertThat(reply.text())
@@ -534,12 +541,14 @@ class ApprovalFlowTest {
                 .as("谁批的仍然查得到——在审批表上，不在审计里。审计不复制别处的真相")
                 .isEqualTo("approver-1");
 
-        assertThat(jdbc.queryForObject(
-                "select count(*) from claw4j_run.audit_event"
-                        + " where execution_id = ? and kind = 'tool_action'", Integer.class, first.executionId()))
-                .as("等审批不写审计：那件事的真相在 approval_request 上。"
-                        + "被拦的那一轮一条工具事件都没有——它没开始，也不该假装有过一次调用")
-                .isZero();
+        // 被拦的那一轮只有一条 blocked（ADR-0053 改了旧口径）：原来是"一条都不写"，
+        // 理由是真相在 approval_request 上。代价是监控里这次调用凭空消失——既不算成功也不算失败，
+        // 什么都不算。现在记 blocked：它是"这个工具没执行"的事实，与审批行回答的问题不同。
+        assertThat(jdbc.queryForList(
+                "select status from claw4j_run.audit_event"
+                        + " where execution_id = ? and kind = 'tool_action'", String.class, first.executionId()))
+                .as("被拦那一轮只有一条，且不是 succeeded——它没有开始跑，不假装有过一次执行")
+                .containsExactly("blocked");
     }
 
     /**

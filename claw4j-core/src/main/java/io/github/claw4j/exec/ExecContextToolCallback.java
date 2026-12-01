@@ -5,12 +5,15 @@ import io.github.claw4j.domain.principal.Elevation;
 import io.github.claw4j.domain.principal.Principal;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.model.tool.ToolCallLimitExceededException;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
+import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.ai.tool.metadata.ToolMetadata;
 
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * 给 exec 这三个工具绑一层调用上下文：这次调用是谁在问、属于哪段对话（票 05）。
@@ -50,13 +53,41 @@ public final class ExecContextToolCallback implements ToolCallback {
 
     @Override
     public String call(String toolInput) {
-        return delegate.call(toolInput);
+        return unwrapped(() -> delegate.call(toolInput));
     }
 
     @Override
     public String call(String toolInput, ToolContext toolContext) {
         return ExecCallContext.with(contextOf(toolContext, toolInput),
-                () -> delegate.call(toolInput, toolContext));
+                () -> unwrapped(() -> delegate.call(toolInput, toolContext)));
+    }
+
+    /**
+     * 调一次被包的工具，把「这一轮到此为止」的信号从反射层的包装里放出来。
+     *
+     * <p><b>为什么必须有这一层</b>：{@code @Tool} 方法是被 {@code MethodToolCallback} 反射调用的，
+     * 它把方法里抛的<em>任何</em> {@code Exception} 都包成 {@code ToolExecutionException}
+     * （{@code MethodToolCallback.java:192}）。而工具调用管理器接住 {@code ToolExecutionException}
+     * 之后是把它<b>转成一条工具结果</b>交给模型——于是停止信号变成了"再想一次"的邀请：
+     * 模型有了第二次发言机会，用户看到的是框架那句 {@code Tool call limit (1) exceeded for tool 'Bash'}。
+     *
+     * <p>所以判定要在这里做，而不是在抛出点：抛出点在里面（{@code SandboxedExecBackend}），
+     * 它无权决定外层怎么包装；这一层是生产链路里第一处"我们自己的、又在包装之外"的代码。
+     *
+     * @param body 真正的那次调用
+     * @return 工具结果
+     */
+    private static String unwrapped(Supplier<String> body) {
+        try {
+            return body.get();
+        }
+        catch (ToolExecutionException wrapped) {
+            // 只认「循环该停」这一族：预算超限与转人工都要停，其余（真失败、参数错）仍按工具结果走。
+            if (wrapped.getCause() instanceof ToolCallLimitExceededException stop) {
+                throw stop;
+            }
+            throw wrapped;
+        }
     }
 
     /**

@@ -700,12 +700,14 @@ class ToolGovernanceTest {
         assertThat(events).hasSize(1);
         assertThat(events.getFirst().status()).isEqualTo(AuditStatus.BLOCKED);
 
-        // ③ 登记上了就什么都不写：等审批这件事的真相在 approval_request 一张表里。
-        //    这一档现在会抛停止信号（ADR-0053），所以要用 catchThrowableOfType 接住。
+        // ③ 登记上了也写一条 blocked：这个工具这次没执行是工具侧的事实（ADR-0053 改了旧口径——
+        //    原来"等审批什么都不写"，理由是真相在 approval_request 里；但那样监控上这一调用凭空消失）。
+        //    这一档会抛停止信号，所以要用 catchThrowableOfType 接住。
         events.clear();
         catchThrowableOfType(() -> new ApprovalRequiredToolCallback(new GatedTool(TOOL), new RecordingGate(), audit)
                 .call("{\"to\":\"zhang@example.com\"}", gateContext()), ApprovalPendingStop.class);
-        assertThat(events).as("等审批不写审计").isEmpty();
+        assertThat(events).as("挂起等批记一条 blocked").hasSize(1);
+        assertThat(events.getFirst().status()).isEqualTo(AuditStatus.BLOCKED);
     }
 
     @Test
