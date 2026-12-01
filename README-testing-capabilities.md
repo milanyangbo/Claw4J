@@ -80,7 +80,9 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 curl -s --noproxy '*' \
   'localhost:9090/actuator/metrics/claw4j.tool.calls?tag=tool:querySales&tag=outcome:ok'
 ```
-`outcome` 只有 `ok` / `error`，**没有 `denied`**（被拦下的调用没执行）；被审批拦下的算 `error`。**没调用过时返回 404，不是 `value: 0`**——两者是一回事。
+`outcome` 有 `ok` / `error` / `blocked`：`error` 是工具自己抛错，`blocked` 是**被审批闸拦下**（没执行，
+2026-12-01 起单列，之前混在 `error` 里）。没有 `denied`——人点了拒绝之后工具压根没被调用，三个计数都不涨。
+**没调用过时返回 404，不是 `value: 0`**——两者是一回事。
 
 **`toolSearchTool` 不在这里，也不在审计表里。** 它是披露层自己塞进清单的工具，绕过了计数与审计的外层包装。数"搜没搜、搜了几次"要用另一个指标：
 
@@ -370,12 +372,19 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
   -d '{"text":"请真的调用 Bash 工具执行 hostname（不要自己判断），把工具返回的内容贴给我"}'
 ```
 
-- **判据**：回答说"没有执行、已登记审批"（带编号）；`Bash` 的 `ok` 不涨、`error` 涨 1。
-- **坑**：编号以库里那行为准，模型会"预判"被拦然后自己编一个很像的。
+- **判据**：正文**逐字**是这句，编号与库里那行一致：
+
+  > 这个动作没有执行，已经登记成一条审批请求（编号 67752b9d-d63e-4ee4-82b5-8a3631ae72ba）。现在不用重复发起；批准之后才会执行。
+
+  这句由框架给（`ApprovalPendingStop` 覆写了 `buildGeneration`），**模型没有第二次发言机会**——
+  所以断它等于断契约。别写成"断言模型说自己没执行"：那是模型的自述，它想怎么说都行。
+- **计数**：`Bash` 的 `ok` 不涨、**`blocked` 涨 1**。查 `outcome:error` 会拿到 404，别以为它没被拦。
+- **坑**：编号以库里那行为准。ADR-0053 之前模型有第二次发言机会、会"预判"被拦然后自己编一个很像的号；
+  现在文案由框架截断、编不出来了——但**旧库里那些行**仍然只有模型自述，别拿它们当反例。
 
 ```bash
 docker exec claw4j-postgres psql -U claw4j -d claw4j \
-  -c "select id, owner, tool_name, status, frozen_plan from claw4j_run.approval_request order by requested_at desc limit 1"
+  -c "select id, owner, tool_name, status, args_summary, frozen_plan from claw4j_run.approval_request order by requested_at desc limit 1"
 ```
 
 ```bash
@@ -387,34 +396,66 @@ curl -s --noproxy '*' -X POST "localhost:8080/api/approvals/$ID" \
   -d '{"approved":true}'
 ```
 
-- **判据**：GET 回 `"status":"pending"`、`"allowAlways":true`；POST 回 `"verdict":"granted"`；批完在该用户会话里续跑，三条一起看。
+- **判据**：GET 回 `"status":"pending"`、`"expired":false`、`"allowAlways":true`；
+  POST 回 `{"verdict":"granted","detail":"已经批准，正在执行；结果会发回那段对话。"}`。
+- **`frozen_plan` 就是批准对象**：`{"cwd":"<仓库根>","command":"hostname"}`，执行前逐字符比，
+  改一个字就命不中、按 approval mismatch 拒。`args_summary` 是给人看的摘要（`目录：… 命令：hostname`）。
 
 ```bash
 curl -s --noproxy '*' 'localhost:9090/actuator/metrics/claw4j.tool.calls?tag=tool:Bash&tag=outcome:ok'
 docker exec claw4j-postgres psql -U claw4j -d claw4j -c \
-  "select status, decision, consumed_at is not null as used from claw4j_run.approval_request where id='$ID'"
+  "select status, decision, consumed_at is not null as used, consumed_by from claw4j_run.approval_request where id='$ID'"
 docker exec claw4j-postgres psql -U claw4j -d claw4j -c \
-  "select seq, action, status, approval_id from claw4j_run.audit_event where tool_name='Bash' order by seq"
+  "select seq, action, status, execution_id, approval_id from claw4j_run.audit_event where tool_name='Bash' order by seq"
 ```
 
-- **判据**：`allowed | allow-once | t`，审计里 `finished` 且 `succeeded` 那行带 `approval_id=$ID`；`frozen_plan` 是批准对象（`{"cwd":"…","command":"hostname"}`），逐字符比。
-- **坑**：被拦那次也有一对事件（`failed`、无编号），一次审批在审计里是两对。
-- **坑**：HTTP 通道看不到续跑那轮的回答，判据是计数与库表。
-三档：`{"approved":true}` → `allow-once`；加 `"always":true` → `allow-always` 且 `exec_allowlist` 多一行；`{"approved":false,"reason":"…"}` → `denied` / `deny`。
+- **判据（三处一起看）**：
+  - 库：`allowed | allow-once | t | ethan`——`consumed_by` 是**批准人**（V9 之后列注释也这么写的），不是执行者；
+  - 审计：两对事件。第一对 `blocked`（被拦那次，无编号还挂着），第二对 `execution_id=rerun:<ID>`、
+    `finished/succeeded` 那行带 `approval_id=<ID>`；
+  - 计数：`Bash/ok` 涨 1。
+- **批准即执行**：POST 之后框架照着冻结件自己跑，**不等模型重发**。会话里马上多一条
+  `[已执行] 工具 Bash 已经跑完了…精确结果：…ETHANBYANG-MB0…不要再跑一次`——主机名是真的，
+  模型全程没有再发一次工具调用。**怎么证明是框架跑的而不是模型重发的**：看审计第二对的
+  `execution_id`，它是 `rerun:<ID>`；模型重发会是一条新的随机 uuid。
+- **坑**：被拦那次在审计里是 `blocked`，**不是 `failed`**（2026-12-01 之前是 `failed`）。
+- **坑**：HTTP 通道看不到续跑那轮的回答（那是另一次模型调用，结果写进会话），判据是计数与库表。
+  要看那句话就查 `claw4j_session.ai_session_event` 的最后两条（`seq` 倒序），
+  一条是框架的待批文案，一条是 `[已执行] …` 的唤醒。
+- **坑**：**执行失败也算用掉**。失败时库仍是 `used=t`，唤醒文案变成
+  `[执行失败] …这次批准已经用掉，重试要重新发起审批。`，不会自动重跑——重试要重新发起一次请求。
+三档：`{"approved":true}` → `allow-once`；加 `"always":true` → `allow-always`；
+`{"approved":false,"reason":"…"}` → `denied` / `deny`，且 **`consumed_at` 为空**（拒绝没消费那张一次性凭证）。
+拒绝时 POST 回
+`{"verdict":"denied","detail":"已拒绝，工具 Bash 的这次操作不会执行。理由：…。那段对话已经收到这条结论。"}`，
+审计里只有被拦那一对 `blocked`、没有第二对——工具压根没被调用。
 
 ```bash
 docker exec claw4j-postgres psql -U claw4j -d claw4j \
   -c "select pattern, arg_pattern, source from claw4j_run.exec_allowlist order by created_at"
 ```
 
-- **坑**：`pattern` 是 `hostname` 这类可执行名、`arg_pattern` 恒空，按名字不按路径（已知粒度）；换新用户跑同一条即可验"下次不问"。
+- **判据（`always`）**：POST 的 `detail` 会多一句「这条命令段已经持久放行，下次不再问。」——
+  只有真写进放行表才会说（写零条时它会说"没写进放行表，下次还会问"）；
+  `exec_allowlist` 多一行 `hostname | | allow-always`。
+- **验"下次不问"**：换一个人（`d1`）跑同一条 → 直接执行、`approval_request` **行数不变**。
+  放行表按可执行名、部署级共享，不按人。
+- **坑**：`pattern` 是 `hostname` 这类可执行名、`arg_pattern` 恒空，按名字不按路径（已知粒度）。
 - **坑**：`ask=always`，或命令落不进放行表（内联 / heredoc 的 pattern 是 `bash` / `cat`，等于放行一切）时 `always` 被拒（`409 not_applicable`、`allowAlways:false`），请求仍挂着；改点 `{"approved":true}` 只放行这次。
+- **坑（2026-12-01 实测）**：`allow-always` 那一单执行完，审计 `rerun:<ID>` 的 `finished` 行**不带
+  `approval_id`**（`allow-once` 的带）。`execution_id` 里仍编着编号、反查得到，但按 `approval_id`
+  那一列筛会漏掉它。验审计就用 `allow-once`，或者改用 `execution_id like 'rerun:%'` 兜。
 
 ### C3 谁能批：资格与过期
 不用换实例（验过期加 `--claw4j.approval.ttl=60s`）。
 - **判据**：自批 → `403 self_approval`；不在 `approvers` → `403 not_approver`；不在通道白名单 → `401`；过 `ttl` → `409 expired`（行变 `expired` + `timeout`）。
 - **坑**：先判名单后判自批——名单外的人批自己的请求只会拿到 `not_approver`。
 - **坑**：清扫按 `claw4j.approval.sweep-interval`（默认 `PT1M`）落 `expired`，日志 `审批清扫：1 条超时未处理，已落成 expired`，但不通知那段对话。
+- **2026-12-01 实测（默认 `ttl=10m`，三条一次跑完，不重启）**：
+  `ethan`（在名单里）自己发起、再自己批 → `403 self_approval`「这条请求是你自己提的…」；
+  同一条请求让 `d1`（不在 `approvers`）批 → `403 not_approver`「你不在审批人名单里…」；
+  `nobody`（不在 `channel.http.users`）查审批与发对话 → 都是 `401`。
+  自批被拒之后那条请求**仍然 pending**，换个人还能批——拒绝一次不消耗它。
 - **2026-11-28 实测（`--approval.ttl=60s --approval.sweep-interval=PT10S`，四条一次跑完）**：
   发起人 `ethan`（在名单里）自批 → `403 self_approval`「这条请求是你自己提的」；
   `t1` 发起、`sam2`（不在名单）批 → `403 not_approver`「你不在审批人名单里」；
@@ -433,15 +474,21 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
   -d '{"text":"用 approval_refund 给订单 A-2001 退款 99 元，原因写「包装破损」。必须真的调用工具。"}'
 ```
 
-- **判据**：回话说"没有执行、已登记审批 + 编号"；`approval_request` 多一行 `tool_name=approval_refund`、
+- **判据**：正文逐字是那句框架文案（带编号，同 C2）；`approval_request` 多一行 `tool_name=approval_refund`、
   `status=pending`；`<tmp>/claw4j-approval-demo/refunds.jsonl` **行数不变**（没跑）。
-- **批**：换个人（`approver-1`）点。批完新一轮会执行，`refunds.jsonl` 多一行（带子进程 pid）、
-  `status=allowed`、`consumed_at` 非空、审计 `succeeded` 那行带 `approval_id`。
-- **对照（只读不拦）**：问"用 `approval_peek` 查 A-2001 的退款记录"→ 直接答，**不产生**审批行。
-  这条是"闸按工具名开"的反证：同一台 server 上另一个工具根本没被拦。
-- **批量一张卡**：问"用 `approval_export` 导出 500 行"→ 一张卡、`args_summary` 里是 `{"rows":500}`；
-  批一次生成 501 行 CSV（表头 + 500）。**没有行数阈值**，批 1 万行也是同一张卡。
-- **坑**：批的是"那一份参数"——模型重发时改了 `amount` 或 `reason` 一个字，指纹就变，要重批，不是没批成功。
+  这一行的 `frozen_plan` 是工具参数整份：`{"amount":99,"reason":"包装破损","orderId":"A-2001"}`。
+- **批**：换个人（`approver-1`）点。批完框架立刻照着冻结件执行，`refunds.jsonl` 多一行（带子进程 pid）、
+  `status=allowed`、`consumed_by=approver-1`、审计 `rerun:<ID>` 那对 `succeeded` 且带 `approval_id`。
+- **对照（只读不拦）**：问"用 `approval_peek` 查 A-2001 的退款记录"→ 直接答、`approval_request`
+  **行数不变**。这条是"闸按工具名开"的反证：同一台 server 上另一个工具根本没被拦。
+- **批量一张卡**：问"用 `approval_export` 导出 500 行"→ 一张卡、`args_summary` 里是
+  `{"rows": 500, "format": "csv"}`；批一次生成 501 行 CSV（表头 + 500）。**没有行数阈值**，批 1 万行也是同一张卡。
+- **卡片上那一行已经剥掉不可见字符**：`args_summary` 落库前会过一遍清洗（方向控制符 `U+202A`–`U+202E`、
+  隔离符 `U+2066`–`U+2069`、零宽 `U+200B`–`U+200F`/`U+FEFF` 全丢，换行与制表压成一个空格）。
+  这条**手工触发不了**——模型不会主动吐这类字符；判据在单测 `VisibleTest` 与
+  `ApprovalFlowTest#anApprovalCardCarriesNoInvisibleCharacters`，别在端到端上找它。
+- **坑**：批的是"那一份参数"，不是"这个工具"。批完执行的就是冻结件里那份；想让模型换个金额再跑，
+  那是**一次新请求**、要重新批——别把"参数变了"读成"审批没生效"。
 - **坑**：exec 不走这条——它按 `security × ask` 一条命令一判，表达不了"白名单命中就放行"。
 - **另一种写法**：`--claw4j.approval.required-tools=TodoWrite` 也行（题目里要有"待办 / 清单"）。
   它验的是控制流工具，没有副作用可查，判据只剩库里的行。
@@ -1249,9 +1296,9 @@ ContextPropagationOperator.create().registerOnEachOperator();   // 一行
 | 问人（B7） | 拿不定的事，让它给两个选项 | 挂起 → `answer` → 出现选项 | 三条命令要同一个 `Chat-Id`，不然 `/questions` 永远空；409=没在等 |
 | 检索（B8） | 问一句该有工具的话，查 `tool.search.*` | `result=hit` +1，无 `miss`/`error` | 顶满 `max-results` ≠ 翻得准 |
 | 看不见（C1） | 画像收到 messaging，问会不会跑脚本 | 答"没有这个能力"，计数 404 | 这不是"被拒" |
-| 命令审批（C2） | 跑白名单外的命令再批 | `granted` + 计数涨 + 审计带编号 | 编号以库里为准 |
+| 命令审批（C2） | 跑白名单外的命令再批 | 正文逐字是框架文案 + 编号；`blocked` 涨 1；批后 `allowed/allow-once/consumed_by` + 审计 `rerun:<ID>` | 被拦记 `blocked` 不是 `error`；`allow-always` 那单审计不带 `approval_id` |
 | 资格（C3） | 自批 / 名单外 / 过期后点 | 403 / 403 / 409 | 名单先判，自批后判 |
-| 普通工具审批（C4） | 让它调 `approval_refund` 退款，再换人批 | 先挂起、`refunds.jsonl` 不动；批了多一行且审计带编号 | 只读的 `approval_peek` 不该弹卡 |
+| 普通工具审批（C4） | 让它调 `approval_refund` 退款，再换人批 | 先挂起、`refunds.jsonl` 不动；批后多一行（带 pid）、`consumed_by` = 批准人 | 只读的 `approval_peek` 不该弹卡（审批表行数不变才是判据） |
 | 注入（C5） | 抓 127.0.0.1 / 让它原样贴返回 | 拒 / 剥离 | 模型说"有标记"不算 |
 | 掉线/超时/熔断（E1–E3） | 停 MCP、睡 40 秒、连调多次 | 启动 DOWN→恢复；超时但连接在；限额提示 | 运行期不走退避；慢 ≠ 掉线 |
 | 模型装配（F1） | 起实例看那四行日志 | 窗口来自模型行，`route`=provider/model | 别拿会话配置的窗口当准 |
