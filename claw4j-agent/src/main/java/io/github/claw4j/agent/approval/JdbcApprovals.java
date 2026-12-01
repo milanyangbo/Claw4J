@@ -70,6 +70,21 @@ public class JdbcApprovals implements Approvals {
                     + " resolver_id = ?, reason = ?"
                     + " where id = ? and status = 'pending' and expires_at > now()";
 
+    /**
+     * 批准并当场消费：一条语句把「允许」和「用掉」写在一起（ADR-0053 裁决 2）。
+     *
+     * <p>分成两步会留下一个「批了、还没人兑」的窗口，而那个窗口正是「模型得原样重发才执行」的来源。
+     * 现在批准之后由框架照着冻结件自己跑，不存在第二个环节，所以这两件事就该是同一刻。
+     *
+     * <p>{@code consumed_by} 记的是<b>批准人</b>：这个模型里「用掉」这个动作就是批准本身。
+     * 与列注释（「谁兑现的」）有一点语义偏移，改注释要一次迁移，留到下次。
+     */
+    private static final String CLAIM_ALLOWED_SQL =
+            "update claw4j_run.approval_request set status = ?, decision = ?,"
+                    + " terminal_reason = 'user', resolved_at = now(), resolver_kind = ?,"
+                    + " resolver_id = ?, reason = ?, consumed_at = now(), consumed_by = ?"
+                    + " where id = ? and status = 'pending' and expires_at > now()";
+
     /** 把「还挂着但已经过点」的行落成终态：只靠 expires_at 答不了"这条最后怎么了"。 */
     private static final String EXPIRE_SQL =
             "update claw4j_run.approval_request"
@@ -92,22 +107,6 @@ public class JdbcApprovals implements Approvals {
             "select status, expires_at <= now() as expired, execution_id, owner, tool_name,"
                     + " session_key, channel, chat_ref, principal_snapshot, frozen_plan"
                     + " from claw4j_run.approval_request where id = ?";
-
-    /**
-     * 兑现一条批准：一条语句完成"找到 + 标成用掉"。
-     *
-     * <p>分成两步时，两个并发的同参数调用会同时查到同一条批准，同一次点头放行了两次副作用。
-     * {@code for update skip locked} 让第二个请求直接看不到这条，于是它重新发起一次审批。
-     *
-     * <p>有效期在 SQL 里比：{@code now()} 与 {@code expires_at} 同一个时钟来源。
-     */
-    private static final String REDEEM_SQL =
-            "update claw4j_run.approval_request set consumed_at = now(), consumed_by = ? where id = ("
-                    + " select id from claw4j_run.approval_request"
-                    + " where owner = ? and tool_name = ? and args_digest = ? and status = 'allowed'"
-                    + " and consumed_at is null and expires_at > now()"
-                    + " order by expires_at desc limit 1 for update skip locked)"
-                    + " returning id, expires_at, frozen_plan";
 
     /**
      * 登记一条待批请求。
@@ -150,7 +149,7 @@ public class JdbcApprovals implements Approvals {
     /** 一条请求等多久。 */
     private final long ttlMillis;
 
-    /** 批准之后替模型执行那一趟；为 {@code null} 时仍走旧路（叫醒模型让它重发）。 */
+    /** 批准之后替模型执行那一趟（ADR-0053 裁决 2）。必填：没有它，批准之后什么都不会跑。 */
     private final ApprovedPlanRunner runner;
 
     /**
@@ -170,24 +169,7 @@ public class JdbcApprovals implements Approvals {
      * @param exec exec 配置，可为 null
      * @param cards 卡片能力，可为 null
      * @param ttlMillis 一条请求等多久，毫秒
-     */
-    public JdbcApprovals(JdbcTemplate jdbc, ApproverRoster roster, AgentPort agent,
-                         JdbcExecAllowlist allowlist, ExecProperties exec,
-                         List<ApprovalCards> cards, long ttlMillis) {
-        this(jdbc, roster, agent, allowlist, exec, cards, ttlMillis, null);
-    }
-
-    /**
-     * 带「批准后由框架执行」的构造：{@code runner} 为 {@code null} 时行为与七参那版完全一致。
-     *
-     * @param jdbc 主连接池，必填
-     * @param roster 审批人名单，必填
-     * @param agent 批准之后续跑用的门，可为 null
-     * @param allowlist 持久放行的落点，可为 null
-     * @param exec exec 配置，可为 null
-     * @param cards 卡片能力，可为 null
-     * @param ttlMillis 一条请求等多久，毫秒
-     * @param runner 执行器，为 {@code null} 时叫醒模型让它重发
+     * @param runner 批准之后替模型执行的那一趟，必填
      */
     public JdbcApprovals(JdbcTemplate jdbc, ApproverRoster roster, AgentPort agent,
                          JdbcExecAllowlist allowlist, ExecProperties exec,
@@ -199,39 +181,10 @@ public class JdbcApprovals implements Approvals {
         this.exec = exec;
         this.cards = cards == null ? List.of() : List.copyOf(cards);
         this.ttlMillis = ttlMillis;
-        this.runner = runner;
+        this.runner = Objects.requireNonNull(runner, "runner");
         if (roster.nobody()) {
             log.warn("claw4j.approval.approvers 一个人都没有：待批请求会一直挂着，直到过期。"
                     + "要么把审批人填进去（飞书填 open_id，HTTP 填用户名），要么别把任何动作标成“要审批”。");
-        }
-    }
-
-    /**
-     * 兑现一条批准，顺带把"这个表能读"这件事恢复回来。
-     *
-     * @param owner 审批人
-     * @param toolName 工具名
-     * @param argsDigest 参数指纹
-     * @return 批准的凭据；读不出来时为 empty（按"没有批准"处理，出错时收紧才是安全的那一侧）
-     */
-    @Override
-    public Optional<Grant> redeem(String owner, String toolName, String argsDigest) {
-        if (blank(owner) || blank(toolName) || blank(argsDigest)) {
-            // 问不出答案的那种输入：按"没有批准"走，而不是拼一个 "%" 去撞运气。
-            return Optional.empty();
-        }
-        try {
-            Optional<Grant> granted = jdbc.query(REDEEM_SQL, this::grantOf, owner, owner, toolName, argsDigest)
-                    .stream().findFirst();
-            if (degraded) {
-                degraded = false;
-                log.info("审批账本已恢复可读");
-            }
-            return granted;
-        }
-        catch (RuntimeException failure) {
-            warnOnce("审批账本读不出来，标了要审批的动作这一轮一律按“没有批准”处理", failure);
-            return Optional.empty();
         }
     }
 
@@ -321,16 +274,30 @@ public class JdbcApprovals implements Approvals {
                     deniedText(row.toolName(), reason) + denialTrailer(reached));
         }
         int written = decision == ApprovalChoice.ALLOW_ALWAYS ? remember(row) : 0;
-        if (runner != null) {
-            // 框架执行（ADR-0053 裁决 2）：不让模型重发同参数，直接用冻结件跑。
-            // 异步：这是 HTTP 入口，一条命令可能跑几分钟，同步执行会把审批接口挂住。
-            executor.execute(() -> executeThenWake(row, decision, written));
-            return new Result(ApprovalVerdict.GRANTED,
-                    "已经批准，正在执行；结果会发回那段对话。");
+        // 框架执行（ADR-0053 裁决 2）：不让模型重发同参数，直接照冻结件跑。
+        // 异步：这是 HTTP 入口，一条命令可能跑几分钟，同步执行会把审批接口挂住。
+        executor.execute(() -> executeThenWake(approvalId, row, decision, written));
+        return new Result(ApprovalVerdict.GRANTED, approvedText(decision, written));
+    }
+
+    /**
+     * 批下来那一刻回给操作者的话。
+     *
+     * <p>{@code allow-always} 只有真的写进放行表才能说"下次不再问"——写零条却这么说，
+     * 是在让点按钮的人以为一件事发生了而它没有。
+     *
+     * @param decision 结论档位
+     * @param written 真正写进放行表的条数
+     * @return 回给操作者的那句
+     */
+    private static String approvedText(ApprovalChoice decision, int written) {
+        String head = "已经批准，正在执行；结果会发回那段对话。";
+        if (decision == ApprovalChoice.ALLOW_ALWAYS) {
+            head += written > 0
+                    ? "这条命令段已经持久放行，下次不再问。"
+                    : "但“以后都放行”没写进放行表（见日志），下次还会问。";
         }
-        Reached reached = wake(row, grantedNote(row.toolName(), approvalId, decision, written,
-                row.frozenPlan()));
-        return new Result(ApprovalVerdict.GRANTED, grantedTrailer(reached, decision, written));
+        return head;
     }
 
     /**
@@ -343,12 +310,11 @@ public class JdbcApprovals implements Approvals {
      * @param decision 结论档位
      * @param written 写进放行表的条数（只有 allow-always 会 &gt; 0）
      */
-    private void executeThenWake(Row row, ApprovalChoice decision, int written) {
+    private void executeThenWake(String approvalId, Row row, ApprovalChoice decision, int written) {
         String note;
         try {
-            String result = runner.run(new ApprovedPlanRunner.Approved(row.toolName(),
-                    row.frozenPlan(), row.owner(), row.sessionKey(), row.channel(), row.chatRef(),
-                    row.principalSnapshot()));
+            String result = runner.run(new ApprovedPlanRunner.Approved(approvalId, row.toolName(),
+                    row.frozenPlan(), row.owner(), row.sessionKey(), row.channel(), row.chatRef()));
             note = executedNote(row.toolName(), decision, written, result);
         }
         catch (RuntimeException failure) {
@@ -519,19 +485,21 @@ public class JdbcApprovals implements Approvals {
      * @return 影响的行数，0 表示那一行已经不是「等着且没过期」了
      */
     private int claim(String approvalId, String approver, ApprovalChoice choice, String reason) {
-        boolean allowed = choice != ApprovalChoice.DENY;
         try {
-            return jdbc.update(CLAIM_SQL,
-                    allowed ? "allowed" : "denied",
-                    switch (choice) {
-                        case ALLOW_ONCE -> "allow-once";
-                        case ALLOW_ALWAYS -> "allow-always";
-                        case DENY -> "deny";
-                    },
-                    RESOLVER_KIND_CHANNEL,
-                    approver,
-                    reason,
-                    approvalId);
+            if (choice == ApprovalChoice.DENY) {
+                return jdbc.update(CLAIM_SQL, "denied", "deny", RESOLVER_KIND_CHANNEL,
+                        approver, reason, approvalId);
+            }
+            if (choice == ApprovalChoice.ALLOW_ALWAYS) {
+                // allow-always 不写兑现时间：表上的 ck_approval_request_consumed 只允许 allow-once 有，
+                // 语义也对——它是一条长期通行证（落 exec_allowlist），不是一次用完的凭证。
+                return jdbc.update(CLAIM_SQL, "allowed", "allow-always", RESOLVER_KIND_CHANNEL,
+                        approver, reason, approvalId);
+            }
+            // allow-once：允许与消费同一条语句（ADR-0053 裁决 2）——批准之后由框架执行，
+            // 没有第二个环节去消费，所以这两件事就是同一刻。
+            return jdbc.update(CLAIM_ALLOWED_SQL, "allowed", "allow-once", RESOLVER_KIND_CHANNEL,
+                    approver, reason, approver, approvalId);
         }
         catch (RuntimeException failure) {
             log.error("审批结论落不下来 approval={}", approvalId, failure);
@@ -641,63 +609,6 @@ public class JdbcApprovals implements Approvals {
     }
 
     /**
-     * 批准之后交给模型的这句话。
-     *
-     * <p>要说"下一步就是执行它"：模型看不到审批系统，只看到上一轮被拦了。不点明这一句，它下一轮
-     * 会再问一遍用户要不要做。
-     *
-     * @param toolName 工具名
-     * @param approvalId 审批编号
-     * @param choice 结论档位
-     * @param written 真正写进放行表的条数
-     * @return 交给模型的文本
-     */
-    private static String grantedNote(String toolName, String approvalId, ApprovalChoice choice,
-                                      int written, String frozenPlan) {
-        StringBuilder text = new StringBuilder("[审批通过] 工具 ").append(toolName)
-                .append(" 的审批已经通过（编号 ").append(approvalId).append("）。");
-        if (choice == ApprovalChoice.ALLOW_ALWAYS && written > 0) {
-            text.append("这次选的是“以后都放行”：同一条命令段不再需要审批。");
-        }
-        // 附上被批准的那次调用原文：审批按原文兑现，模型凭记忆重写会差一个分号、一句 echo，
-        // 于是又多出一条新的待批（实测过：重复发起三次、批了三次，一次都没跑成）。
-        String exact = exactCall(frozenPlan);
-        if (!exact.isEmpty()) {
-            text.append("\n已批准的那次调用，原样重新发起（一个字符都别改）：\n").append(exact);
-        }
-        return text.append("\n下一步就是执行它，不要再问用户要不要做；现在还没有任何输出。").toString();
-    }
-
-    /**
-     * 从冻结计划里取出那次调用长什么样。
-     *
-     * <p>exec 的冻结计划是 {@code {"cwd":…,"command":…}}，其它工具是参数本身。取不到就给空串，
-     * 那时只说"原样重发"，不编一个形状出来。
-     *
-     * @param frozenPlan 冻结计划 JSON，可为 {@code null}
-     * @return 可直接照抄的调用；读不出来时为空串
-     */
-    private static String exactCall(String frozenPlan) {
-        if (blank(frozenPlan)) {
-            return "";
-        }
-        try {
-            JsonNode node = MAPPER.readTree(frozenPlan);
-            if (node == null || node.isNull()) {
-                return "";
-            }
-            JsonNode command = node.get("command");
-            if (command != null && !command.isNull() && !command.asText().isBlank()) {
-                return command.asText();
-            }
-            return frozenPlan.strip();
-        }
-        catch (Exception unreadable) {
-            return "";
-        }
-    }
-
-    /**
      * 拒绝之后交给模型的这句话。
      *
      * <p>四句对着 OpenClaw 的 {@code buildExecDeniedFollowupPrompt}：没有执行、不要重试、没有新输出、
@@ -730,35 +641,6 @@ public class JdbcApprovals implements Approvals {
             text.append("理由：").append(reason.strip()).append('。');
         }
         return text.toString();
-    }
-
-    /**
-     * 批下来的尾巴：说清落在哪里、有没有接着做。
-     *
-     * <p>{@code allow-always} 只有真的写进放行表才能说"下次不再问"——写零条却这么说，是在
-     * 让点按钮的人以为一件事发生了而它没有。
-     *
-     * @param reached 说到了哪一步
-     * @param choice 结论档位
-     * @param written 真正写进放行表的条数
-     * @return 追加在结论后面的那句
-     */
-    private static String grantedTrailer(Reached reached, ApprovalChoice choice, int written) {
-        String head = "";
-        if (choice == ApprovalChoice.ALLOW_ALWAYS) {
-            head = written > 0
-                    ? "这条命令段已经持久放行，下次不再问。"
-                    : "这一次已经放行，但“以后都放行”没写进放行表（见日志），下次还会问。";
-        }
-        return head + switch (reached) {
-            case DELIVERED -> "这件事已经接着往下做了。";
-            case NO_AGENT -> "但这个部署没有 Agent 在跑，这件事不会自动接着做。";
-            case NO_ORIGIN -> "但这条请求没有留下完整的来处（哪段对话、发起人是谁），没法自动接着做。"
-                    + "让提这个请求的人再说一句“继续”。";
-            case FAILED -> "但接着做的那一轮出错了（见日志），结果可能还没送到。"
-                    + "让提这个请求的人再说一句“继续”。";
-            case SILENT -> "但那一段是子 Agent 或定时任务，没有可接着做的对话。";
-        };
     }
 
     /**
@@ -796,13 +678,6 @@ public class JdbcApprovals implements Approvals {
             return Optional.empty();
         }
         return rows.stream().findFirst();
-    }
-
-    private Grant grantOf(ResultSet row, int index) throws SQLException {
-        var expiresAt = row.getObject("expires_at", java.time.OffsetDateTime.class);
-        return new Grant(row.getString("id"),
-                expiresAt == null ? Instant.EPOCH : expiresAt.toInstant(),
-                row.getString("frozen_plan"));
     }
 
     private Pending pendingOf(ResultSet row, int index) throws SQLException {

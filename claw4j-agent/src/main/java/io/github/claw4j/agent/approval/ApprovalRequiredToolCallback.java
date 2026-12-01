@@ -119,14 +119,13 @@ public class ApprovalRequiredToolCallback implements ToolCallback {
         if (digest.isEmpty()) {
             return "这个工具的参数不是一段完整的 JSON 对象，没有执行：" + toolName;
         }
-        // 只兑现一次：redeem 会把那条批准标成用掉，第二次调用拿到的必然是空。
-        Optional<Approvals.Grant> redeemed =
-                approvals.redeem(principal.userId(), toolName, digest.get());
-        if (redeemed.isPresent()) {
+        // 框架替模型执行的那一趟：编号在上下文里，直接放行（ADR-0053 裁决 2）。
+        // 这里不再查库兑现——批准那一刻就已经消费掉了，兑现必然落空，接着又会登记一条没人看的 pending。
+        String approvedBy = text(toolContext, ContextKeys.APPROVAL_ID);
+        if (approvedBy != null) {
             // 把"这条批准放行了这次执行"交给审计，紧挨着执行那一下。分开写就会有人只改一边。
             if (audit != null) {
-                audit.granted(text(toolContext, ContextKeys.EXECUTION_ID), toolName, digest.get(),
-                        redeemed.get().id());
+                audit.granted(text(toolContext, ContextKeys.EXECUTION_ID), toolName, digest.get(), approvedBy);
             }
             return delegate.call(toolInput, toolContext);
         }

@@ -584,12 +584,11 @@ class ChatPipelineTest {
         RecordingCards cards = new RecordingCards("feishu");
         JdbcApprovals approvals = new JdbcApprovals(jdbc,
                 new ApproverRoster(Set.of("approver-1")), null, null, null,
-                List.of(cards, new BrokenCards("feishu")), Duration.ofMinutes(10).toMillis());
+                List.of(cards, new BrokenCards("feishu")), Duration.ofMinutes(10).toMillis(),
+                plan -> "");
         String digest = "a".repeat(64);
         Approvals.Origin origin = new Approvals.Origin("claw4j:u-1@fp:feishu:oc_1",
                 "feishu", "oc_1", new Principal("u-1"));
-
-        assertThat(approvals.redeem("u-1", "sendEmail", digest)).as("没批过就是没有").isEmpty();
 
         Optional<String> asked = approvals.ask(new Approvals.Ask("run-1", "u-1", "sendEmail",
                 digest, "to=张三", origin));

@@ -8,9 +8,9 @@ package io.github.claw4j.agent.approval;
  * （指纹对不上，等于没有批准）。参数在登记那一刻就冻结进 {@code frozen_plan} 了，执行端
  * 根本不需要模型再抄一遍。
  *
- * <p><b>执行也必须走工具回调，而不是绕过去直接跑命令</b>：闸里"先兑现再登记"的顺序
- * （{@code redeem} → {@code allowOnce}）负责消费那条一次性批准、把 {@code approval_id}
- * 交给审计、逐字符比对冻结件。自己另开一条执行路径，这三件事就各写一遍。
+ * <p><b>执行必须走工具回调，不能绕过去直接跑命令</b>：审批询问点在工具内部
+ * （{@code SandboxedExecBackend} 问端口），绕不过去；而闸要认"这次已经批过"，靠的是
+ * 上下文里那个批准编号。自己另开一条执行路径，审计里的 {@code approval_id} 就得另写一遍。
  *
  * <p>实现方要保证：用<b>发起人</b>身份执行（不是审批人）、异步执行（{@code decide()} 是 HTTP
  * 入口，命令可能跑几分钟）、失败照常抛出来（失败也只进审计，不改终态）。
@@ -29,18 +29,15 @@ public interface ApprovedPlanRunner {
     /**
      * 一次要执行的调用。
      *
-     * <p>只带执行必需的东西：工具名、冻结住的参数、发起人身份、原对话的地址。
-     * 不带审批编号——编号在审计那一侧，由闸从兑现里拿到，不从这里传。
-     *
+     * @param approvalId 审批编号——闸靠它认出"这次已经批过"，审计里的 {@code approval_id} 也从它来
      * @param toolName 工具名
      * @param argsJson 冻结住的参数（exec 是 {@code {"cwd":…,"command":…}}，其它工具是参数原文）
      * @param owner 发起人（审批的归属人，也是执行身份）
      * @param sessionKey 原会话键
      * @param channel 原通道
      * @param chatRef 原对话地址
-     * @param principalSnapshot 发起人快照的原文
      */
-    record Approved(String toolName, String argsJson, String owner, String sessionKey,
-                    String channel, String chatRef, String principalSnapshot) {
+    record Approved(String approvalId, String toolName, String argsJson, String owner, String sessionKey,
+                    String channel, String chatRef) {
     }
 }

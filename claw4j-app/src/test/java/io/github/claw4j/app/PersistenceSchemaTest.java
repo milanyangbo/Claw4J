@@ -269,33 +269,7 @@ class PersistenceSchemaTest {
     /** 审批装配：这一层验的是 SQL 与约束，名单与卡片都不参与。 */
     private static JdbcApprovals ledger(Duration ttl) {
         return new JdbcApprovals(jdbc, new ApproverRoster(java.util.Set.of("approver-1")),
-                null, null, null, java.util.List.of(), ttl.toMillis());
-    }
-
-    @Test
-    @DisplayName("审批按人 + 工具 + 参数命中：过期、别人的、被拒的、已兑现的都不算")
-    void onlyAnUnexpiredUnconsumedGrantOfThisPersonAndArgsCounts() {
-        Approvals ledger = ledger(Duration.ofMinutes(10));
-        granted("ap-ok", "u-1", "sendEmail", DIGEST, "10 minutes");
-        granted("ap-expired", "u-1", "runScript", DIGEST, "-1 minute");
-        granted("ap-other-person", "u-2", "sendEmail", DIGEST, "10 minutes");
-        granted("ap-other-args", "u-1", "sendEmail", OTHER_DIGEST, "10 minutes");
-        jdbc.update("insert into claw4j_run.approval_request"
-                + " (id, owner, tool_name, args_digest, status, decision, terminal_reason,"
-                + " reason, resolved_at, resolver_kind, expires_at)"
-                + " values ('ap-denied', 'u-1', 'draftScript', '" + DIGEST + "', 'denied', 'deny',"
-                + " 'user', '这批脚本不该进生产', now(), 'channel', now() + interval '10 minutes')");
-
-        // 参数不同是另一次：那条只放行它自己那一种参数
-        assertThat(ledger.redeem("u-1", "sendEmail", OTHER_DIGEST)).get()
-                .extracting(Approvals.Grant::id).isEqualTo("ap-other-args");
-        assertThat(ledger.redeem("u-1", "sendEmail", DIGEST)).get()
-                .extracting(Approvals.Grant::id).isEqualTo("ap-ok");
-        assertThat(ledger.redeem("u-1", "sendEmail", DIGEST))
-                .as("一次用完即废：同一条批准不能放行第二次执行").isEmpty();
-        assertThat(ledger.redeem("u-1", "runScript", DIGEST)).as("过期按没有批准处理").isEmpty();
-        assertThat(ledger.redeem("u-3", "sendEmail", DIGEST)).as("别人的批准不算自己的").isEmpty();
-        assertThat(ledger.redeem("u-1", "draftScript", DIGEST)).as("被拒的请求不是批准").isEmpty();
+                null, null, null, java.util.List.of(), ttl.toMillis(), plan -> "");
     }
 
     /**
@@ -459,23 +433,6 @@ class PersistenceSchemaTest {
         assertThat(jdbc.queryForObject("select count(*) from claw4j_run.audit_event", Integer.class))
                 .as("那一行没有落库").isEqualTo(1);
     }
-    /**
-     * 一条有效的批准（allowed / allow-once / 人批的）。
-     *
-     * <p>{@code requested_at} 必须显式早于 {@code expires_at}：表上有时间单调约束，
-     * 而"已经过期的批准"这条用例把它传到负数——默认的 now() 会让它一出生就违反约束，
-     * 于是用例红在时间约束上，看起来像"过期判定不存在"。
-     */
-    private void granted(String id, String owner, String tool, String digest, String offset) {
-        jdbc.update("insert into claw4j_run.approval_request"
-                        + " (id, owner, tool_name, args_digest, status, decision, terminal_reason,"
-                        + " requested_at, resolved_at, resolver_kind, resolver_id, expires_at)"
-                        + " values (?, ?, ?, ?, 'allowed', 'allow-once', 'user',"
-                        + " now() + interval '" + offset + "' - interval '10 minutes', now(),"
-                        + " 'channel', 'approver-1', now() + interval '" + offset + "')",
-                id, owner, tool, digest);
-    }
-
     // ---------------------------------------------------------------- 进度卡（票 01）
 
     @Test

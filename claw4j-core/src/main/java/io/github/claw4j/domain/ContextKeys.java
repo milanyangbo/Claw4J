@@ -130,6 +130,18 @@ public final class ContextKeys {
      */
     public static final String USER_TEXT = "claw4j.userText";
 
+    /**
+     * 这一次调用是被哪一条批准放行的，在工具上下文里的键名（ADR-0053 裁决 2）。
+     *
+     * <p>谁写进来：{@code ApprovedPlanRunner} 的实现。批准之后由框架照着库里的冻结件跑一次，
+     * 而审批询问点在工具<b>内部</b>（{@code SandboxedExecBackend} 问端口），绕不过去——
+     * 所以那一趟必须能自报"我是被哪条批准放行的"，否则它会重新登记出一条没人看的 pending。
+     *
+     * <p>模型没有参数能改它：这个键只在框架执行的那一趟被写，模型发起的调用里永远不存在。
+     * 与 {@link #EXECUTION_ID} 同一个位置（入口/执行器写、工具只读），区别是后者每轮都有，这个只在一趟里有。
+     */
+    public static final String APPROVAL_ID = "claw4j.approvalId";
+
     private ContextKeys() {
     }
 }

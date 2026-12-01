@@ -9,27 +9,21 @@ import java.util.Optional;
 
 /**
  * 审批的全部内容，按 OpenClaw 的三个概念排：<b>请求</b>（{@link #ask}）、<b>裁决</b>
- * （{@link #decide} / {@link #find}）、<b>记录</b>（{@link #redeem}）。
+ * （{@link #decide} / {@link #find}）、<b>记录</b>（{@link #expireDue}）。
  *
  * <p>三个概念一个端口：它们共享同一张表、同一个"还挂着且没过期"的判据，拆成多个类型时，
  * 每多一层就多一处"改了一边忘了另一边"——卡片推出去了但没登记、登记了但没判
  * allow-always，都是这种形状的错，而且都不报错。
+ *
+ * <p>它<b>没有</b>「兑现一条批准」这个方法（ADR-0053 裁决 2）：批准与消费是同一刻发生的，
+ * 执行由框架照着冻结件自己跑，不存在"谁来兑"这个环节。曾经有过一版 {@code redeem}，
+ * 它服务的是"模型重新发一次同样的调用"那条路，那条路已经不存在了。
  *
  * <p>实现在 Agent 模块（要落库、要推卡片、要在结论之后回那段对话开新一轮）；入口在通道
  * （HTTP 与飞书卡片调 {@link #decide}）。放在 {@code domain.port} 是因为 {@code channel → core}
  * 这条边（ADR-0010）：通道不能认识 Agent 的实现类。
  */
 public interface Approvals {
-
-    /**
-     * 兑现一条同人、同工具、同参数的批准，并当场把它标成用掉。
-     *
-     * @param owner 审批人
-     * @param toolName 工具名
-     * @param argsDigest 参数指纹
-     * @return 批准的凭据；空表示没有
-     */
-    Optional<Grant> redeem(String owner, String toolName, String argsDigest);
 
     /**
      * 登记一条待批请求，并把它推到那段对话里。
@@ -130,26 +124,6 @@ public interface Approvals {
         public Ask(String executionId, String owner, String toolName, String argsDigest, String argsText,
                    Origin origin) {
             this(executionId, owner, toolName, argsDigest, argsText, origin, null, false);
-        }
-    }
-
-    /**
-     * 一条被兑现的批准。
-     *
-     * @param id 审批编号（写进审计，回答"这次执行是哪次批准的"）
-     * @param expiresAt 到期时刻
-     * @param frozenPlan 批准那一刻冻结的执行计划（JSON），可以为 {@code null}
-     */
-    record Grant(String id, Instant expiresAt, String frozenPlan) {
-
-        /**
-         * 不带冻结件的那一版：普通工具的审批没有"批准的是哪一条命令"这件事。
-         *
-         * @param id 审批编号
-         * @param expiresAt 到期时刻
-         */
-        public Grant(String id, Instant expiresAt) {
-            this(id, expiresAt, null);
         }
     }
 

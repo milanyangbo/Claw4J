@@ -736,18 +736,17 @@ class ToolGovernanceTest {
     }
 
     @Test
-    @DisplayName("已有批准：直接执行，不再问")
-    void anExistingGrantRunsTheTool() {
+    @DisplayName("框架执行那一趟：上下文里有批准编号就直接执行，不再问一次（ADR-0053）")
+    void anApprovedRunExecutesWithoutAskingAgain() {
         GatedTool tool = new GatedTool(TOOL);
         RecordingGate gate = new RecordingGate();
-        gate.granted = true;
         ApprovalRequiredToolCallback callback = new ApprovalRequiredToolCallback(tool, gate);
 
-        String result = callback.call("{\"to\":\"zhang@example.com\"}", gateContext());
+        String result = callback.call("{\"to\":\"zhang@example.com\"}", approvedContext("ap-7"));
 
         assertThat(tool.calls()).isEqualTo(1);
         assertThat(result).isEqualTo("已发送");
-        assertThat(gate.asked).isZero();
+        assertThat(gate.asked).as("已经批过了，不该再登记一条").isZero();
     }
 
     @Test
@@ -808,6 +807,18 @@ class ToolGovernanceTest {
                 ContextKeys.CHANNEL, "http",
                 ContextKeys.CHAT_REF, "chat-ap",
                 ChatMemory.CONVERSATION_ID, "claw4j:user:u-mailer:http:chat-ap"));
+    }
+
+    /** 框架替模型执行的那一趟：除了身份，还带着"我是被哪条批准放行的"。 */
+    private static ToolContext approvedContext(String approvalId) {
+        Map<String, Object> values = new java.util.HashMap<>();
+        values.put(ContextKeys.PRINCIPAL, new Principal("u-mailer"));
+        values.put(ContextKeys.EXECUTION_ID, "rerun:" + approvalId);
+        values.put(ContextKeys.APPROVAL_ID, approvalId);
+        values.put(ContextKeys.CHANNEL, "http");
+        values.put(ContextKeys.CHAT_REF, "chat-ap");
+        values.put(ChatMemory.CONVERSATION_ID, "claw4j:user:u-mailer:http:chat-ap");
+        return new ToolContext(values);
     }
 
     private static ToolContext gateContextWithoutPrincipal() {
@@ -928,10 +939,8 @@ class ToolGovernanceTest {
         return response.toolReferences().stream().map(ToolReference::toolName).toList();
     }
 
-    /** 假审批门：记下被问了什么，按 {@code granted} 决定兑现与否。 */
+    /** 假审批门：记下被问了什么，按 {@code registered} 决定问不问得出编号。 */
     private static final class RecordingGate implements Approvals {
-
-        private boolean granted;
 
         /** false 表示这个部署没有审批设施：问也问不出编号。 */
         private boolean registered = true;
@@ -939,13 +948,6 @@ class ToolGovernanceTest {
         private int asked;
 
         private Approvals.Ask lastAsk;
-
-        @Override
-        public Optional<Approvals.Grant> redeem(String owner, String toolName, String argsDigest) {
-            return granted
-                    ? Optional.of(new Approvals.Grant("ap-old", Instant.now()))
-                    : Optional.empty();
-        }
 
         @Override
         public Optional<String> ask(Approvals.Ask ask) {

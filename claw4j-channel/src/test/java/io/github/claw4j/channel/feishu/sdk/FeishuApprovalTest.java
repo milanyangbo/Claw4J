@@ -254,11 +254,6 @@ class FeishuApprovalTest {
         }
 
         @Override
-        public Optional<Grant> redeem(String owner, String toolName, String argsDigest) {
-            return Optional.empty();
-        }
-
-        @Override
         public Optional<String> ask(Ask ask) {
             return Optional.of(APPROVAL_ID);
         }

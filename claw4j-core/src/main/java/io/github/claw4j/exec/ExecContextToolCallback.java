@@ -120,7 +120,10 @@ public final class ExecContextToolCallback implements ToolCallback {
                 // 提权档由对话那一层写进来（/elevated）；读不出来就是不提权，不猜。
                 Elevation.parse(text(values, ContextKeys.ELEVATION)).orElse(Elevation.OFF),
                 getToolDefinition().name(),
-                toolInput);
+                toolInput,
+                // 只有框架替模型执行的那一趟才带（ADR-0053 裁决 2）：模型发起的调用里没有这个键，
+                // 端口读到 null 就知道"还要问一次"。
+                text(values, ContextKeys.APPROVAL_ID));
     }
 
     private static String text(Map<String, Object> values, String key) {

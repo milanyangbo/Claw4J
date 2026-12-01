@@ -2,6 +2,7 @@ package io.github.claw4j.agent;
 
 import io.github.claw4j.agent.approval.AgentExecApprovalPort;
 import io.github.claw4j.agent.approval.ApprovalRequiredTools;
+import io.github.claw4j.agent.approval.CatalogPlanRunner;
 import io.github.claw4j.agent.approval.ApprovalProperties;
 import io.github.claw4j.agent.approval.JdbcApprovals;
 import io.github.claw4j.agent.approval.JdbcExecAllowlist;
@@ -18,6 +19,8 @@ import io.github.claw4j.agent.audit.ToolCallAudit;
 import io.github.claw4j.agent.turn.TaskLauncher;
 import io.github.claw4j.exec.ExecApprovalPort;
 import io.github.claw4j.exec.ExecProperties;
+import io.github.claw4j.exec.sandbox.SandboxProperties;
+import io.github.claw4j.tool.ToolCatalog;
 import io.github.claw4j.agent.channel.ConversationDelivery;
 import io.github.claw4j.agent.channel.JdbcInboundStore;
 import io.github.claw4j.domain.inbound.InboundStore;
@@ -270,6 +273,8 @@ public class AgentPersistenceConfiguration {
      * @param allowlist exec 的持久放行表，可能不存在（没装 exec 的部署）
      * @param exec exec 配置，可能不存在：{@code ask=always} 时要靠它拒收"以后都放行"
      * @param cards 容器里的卡片能力，可能为空
+     * @param catalog 这个部署的工具清单：批准之后照冻结件执行时要从这里取回调
+     * @param sandbox 沙箱配置，可能为空——它决定批准之后取不取得到只在沙箱里给的工具
      * @return 审批
      */
     @Bean
@@ -279,14 +284,20 @@ public class AgentPersistenceConfiguration {
                                ApprovalProperties properties,
                                ObjectProvider<JdbcExecAllowlist> allowlist,
                                ObjectProvider<ExecProperties> exec,
-                               ObjectProvider<ApprovalCards> cards) {
+                               ObjectProvider<ApprovalCards> cards,
+                               ObjectProvider<ToolCatalog> catalog,
+                               ObjectProvider<SandboxProperties> sandbox) {
         return new JdbcApprovals(jdbc,
                 new ApproverRoster(new LinkedHashSet<>(properties.getApprovers())),
                 agentPort.getIfAvailable(),
                 allowlist.getIfAvailable(),
                 exec.getIfAvailable(),
                 cards.orderedStream().toList(),
-                properties.getTtl().toMillis());
+                properties.getTtl().toMillis(),
+                // 清单在调用那一刻才取：catalog 的解析函数里捕获了 ObjectProvider<Approvals>，
+                // 构造期求值会把两边的创建顺序绑死。
+                new CatalogPlanRunner(context -> catalog.getObject().toolsFor(context),
+                        sandbox.getIfAvailable(SandboxProperties::defaults)));
     }
 
     /**

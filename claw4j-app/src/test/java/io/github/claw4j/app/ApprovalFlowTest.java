@@ -69,9 +69,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>模型是假的：这里验的是什么时候调模型、调了几次、手里拿到什么，不是模型的判断力。
  * 真模型的闭环在 {@code ApplicationAssemblyTest}。
  *
- * <p>指纹那两条是变异验证的着力点：{@link #aChangedArgumentDoesNotRideOnAnEarlierGrant}
- * 在指纹退化成只算工具名时红；{@link #theApprovalFingerprintIsNotAnIdempotencyKey}
- * 在把 executionId 或序号混进指纹时红。这两个改动都看起来更严格，所以需要被钉住。
+ * <p>ADR-0053 之后这条链少了一段：批准之后不再叫醒模型重发，也不再有"兑现一条批准"，
+ * 所以原先钉「指纹跨执行复用」的两条用例随 {@code redeem} 一起删了。
+ * "换参数就是另一次"仍被钉着，位置在 {@code ExecApprovalTest#aChangedCommandDoesNotRideOnTheOldApproval}。
  */
 @Testcontainers
 class ApprovalFlowTest {
@@ -170,15 +170,17 @@ class ApprovalFlowTest {
      */
     @Test
     @DisplayName("批准之后在同一段对话里开新一轮：工具终于执行，旧的那一轮仍是 done")
-    void approvingStartsTheNextTurnInTheSameConversation() {
+    void approvingStartsTheNextTurnInTheSameConversation() throws Exception {
         Harness harness = new Harness(requestTool(ARGS), requestTool(ARGS), answer("已发给张三"));
         RecordingTool tool = harness.withApprovalRequiredTool();
 
         OutboundMessage first = harness.port().reply(harness.mailer("发一封给张三的周报"));
-        Approvals.Result result = harness.decider().decide(onlyPendingId(), "approver-1", true, null);
+        Approvals.Result result = harness.deciderThatExecutes()
+                .decide(onlyPendingId(), "approver-1", true, null);
 
+        awaitToolCalls(tool, 1);
         assertThat(result.verdict()).isEqualTo(ApprovalVerdict.GRANTED);
-        assertThat(tool.calls()).as("批准之后那一次调用真的执行了").isEqualTo(1);
+        assertThat(tool.calls()).as("批准那一刻就执行了，不靠模型重发").isEqualTo(1);
         assertThat(finishStatusOf(first.executionId()))
                 .as("旧的那一轮不会因为一条迟到的批准被拉起来重跑")
                 .isEqualTo("succeeded");
@@ -195,8 +197,8 @@ class ApprovalFlowTest {
                 .hasSize(1);
 
         assertThat(harness.prompts().getLast())
-                .as("交给模型的是审批结论，不是从头再解释一遍背景")
-                .contains("[审批通过]")
+                .as("交给模型的是执行结果，不是从头再解释一遍背景")
+                .contains("[已执行]")
                 .contains(TOOL);
     }
 
@@ -347,7 +349,7 @@ class ApprovalFlowTest {
      */
     @Test
     @DisplayName("提问人批不了自己的请求：不落结论，换个人点照样能通过")
-    void theRequesterCannotApproveTheirOwnRequest() {
+    void theRequesterCannotApproveTheirOwnRequest() throws Exception {
         Harness harness = new Harness(requestTool(ARGS), requestTool(ARGS), answer("已发给张三"));
         RecordingTool tool = harness.withApprovalRequiredTool();
         Set<String> roster = Set.of("u-mailer", "approver-1");
@@ -368,10 +370,12 @@ class ApprovalFlowTest {
                 .isEqualTo("pending");
         assertThat(finishStatusOf(first.executionId())).isEqualTo("succeeded");
 
-        Approvals.Result other = harness.decider(roster).decide(approvalId, "approver-1", true, null);
+        Approvals.Result other = harness.deciderThatExecutes(roster)
+                .decide(approvalId, "approver-1", true, null);
 
+        awaitToolCalls(tool, 1);
         assertThat(other.verdict()).isEqualTo(ApprovalVerdict.GRANTED);
-        assertThat(tool.calls()).as("同一条请求换个人点就能过，工具这才执行").isEqualTo(1);
+        assertThat(tool.calls()).as("同一条请求换个人点就能过，工具随即被执行").isEqualTo(1);
     }
 
     /**
@@ -400,35 +404,6 @@ class ApprovalFlowTest {
                 .as("连 resolver_id 都不该被写上：那一行还是没人碰过的样子")
                 .isNull();
         assertThat(finishStatusOf(first.executionId())).isEqualTo("succeeded");
-    }
-
-    /**
-     * 变异验证的第一条（票里那条"必须变红"的）：<b>批的是 A，实际要执行的是 B，
-     * 换参数不能搭上那次批准。</b>
-     *
-     * <p>把 {@link CallFingerprint} 退化成"只算工具名"（或者把 {@code args_digest}
-     * 从兑现那条 update 的 where 里删掉），这条用例会立刻红：第二次调用直接命中第一次的批准，
-     * 工具被执行，而"给全公司的邮件"就在一次点头之下发出去了。
-     */
-    @Test
-    @DisplayName("批准后改参数仍被拦：换参数不能搭上一条批过的批准")
-    void aChangedArgumentDoesNotRideOnAnEarlierGrant() {
-        Harness harness = new Harness(requestTool(ARGS), requestTool(WIDER_ARGS), answer("又卡住了一轮"));
-        RecordingTool tool = harness.withApprovalRequiredTool();
-
-        OutboundMessage first = harness.port().reply(harness.mailer("发一封给张三的周报"));
-        harness.decider().decide(onlyPendingId(), "approver-1", true, null);
-
-        assertThat(tool.calls())
-                .as("批的是发给张三，实际要发给全公司——这是另一次，必须重新批")
-                .isZero();
-        List<String> digests = jdbc.queryForList(
-                "select args_digest from claw4j_run.approval_request order by requested_at", String.class);
-        assertThat(digests).as("两次调用是两个指纹，不是一条记录被复用").hasSize(2);
-        assertThat(digests.get(0)).isNotEqualTo(digests.get(1));
-        assertThat(finishStatusOf(first.executionId()))
-                .as("第二次又卡住了：那一轮的结局仍是 done，新的一轮落在同一段对话里")
-                .isEqualTo("succeeded");
     }
 
     /**
@@ -486,43 +461,6 @@ class ApprovalFlowTest {
     }
 
     /**
-     * 验收 3 的前半：一条批准只放行一次执行，但<b>能跨 run 复用</b>。
-     *
-     * <p>这两件事看起来相反，其实是同一个口径的两面：指纹不含 executionId（所以换一件事还能用），
-     * 但兑现过就作废（所以同一份参数不能连放两次）。
-     *
-     * <p>第一次批准在这里刻意<b>没有被消耗</b>——续跑时模型没再发起工具调用，
-     * 于是那条 allowed 还躺在库里。这正是"批了但没执行"的真实形状。
-     */
-    @Test
-    @DisplayName("一条批准能跨 run 复用，但用过一次就废")
-    void aGrantIsReusedAcrossRunsButOnlyOnce() {
-        // 第一件事：被拦 → 批准 → 续跑时模型没再调工具，于是那条批准没被用掉
-        Harness first = new Harness(requestTool(ARGS), answer("好的，我等你批"), answer("批了，但我没再调工具"));
-        first.withApprovalRequiredTool();
-        first.port().reply(first.mailer("发一封给张三的周报"));
-        first.decider().decide(onlyPendingId(), "approver-1", true, null);
-
-        // 第二件事：同一个人、同一个工具、同一份参数 —— 直接放行
-        Harness second = new Harness(requestTool(ARGS), answer("已发送"));
-        RecordingTool secondTool = second.withApprovalRequiredTool();
-        OutboundMessage reply = second.port().reply(second.mailer("发一封给张三的周报"));
-
-        assertThat(secondTool.calls())
-                .as("指纹不含 executionId：上一件事里批过的这一类操作，这一件事不用再批一次")
-                .isEqualTo(1);
-        assertThat(pendingApprovals()).as("直接放行，没有登记新的待批请求").isEmpty();
-
-        // 第三件事：同样参数再来一次 —— 那条批准已经被第二件事用掉了
-        Harness third = new Harness(requestTool(ARGS), answer("不该走到这里"));
-        RecordingTool thirdTool = third.withApprovalRequiredTool();
-        third.port().reply(third.mailer("再发一封给张三的周报"));
-
-        assertThat(thirdTool.calls()).as("一次点头只放行一次执行").isZero();
-        assertThat(pendingApprovals()).as("第三次又登记了一条新的待批请求").hasSize(1);
-    }
-
-    /**
      * 同一个审批编号被点两次：第二次不翻案，也不重新续跑。
      *
      * <p>两个审批人同时点、或者同一个人手抖点两下，都会走到这里。
@@ -530,14 +468,15 @@ class ApprovalFlowTest {
      */
     @Test
     @DisplayName("同一条审批点两次：第二次是「已经有结论了」，不会再开一轮")
-    void decidingTheSameRequestTwiceDoesNotStartAnotherTurn() {
+    void decidingTheSameRequestTwiceDoesNotStartAnotherTurn() throws Exception {
         Harness harness = new Harness(requestTool(ARGS), requestTool(ARGS), answer("已发送"));
         RecordingTool tool = harness.withApprovalRequiredTool();
 
         harness.port().reply(harness.mailer("发一封给张三的周报"));
         String approvalId = onlyPendingId();
-        harness.decider().decide(approvalId, "approver-1", true, null);
-        int callsAfterFirst = harness.prompts().size();
+        harness.deciderThatExecutes().decide(approvalId, "approver-1", true, null);
+        // 执行与唤醒都是异步的：先等它们落地，再取基线，否则量到的是"唤醒还没发生"的样子
+        int callsAfterFirst = harness.awaitSettledPrompts();
 
         Approvals.Result again = harness.decider().decide(approvalId, "approver-1", true, null);
 
@@ -559,14 +498,15 @@ class ApprovalFlowTest {
      */
     @Test
     @DisplayName("批准之后执行的那一次：审计行带着审批编号，视图里查得到谁批的")
-    void theExecutedCallCarriesTheApprovalItWasLetThroughBy() {
+    void theExecutedCallCarriesTheApprovalItWasLetThroughBy() throws Exception {
         Harness harness = new Harness(requestTool(ARGS), requestTool(ARGS), answer("已发给张三"));
         RecordingTool tool = harness.withApprovalRequiredTool();
 
         OutboundMessage first = harness.port().reply(harness.mailer("发一封给张三的周报"));
         String approvalId = onlyPendingId();
-        harness.decider().decide(approvalId, "approver-1", true, null);
+        harness.deciderThatExecutes().decide(approvalId, "approver-1", true, null);
 
+        awaitToolCalls(tool, 1);
         assertThat(tool.calls()).isEqualTo(1);
         String executedRunId = jdbc.queryForObject(
                 "select execution_id from claw4j_run.audit_event"
@@ -628,7 +568,7 @@ class ApprovalFlowTest {
         assertThat(result.verdict()).isEqualTo(ApprovalVerdict.GRANTED);
         assertThat(result.detail())
                 .as("多出来的三个键被忽略；读不出 userId 才叫续不上")
-                .contains("已经接着往下做");
+                .contains("正在执行");
     }
 
     // ---------------------------------------------------------------- 脚手架
@@ -697,20 +637,17 @@ class ApprovalFlowTest {
          *
          * @return 执行器
          */
+        /**
+         * 批准之后替模型执行的那一趟（ADR-0053 裁决 2）。
+         *
+         * <p>用生产那个类，不是另写一份：测试手拼的执行器曾经漏了批准编号，结果"批了不执行"
+         * 在测试里是绿的、在实例上才红。这里只把"清单从哪来"换成用例自己那份。
+         *
+         * @return 执行器
+         */
         private ApprovedPlanRunner runner() {
-            return plan -> {
-                ToolCallback callback = gatedCallbacks().stream()
-                        .filter(one -> one.getToolDefinition().name().equals(plan.toolName()))
-                        .findFirst()
-                        .orElseThrow(() -> new IllegalStateException("没有这个工具: " + plan.toolName()));
-                Map<String, Object> values = new HashMap<>();
-                values.put(io.github.claw4j.domain.ContextKeys.PRINCIPAL, new Principal(plan.owner()));
-                values.put(io.github.claw4j.domain.ContextKeys.EXECUTION_ID, "rerun-" + plan.toolName());
-                values.put(io.github.claw4j.domain.ContextKeys.CHANNEL, plan.channel());
-                values.put(io.github.claw4j.domain.ContextKeys.CHAT_REF, plan.chatRef());
-                values.put(org.springframework.ai.chat.memory.ChatMemory.CONVERSATION_ID, plan.sessionKey());
-                return callback.call(plan.argsJson(), new org.springframework.ai.chat.model.ToolContext(values));
-            };
+            return new io.github.claw4j.agent.approval.CatalogPlanRunner(
+                    context -> gatedCallbacks(), null);
         }
 
         private ChatClientAgentPort port() {
@@ -735,7 +672,7 @@ class ApprovalFlowTest {
         /** 审批（请求 + 记录）：只登记，不续跑。每次现造，它只装着几份引用与几条 SQL。 */
         private Approvals gate() {
             return new JdbcApprovals(jdbc, new ApproverRoster(APPROVERS), null, null, null,
-                    List.of(), TTL.toMillis());
+                    List.of(), TTL.toMillis(), plan -> "");
         }
 
         /** 每次现造：它只装着几份引用和两条 SQL，没有需要留住的状态。 */
@@ -749,7 +686,7 @@ class ApprovalFlowTest {
          */
         private Approvals decider(Set<String> approvers) {
             return new JdbcApprovals(jdbc, new ApproverRoster(approvers), port(), null, null,
-                    List.of(), TTL.toMillis());
+                    List.of(), TTL.toMillis(), plan -> "");
         }
 
         /**
@@ -761,8 +698,41 @@ class ApprovalFlowTest {
          * @return 会替模型执行的审批
          */
         private Approvals deciderThatExecutes() {
-            return new JdbcApprovals(jdbc, new ApproverRoster(APPROVERS), port(), null, null,
+            return deciderThatExecutes(APPROVERS);
+        }
+
+        /**
+         * 带自定义名单的那一版：验"自批被拒、别人能过"时要两份不同的名单。
+         *
+         * @param approvers 谁能批
+         * @return 会替模型执行的审批
+         */
+        private Approvals deciderThatExecutes(Set<String> approvers) {
+            return new JdbcApprovals(jdbc, new ApproverRoster(approvers), port(), null, null,
                     List.of(), TTL.toMillis(), runner());
+        }
+
+        /**
+         * 等到这段对话的模型调用不再增加为止。
+         *
+         * <p>执行是异步的（{@code decide()} 是 HTTP 入口），唤醒那一轮比"批准"晚落地。
+         * 取基线之前不等，量到的是"唤醒还没发生"的样子。
+         *
+         * @return 稳定后的调用次数
+         * @throws InterruptedException 被中断
+         */
+        private int awaitSettledPrompts() throws InterruptedException {
+            int last = -1;
+            long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+            while (System.nanoTime() < deadline) {
+                int now = model.prompts().size();
+                if (now > 0 && now == last) {
+                    return now;
+                }
+                last = now;
+                Thread.sleep(200);
+            }
+            return model.prompts().size();
         }
 
         private List<String> prompts() {

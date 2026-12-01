@@ -124,20 +124,22 @@ class ExecApprovalTest {
     }
 
     @Test
-    @DisplayName("批准之后同一条命令：兑现那条批准，放行这一次")
-    void approvedCommandRedeemsTheGrant() {
+    @DisplayName("批准即消费：批准那一刻就标成用掉，同一条命令再发一次不会再放行")
+    void approvalConsumesTheGrantEagerly() {
         ExecApprovalPort port = port(ExecProperties.of(ExecProperties.Mode.ASK, WORKSPACE, List.of()));
         String approvalId = asOwner(() -> port.decide(request("echo hi"))).approvalId();
         decideAsApprover(approvalId, ApprovalChoice.ALLOW_ONCE, null);
 
-        ExecApprovalPort.Decision again = asOwner(() -> port.decide(request("echo hi")));
-
-        assertThat(again.kind()).isEqualTo(ExecApprovalPort.Decision.Kind.ALLOW_ONCE);
-        assertThat(again.plan().command()).isEqualTo("echo hi");
         assertThat(jdbc.queryForObject("select consumed_at is not null from claw4j_run.approval_request"
                 + " where id = ?", Boolean.class, approvalId))
-                .as("一次点头只放行一次：兑现之后那条批准不再可用")
+                .as("批准与用掉是同一刻：没有「批了、还没人兑」的窗口（ADR-0053 裁决 2）")
                 .isTrue();
+
+        ExecApprovalPort.Decision again = asOwner(() -> port.decide(request("echo hi")));
+
+        assertThat(again.kind())
+                .as("模型再发一次不会拿到第二次放行：执行由框架照冻结件跑，不靠重发")
+                .isEqualTo(ExecApprovalPort.Decision.Kind.UNDECIDED);
     }
 
     @Test
@@ -304,24 +306,6 @@ class ExecApprovalTest {
     }
 
     @Test
-    @DisplayName("批准后续跑的那句话带着被批准的原文：差一个分号就得重批")
-    void grantedFollowupQuotesTheExactCall() {
-        CountingAgent agent = new CountingAgent();
-        String approvalId = asOwnerIn("claw4j:user:u-runner:http:chat-ap", () -> port(
-                ExecProperties.of(ExecProperties.Mode.ASK, WORKSPACE, List.of()), agent)
-                .decide(request("echo hi"))).approvalId();
-
-        approvals(agent, null).decide(approvalId, APPROVER, ApprovalChoice.ALLOW_ONCE, null);
-
-        // 实测出来的形状：只说"原样重发"，模型仍会自己补一个 `; echo "EXIT=$?"`，
-        // 于是那条命令对不上冻结计划、又生成一条新的待批，批多少次都跑不成。
-        assertThat(agent.lastText())
-                .contains("[审批通过]")
-                .contains("原样重新发起")
-                .contains("echo hi");
-    }
-
-    @Test
     @DisplayName("执行那一行的审计带审批编号：兑现之后由端口递给审计，不再是空")
     void executedCommandCarriesTheApprovalIdInAudit() {
         ToolCallAudit audit = new ToolCallAudit(new AuditLedger(jdbc, null), new JdbcDecisionFacts(jdbc));
@@ -329,13 +313,17 @@ class ExecApprovalTest {
         String args = "{\"command\":\"echo hi\"}";
         ExecCallContext context = new ExecCallContext(new Principal(OWNER),
                 "claw4j:user:u-runner:http:chat-ap", "http", "chat-ap", "run-audit", null,
-                "Bash", args);
+                "Bash", args, null);
 
         String approvalId = ExecCallContext.with(context,
                 () -> port(ask, null, audit).decide(request("echo hi"))).approvalId();
         decideAsApprover(approvalId, ApprovalChoice.ALLOW_ONCE, null);
 
-        ExecCallContext.with(context, () -> port(ask, null, audit).decide(request("echo hi")));
+        // 框架执行的那一趟：除了身份，还带着"我是被哪条批准放行的"
+        ExecCallContext rerun = new ExecCallContext(new Principal(OWNER),
+                "claw4j:user:u-runner:http:chat-ap", "http", "chat-ap", "run-audit", null,
+                "Bash", args, approvalId);
+        ExecCallContext.with(rerun, () -> port(ask, null, audit).decide(request("echo hi")));
         audit.toolFinished(AuditEvent.Scope.of("run-audit", context.sessionKey(),
                 new Principal(OWNER), "http"), "Bash", args, null, null);
 
@@ -371,7 +359,7 @@ class ExecApprovalTest {
      */
     private Approvals approvals(AgentPort agent, ExecProperties exec) {
         return new JdbcApprovals(jdbc, new ApproverRoster(Set.of(APPROVER)), agent,
-                new JdbcExecAllowlist(jdbc), exec, List.of(), TTL.toMillis());
+                new JdbcExecAllowlist(jdbc), exec, List.of(), TTL.toMillis(), plan -> "");
     }
 
     private Approvals.Result decideAsApprover(String approvalId, ApprovalChoice choice, String reason) {

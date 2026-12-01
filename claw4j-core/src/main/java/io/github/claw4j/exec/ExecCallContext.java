@@ -27,9 +27,12 @@ import io.github.claw4j.domain.principal.Principal;
  *                   可以为 {@code null}：审批行记的是工具名，不该由端口写死一个
  * @param argsJson   模型给的参数原文，可以为 {@code null}。审计里那一行要拿它与审批编号配对，
  *                   而配对的键是参数指纹——这一份是唯一能算出来的地方
+ * @param approvedBy 这一次是替哪条批准执行的，可以为 {@code null}。只有框架执行那一趟带值；
+ *                   模型自己发起的调用永远是 {@code null}，端口据此判断"要不要再问一次审批"
  */
 public record ExecCallContext(Principal principal, String sessionKey, String channel, String chatRef,
-                              String executionId, Elevation elevation, String toolName, String argsJson) {
+                              String executionId, Elevation elevation, String toolName, String argsJson,
+                              String approvedBy) {
 
     /** 当前线程上这一次工具调用的上下文。没有绑定时是 {@code null}，表示"这次调用没有身份"。 */
     private static final ThreadLocal<ExecCallContext> CURRENT = new ThreadLocal<>();
@@ -51,7 +54,7 @@ public record ExecCallContext(Principal principal, String sessionKey, String cha
      */
     public ExecCallContext(Principal principal, String sessionKey, String channel, String chatRef,
                            String executionId, Elevation elevation) {
-        this(principal, sessionKey, channel, chatRef, executionId, elevation, null, null);
+        this(principal, sessionKey, channel, chatRef, executionId, elevation, null, null, null);
     }
 
     /**

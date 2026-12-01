@@ -96,9 +96,11 @@ public class AgentExecApprovalPort implements ExecApprovalPort {
     }
 
     /**
-     * 拿这一次的结论：先兑现一条已有的批准，没有就登记一条。
+     * 拿这一次的结论：框架替模型执行的那一趟直接放行，其余登记一条等批。
      *
-     * <p>顺序不能反：先登记再兑现的话，一次已经批过的调用会多出一条没人看的待批请求。
+     * <p>为什么这里不再是「先兑现一条已有的批准」：批准那一刻就已经消费掉了（ADR-0053 裁决 2），
+     * 兑现查的是「已批准且未消费」，必然落空，接着又登记一条没人看的 pending。
+     * 现在认的是<b>调用上下文里的批准编号</b>——框架执行时带上，模型发起的调用里没有。
      *
      * @param request 待批的这条命令
      * @return 结论；拿不到结论时是 {@link Decision.Kind#UNDECIDED}
@@ -112,10 +114,10 @@ public class AgentExecApprovalPort implements ExecApprovalPort {
         }
         String toolName = toolName(context);
         FrozenPlan plan = request.plan();
-        Optional<Approvals.Grant> granted = approvals.redeem(context.owner(), toolName, plan.digest());
-        if (granted.isPresent()) {
-            handoff(context, toolName, granted.get());
-            return redeemed(granted.get(), plan);
+        String approvedBy = context.approvedBy();
+        if (approvedBy != null && !approvedBy.isBlank()) {
+            handoff(context, toolName, approvedBy);
+            return Decision.allowOnce(plan);
         }
         Optional<String> approvalId = approvals.ask(new Approvals.Ask(
                 context.executionId(), context.owner(), toolName, plan.digest(), plan.summary(),
@@ -130,41 +132,23 @@ public class AgentExecApprovalPort implements ExecApprovalPort {
     }
 
     /**
-     * 兑现到一条批准之后，交回给后端。
-     *
-     * <p>冻结件不一致就拒：指纹本来就是计划算出来的，正常路径上这里永远相等，所以这一句是
-     * <b>断言</b>而不是判据——它挡的是将来有人改了指纹口径之后，一条批准能跨命令复用。
-     *
-     * @param grant 兑现到的批准
-     * @param plan  这次要跑的计划
-     * @return 放行；不一致时为拒
-     */
-    private static Decision redeemed(Approvals.Grant grant, FrozenPlan plan) {
-        FrozenPlan approved = FrozenPlanJson.decode(grant.frozenPlan());
-        if (approved == null || !approved.sameAs(plan)) {
-            return Decision.deny("批准的是另一条命令（approval mismatch），旧的批准不能用在新的命令上");
-        }
-        return Decision.allowOnce(plan);
-    }
-
-    /**
      * 把"这次执行是哪条批准放行的"递给审计。
      *
-     * <p>只在这一处合得上：兑现发生在端口里，写审计要的那一轮编号与参数原文在调用上下文里。
+     * <p>只在这一处合得上：批准编号在调用上下文里，写审计要的那一轮编号与参数原文也在同一个上下文里。
      * 分开写就会有人只改一边，而结果是一行没有 {@code approval_id} 的审计——查的时候才发现。
      *
      * <p>缺任何一样就跳过：审计那一行退化成没有审批编号，比写一个配不上的编号好。
      *
      * @param context 这次调用的上下文
      * @param toolName 工具名
-     * @param grant 刚兑现的批准
+     * @param approvalId 放行这次执行的批准编号
      */
-    private void handoff(ExecCallContext context, String toolName, Approvals.Grant grant) {
+    private void handoff(ExecCallContext context, String toolName, String approvalId) {
         if (audit == null || context.argsJson() == null || context.executionId() == null) {
             return;
         }
         ToolCallAudit.digest(toolName, context.argsJson())
-                .ifPresent(digest -> audit.granted(context.executionId(), toolName, digest, grant.id()));
+                .ifPresent(digest -> audit.granted(context.executionId(), toolName, digest, approvalId));
     }
 
     @Override
