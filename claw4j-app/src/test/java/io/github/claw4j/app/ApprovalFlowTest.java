@@ -17,6 +17,8 @@ import io.github.claw4j.domain.port.Approvals;
 import io.github.claw4j.domain.port.InboundMessage;
 import io.github.claw4j.domain.port.OutboundMessage;
 import io.github.claw4j.domain.principal.Principal;
+import io.github.claw4j.domain.principal.ToolPolicyContext;
+import io.github.claw4j.exec.sandbox.SandboxProperties;
 import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,6 +58,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -236,6 +239,118 @@ class ApprovalFlowTest {
                 Integer.class, approvalId))
                 .as("执行那一行要带审批编号：谁批的、跑的是哪一次，只有这个键连得起来")
                 .isEqualTo(1);
+    }
+
+    /**
+     * 票 04：开了沙箱的部署里，批准之后照样取得到工具。
+     *
+     * <p>判据落在<b>清单函数</b>上：它只在 {@code sandboxed=true} 时给出工具。所以这条绿了，
+     * 说明 {@code CatalogPlanRunner} 真的按部署的沙箱档重建了上下文。把那一行改回
+     * {@code withSandboxed(false)} 或 {@code anonymous()}，这条立刻红——而其余用例全绿，
+     * 因为它们传的沙箱档是 {@code null}。这正是这张票存在的理由：这条链现在没有任何用例钉着。
+     */
+    @Test
+    @DisplayName("沙箱部署：批准之后取得到工具，冻结件自己跑了一次")
+    void aSandboxedDeploymentFindsTheToolAfterApproval() throws Exception {
+        Harness harness = new Harness(requestTool(ARGS), answer("已经处理完了"));
+        RecordingTool tool = harness.withApprovalRequiredTool();
+        harness.sandbox = new SandboxProperties(SandboxProperties.Mode.ALL, null, null, null, null, null);
+        // 只在沙箱档里给出工具：换成 "context -> gatedCallbacks()" 这条就测不出差别了。
+        harness.catalog = context -> context.sandboxed() ? harness.gatedCallbacks() : List.of();
+
+        harness.port().reply(harness.mailer("发一封给张三的周报"));
+        String approvalId = onlyPendingId();
+
+        harness.deciderThatExecutes().decide(approvalId, "approver-1", true, null);
+
+        awaitToolCalls(tool, 1);
+        assertThat(tool.calls()).as("沙箱档下也取得到工具，所以批准即执行照旧").isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from claw4j_run.audit_event"
+                        + " where kind = 'tool_action' and status = 'succeeded' and approval_id = ?",
+                Integer.class, approvalId))
+                .as("执行那一行带着审批编号：走的是闸内那条路，不是另起一次调用")
+                .isEqualTo(1);
+    }
+
+    /**
+     * 票 04：批准之后清单里没有那个工具时，<b>报错</b>，不许拿清单里别的工具顶替。
+     *
+     * <p>为什么这条比"能跑通"更该有：顶替型实现（{@code orElse(list.get(0))}）表面上更"健壮"——
+     * 工具下线之后这一趟还能跑完。但批准的对象是<b>那一条具体调用</b>，换个工具来跑它就是
+     * 执行了一件没被批过的事，而审计里那一行还带着原来的批准编号。
+     *
+     * <p>清单里放的是<b>不同名</b>的工具，不是同名的那一个：同名时按名字筛得过，
+     * 那样测到的是"名字撞车"，不是本条要判的"取不到"。
+     */
+    @Test
+    @DisplayName("批准之后取不到工具：按失败上报，不拿清单里别的工具顶替")
+    void anApprovedCallFailsWhenItsToolIsGoneInsteadOfSubstituting() throws Exception {
+        Harness harness = new Harness(requestTool(ARGS), answer("好"), answer("好"));
+        RecordingTool real = harness.withApprovalRequiredTool();
+        RecordingTool other = new RecordingTool("deleteMailbox");
+        harness.catalog = context -> List.of(new MeteredToolCallback(other, null, harness.audit));
+
+        harness.port().reply(harness.mailer("发一封给张三的周报"));
+        String approvalId = onlyPendingId();
+
+        harness.deciderThatExecutes().decide(approvalId, "approver-1", true, null);
+
+        harness.awaitSettledPrompts();
+        assertThat(other.calls()).as("清单里别的工具不许顶替：那等于执行了一件没被批过的事").isZero();
+        assertThat(real.calls()).as("真的那一个也没跑：它压根不在这一趟的清单里").isZero();
+        assertThat(harness.prompts().getLast())
+                .as("失败要如实说，不能吞成一次成功")
+                .contains("[执行失败]")
+                .contains("重新发起审批");
+    }
+
+    /**
+     * 票 07：审批卡片上的参数摘要不许夹带看不见的字符。
+     *
+     * <p>判据落在库里那一列（{@code args_summary}），不是回话里：审批人读的是卡片，
+     * 卡片读的是这一列。方向控制符能让屏幕上显示的顺序与真实字节不同——人看着 A 点下同意，
+     * 跑的是 B。执行侧已经要求 {@code frozen_plan} 逐字符一致，展示侧不能是例外。
+     */
+    @Test
+    @DisplayName("审批卡片上的参数摘要不含不可见字符：看到的就是要批的")
+    void anApprovalCardCarriesNoInvisibleCharacters() {
+        String stealth = "{\"to\":\"zhang@example.com\u202E\",\"subject\":\"周报\u200B\"}";
+        Harness harness = new Harness(requestTool(stealth), answer("已发送"));
+        harness.withApprovalRequiredTool();
+
+        harness.port().reply(harness.mailer("发一封给张三的周报"));
+
+        assertThat(jdbc.queryForObject(
+                "select args_summary from claw4j_run.approval_request where id = ?",
+                String.class, onlyPendingId()))
+                .as("卡片上那一行必须逐字符等于将要执行的那一行")
+                .doesNotContain("\u202E")
+                .doesNotContain("\u200B");
+    }
+
+    /**
+     * 票 07：拒绝理由里的零宽字符同样要剥掉。
+     *
+     * <p>理由是人手输的，也是最容易被"看起来像别的话"利用的一处：回给操作者的那句与
+     * 交给模型的 followup 都拼它。
+     */
+    @Test
+    @DisplayName("拒绝理由里的不可见字符被剥掉")
+    void aDenialReasonCarriesNoInvisibleCharacters() {
+        Harness harness = new Harness(requestTool(ARGS), answer("好的，我改用别的办法"));
+        harness.withApprovalRequiredTool();
+
+        harness.port().reply(harness.mailer("发一封给张三的周报"));
+
+        Approvals.Result result = harness.decider()
+                .decide(onlyPendingId(), "approver-1", false, "不符合流程\u200B\u202E");
+
+        assertThat(result.detail())
+                .as("理由照旧说出来，只是不再夹带看不见的字符")
+                .contains("不符合流程")
+                .doesNotContain("\u200B")
+                .doesNotContain("\u202E");
     }
 
     /**
@@ -603,6 +718,17 @@ class ApprovalFlowTest {
 
         private ChatClientAgentPort port;
 
+        /**
+         * 清单函数与部署的沙箱档，只为「沙箱部署里取不取得到工具」那两条用例存在。
+         *
+         * <p>默认都是"没配"：{@code catalog} 为 null 表示按全部工具返回，{@code sandbox} 为 null
+         * 表示这个部署没开沙箱。换掉的是<b>清单从哪来</b>，不是"用哪个执行器"——
+         * 执行器始终是生产那个类，否则又回到"测试里能跑、生产里是另一套"。
+         */
+        private Function<ToolPolicyContext, List<ToolCallback>> catalog;
+
+        private SandboxProperties sandbox;
+
         private Harness(ChatResponse... script) {
             this.model = new ScriptedChatModel(script);
         }
@@ -633,21 +759,14 @@ class ApprovalFlowTest {
         /**
          * 批准之后替模型执行的那一趟（ADR-0053 裁决 2）。
          *
-         * <p>用发起人身份调同一个回调——闸在回调里，所以兑换、消费、审计编号全都走现成那条路。
-         *
-         * @return 执行器
-         */
-        /**
-         * 批准之后替模型执行的那一趟（ADR-0053 裁决 2）。
-         *
          * <p>用生产那个类，不是另写一份：测试手拼的执行器曾经漏了批准编号，结果"批了不执行"
-         * 在测试里是绿的、在实例上才红。这里只把"清单从哪来"换成用例自己那份。
+         * 在测试里是绿的、在实例上才红。这里只把"清单从哪来"与"部署的沙箱档"换成用例自己那份。
          *
          * @return 执行器
          */
         private ApprovedPlanRunner runner() {
             return new io.github.claw4j.agent.approval.CatalogPlanRunner(
-                    context -> gatedCallbacks(), null);
+                    catalog == null ? context -> gatedCallbacks() : catalog, sandbox);
         }
 
         private ChatClientAgentPort port() {

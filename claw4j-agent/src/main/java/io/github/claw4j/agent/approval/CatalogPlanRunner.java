@@ -60,7 +60,7 @@ public final class CatalogPlanRunner implements ApprovedPlanRunner {
                 .stream()
                 .filter(one -> one.getToolDefinition().name().equals(plan.toolName()))
                 .findFirst()
-                // 取不到就是取不到：换成"清单里随便一个同名的"等于执行了另一件没被批过的事。
+                // 取不到就是取不到：换成清单里随便一个，等于执行了另一件没被批过的事。
                 .orElseThrow(() -> new IllegalStateException(
                         "批准之后取不到工具 " + plan.toolName() + "（它可能已经下线）"));
         return callback.call(plan.argsJson(), contextOf(plan));
