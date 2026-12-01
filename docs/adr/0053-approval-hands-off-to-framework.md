@@ -77,6 +77,17 @@
   将来的形态已定：**短轮询起步**（`GET /api/approvals/{id}` 已存在），需要更低延迟再上 `DeferredResult` 长轮询。
 - **不引 Agents SDK / LangGraph 那套 checkpoint + resume 状态机。** 我们已有等价物（审批行 + 会话键 +
   发起人快照 + 冻结件），缺的只是"谁执行、谁说话"。
+- **不做 `no-route` 终态。** OpenClaw 需要它，是因为它的网关必须有一个连着的审批客户端，
+  没有就 headless denial（源码注释原话：*no client connected … expires no-route into the headless denial*）。
+  我们的 `POST /api/approvals/{id}` 永远在，`JdbcApprovals` 的卡片字段注释就写着
+  「空表示这个部署没有卡片，编号与 HTTP 接口照旧能用」——把「卡片没送到」判成「没人能批」，
+  会把脚本、CI、本地调试这一类合法部署全部误拒（本次验收的 local 演示就是走 HTTP 批的）。
+  真正会出事的是「标了要人批，却没有任何通知出口，操作者也不知道有审批台」——那是**配置与文案**问题，
+  不是一条终态能解决的。
+- **不做 `storage-corrupt` 终态。** 它要解决的场景是「账本坏了，别让它看起来像没人批」。
+  但账本坏的时候恰恰写不进终态；等库恢复，清扫器落的 `timeout` 并不算撒谎——那段时间确实没有人能批。
+  当前行为已经是对的：`redeem()` 读失败 → 按「没有批准」处理（fail-closed）+ `warnOnce` 只打一次日志。
+  再补一条几乎不可达的分支，等于用用例养一段死代码。
 
 ## 代价
 
