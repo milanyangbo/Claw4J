@@ -14,15 +14,15 @@
 `approval_peek` 故意**不**写进 `claw4j.approval.required-tools`：一台 server 上既有要批的也有不要批的，
 才说明那道闸是按工具名开的，不是按 server 一刀切。
 
-数据落在 `<tmp>/claw4j-approval-demo/`（可用 CLAW4J_APPROVAL_DEMO_DIR 改）。这些文件是验收证据，
-跑完不要删——用户要自己复跑。
+数据落在 `examples/demo/claw4j-approval/`（仓库内、不进 git；可用 CLAW4J_APPROVAL_DEMO_DIR 改）。
+放仓库里而不是系统临时目录：验收时要在已知位置比行数，临时目录每次都得先 find 一遍，
+而 find 出来的路径没人记得住是哪一批的。这些文件是验收证据，跑完不要删——用户要自己复跑。
 """
 
 import csv
 import json
 import os
 import sys
-import tempfile
 import time
 import uuid
 
@@ -32,9 +32,12 @@ from mcp_stdio import Tool, serve  # noqa: E402
 
 SERVER_NAME = "claw4j-approval"
 
+# 仓库根：本文件在 examples/mcp/ 下，往上三层。
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 DATA_DIR = os.environ.get(
     "CLAW4J_APPROVAL_DEMO_DIR",
-    os.path.join(tempfile.gettempdir(), "claw4j-approval-demo"),
+    os.path.join(_REPO_ROOT, "examples", "demo", "claw4j-approval"),
 )
 
 REFUNDS = os.path.join(DATA_DIR, "refunds.jsonl")

@@ -104,9 +104,10 @@ Java 这边起的是**真的子进程**，用它的 stdin/stdout 说 MCP——�
   所以配置里按工具覆盖权限（兜底 `read`，只有 `mail_send` 是 `send_email`）——
   整条声明成只读就会变成"只读角色能发邮件"
 - `approval_mcp_server.py`：审批验收专用。`approval_refund` 有副作用（往
-  `<tmp>/claw4j-approval-demo/refunds.jsonl` 追加一行）、`approval_export` 是批量（写 CSV）、
+  `examples/demo/claw4j-approval/refunds.jsonl` 追加一行）、`approval_export` 是批量（写 CSV）、
   `approval_peek` 只读。前两个写在 `claw4j.approval.required-tools` 里，第三个**故意不在**——
-  闸按工具名开，不按 server 一刀切（ADR-0052）。它的用例在 `test_servers.py` 的
+  闸按工具名开，不按 server 一刀切（ADR-0052）。数据落在仓库内是为了路径可预期（不用每次 find
+  临时目录），但那个目录不进 git。它的用例在 `test_servers.py` 的
   `ApprovalServerTest`：判的是文件行数，不看回话
 
 这些 Python 的都是 stdio：宿主去 fork 它们的进程。**另外还有一个 HTTP 的**，不在这个目录里，

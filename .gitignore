@@ -36,6 +36,10 @@ __pycache__/
 # 验收留痕整目录不入库：日志、样张、逐条记录都是跑完就该丢的东西，只留在本机。
 docs/acceptance/
 
+# 审批演示的落盘数据（C4 的证据）：refunds.jsonl 与 export-*.csv 是跑出来的，不是源码。
+# 放仓库里是为了路径可预期（不用每次 find 临时目录），但一样不入库。
+examples/demo/claw4j-approval/
+
 # 工具评测（票 12 检索层 / 票 17 选择层）：与 eval/rag 同一条规矩——基线入库，产物不入库。
 # 两层各自的目录见 eval/tools/README.md。
 eval/tools/retrieval/reports/*

@@ -128,7 +128,8 @@ claw4j:
 
         # 审批验收专用：一个写（approval_refund）、一个批量（approval_export）、一个只读（approval_peek）。
         # 前两个写在 claw4j.approval.required-tools 里，第三个不在——用来对照"闸是按工具名开的"。
-        # 数据落在 <tmp>/claw4j-approval-demo/（refunds.jsonl 与 export-*.csv），是验收证据，别删。
+        # 数据落在仓库里的 examples/demo/claw4j-approval/（refunds.jsonl 与 export-*.csv），
+        # 是验收证据，别删。那个目录不进 git，路径固定是为了不用每次 find 临时目录。
         approval:
           command: python3
           args:

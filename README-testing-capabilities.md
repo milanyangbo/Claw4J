@@ -443,8 +443,10 @@ docker exec claw4j-postgres psql -U claw4j -d claw4j \
 - **坑**：`pattern` 是 `hostname` 这类可执行名、`arg_pattern` 恒空，按名字不按路径（已知粒度）。
 - **坑**：`ask=always`，或命令落不进放行表（内联 / heredoc 的 pattern 是 `bash` / `cat`，等于放行一切）时 `always` 被拒（`409 not_applicable`、`allowAlways:false`），请求仍挂着；改点 `{"approved":true}` 只放行这次。
 - **坑（2026-12-01 实测）**：`allow-always` 那一单执行完，审计 `rerun:<ID>` 的 `finished` 行**不带
-  `approval_id`**（`allow-once` 的带）。`execution_id` 里仍编着编号、反查得到，但按 `approval_id`
-  那一列筛会漏掉它。验审计就用 `allow-once`，或者改用 `execution_id like 'rerun:%'` 兜。
+  `approval_id`**（`allow-once` 的带）。原因不是漏写：批准那一刻就把这条命令段写进了放行表，
+  执行时放行表已经命中，走的是"常规放行"那条路，审批端口根本没参与，也就没有那一列可以填。
+  `execution_id` 里仍编着编号、反查得到。**这条不打算改**——要改得让放行表命中时也去问一次审批端口，
+  为一个审计字段动安全判定的顺序不划算。验审计就用 `allow-once`，或者改用 `execution_id like 'rerun:%'` 兜。
 
 ### C3 谁能批：资格与过期
 不用换实例（验过期加 `--claw4j.approval.ttl=60s`）。
@@ -475,7 +477,8 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 ```
 
 - **判据**：正文逐字是那句框架文案（带编号，同 C2）；`approval_request` 多一行 `tool_name=approval_refund`、
-  `status=pending`；`<tmp>/claw4j-approval-demo/refunds.jsonl` **行数不变**（没跑）。
+  `status=pending`；`examples/demo/claw4j-approval/refunds.jsonl` **行数不变**（没跑）。
+  这个目录在仓库里但**不进 git**，路径固定是为了不用每次去 find 临时目录。
   这一行的 `frozen_plan` 是工具参数整份：`{"amount":99,"reason":"包装破损","orderId":"A-2001"}`。
 - **批**：换个人（`approver-1`）点。批完框架立刻照着冻结件执行，`refunds.jsonl` 多一行（带子进程 pid）、
   `status=allowed`、`consumed_by=approver-1`、审计 `rerun:<ID>` 那对 `succeeded` 且带 `approval_id`。
