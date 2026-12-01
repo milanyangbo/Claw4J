@@ -141,6 +141,22 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     private final QualityEvaluation quality;
 
     /**
+     * 账号级 token 额度（ADR-0059）。null 表示这一层不在场。
+     *
+     * <p>它只在两处出现：进门前问一次、收尾时记一笔。中间那条路（拼提示词、工具循环、流式分块）
+     * 一行都不用改——额度是"能不能开跑"，不是流程的一部分。
+     */
+    private final TokenQuota quota;
+
+    /**
+     * 全局并发位（ADR-0059）。null 表示不设上限。
+     *
+     * <p>拿位在会话锁<b>之外</b>（见 {@link #inLane}）：先拿全局位、再进锁。反过来会让一群人在
+     * 会话锁上排队时占满全局位，等于把"排队"变成了"占坑"。
+     */
+    private final TurnSlots slots;
+
+    /**
      * 只连 ChatClient 的门：无压缩、无投递、无观测、无审计。
      *
      * <p>给测试与最小例子用。它等价于 {@code builder(chatClient).build()}，留着是因为「一个
@@ -167,6 +183,8 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         this.observations = builder.observations;
         this.meters = builder.meters;
         this.quality = builder.quality;
+        this.quota = builder.quota;
+        this.slots = builder.slots;
         this.providerName = builder.providerKey == null || builder.providerKey.isBlank()
                 ? ObservabilityProperties.DEFAULT_PROVIDER_NAME : builder.providerKey;
     }
@@ -205,6 +223,12 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
 
         private MessageAudit messageAudit = MessageAudit.NONE;
         private ObservationRegistry observations = ObservationRegistry.NOOP;
+
+        /** 账号级 token 额度（ADR-0059）。null = 这层不在场。 */
+        private TokenQuota quota;
+
+        /** 全局并发位（ADR-0059）。null = 不设上限。 */
+        private TurnSlots slots;
 
     private MeterRegistry meters;
         private QualityEvaluation quality;
@@ -327,6 +351,24 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
+         * @param value 账号级 token 额度，可以为 null（这一层不在场：不查也不记）
+         * @return this
+         */
+        public Builder quota(TokenQuota value) {
+            this.quota = value;
+            return this;
+        }
+
+        /**
+         * @param value 全局并发位，可以为 null（不设上限，也就是加这条闸之前的行为）
+         * @return this
+         */
+        public Builder slots(TurnSlots value) {
+            this.slots = value;
+            return this;
+        }
+
+        /**
          * @param value 一轮最多跑多久；{@link Duration#ZERO} 表示不设墙钟
          * @return this
          */
@@ -403,10 +445,18 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     @Override
     public OutboundMessage reply(InboundMessage message) {
         Objects.requireNonNull(message, "message");
-        Turn turn = inLane(message, () -> answer(message, TurnRecorder.addressOf(message)));
-        // 出站剥离：包装头、数据块标签、纯文本工具调用块都不该让用户读到（票 02）。
-        // 存进会话记忆的仍是原文——模型下一轮需要知道那段内容从哪来。
-        return OutboundMessage.of(message.chatId(), OutboundText.clean(turn.text()), turn.executionId());
+        if (!enterSlots()) {
+            return OutboundMessage.of(message.chatId(), ConversationLane.BUSY_REPLY, null);
+        }
+        try {
+            Turn turn = inLane(message, () -> answer(message, TurnRecorder.addressOf(message)));
+            // 出站剥离：包装头、数据块标签、纯文本工具调用块都不该让用户读到（票 02）。
+            // 存进会话记忆的仍是原文——模型下一轮需要知道那段内容从哪来。
+            return OutboundMessage.of(message.chatId(), OutboundText.clean(turn.text()), turn.executionId());
+        }
+        finally {
+            leaveSlots();
+        }
     }
 
     /**
@@ -427,33 +477,58 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         Objects.requireNonNull(message, "message");
         // 没有"跑不跑得了"的前置条件了：开一轮不需要任何存储（ADR-0027），
         // 于是这里唯一能返回空的地方是模型那一侧抛了异常——那由调用方记一次失败。
-        return Optional.ofNullable(inLane(message, () -> answer(message, null)).text());
+        //
+        // 并发位满了是另一种情况：它不是失败，是"这次没排上"。回那句话而不是空，
+        // 空会让调度那边把它记成失败，而失败率是运维会去追的数。
+        if (!enterSlots()) {
+            log.warn("并发位满了，这次定时运行没开：chatId={}", message.chatId());
+            return Optional.of(ConversationLane.BUSY_REPLY);
+        }
+        try {
+            return Optional.ofNullable(inLane(message, () -> answer(message, null)).text());
+        }
+        finally {
+            leaveSlots();
+        }
     }
 
     @Override
     public void stream(InboundMessage message, Consumer<OutboundMessage> onChunk) {
         Objects.requireNonNull(message, "message");
         Objects.requireNonNull(onChunk, "onChunk");
-        if (lane == null) {
-            streamInLane(message, onChunk);
-            return;
-        }
-        String key = ConversationLane.addressOf(
-                address.conversationKeyOf(message, SessionKeys.ownerOf(message.principal())));
-        try {
-            lane.run(key, () -> {
-                streamInLane(message, onChunk);
-                return null;
-            });
-        } catch (LaneBusyException busy) {
-            // 与 reply 同一条口径：说话，不沉默。最后那一帧空文本是"这一路结束"的约定，
-            // 没有它，调用方的流永远不会完成。
-            //
-            // 正文必须走 chunk（finalChunk=false）：带上 finalChunk 的那一帧在通道那边被当成
-            // 结束信号、正文直接丢掉，用户只会看到连接断了、一个字没有，而且 done 会来两次。
-            log.warn("这段对话还在处理上一句，这一路流式没等到：chatId={}", message.chatId());
+        if (!enterSlots()) {
+            // 与"这段对话在跑"同一句话：用户分不出两种忙，也不需要分。
+            // 形状按 AgentPort 的约定：一帧正文 + 一帧空文本收尾，正文那帧不能带 finalChunk。
+            log.warn("并发位满了，这一路流式没开：chatId={}", message.chatId());
             onChunk.accept(OutboundMessage.chunk(message.chatId(), ConversationLane.BUSY_REPLY));
             onChunk.accept(OutboundMessage.of(message.chatId(), "", null));
+            return;
+        }
+        try {
+            if (lane == null) {
+                streamInLane(message, onChunk);
+                return;
+            }
+            String key = ConversationLane.addressOf(
+                    address.conversationKeyOf(message, SessionKeys.ownerOf(message.principal())));
+            try {
+                lane.run(key, () -> {
+                    streamInLane(message, onChunk);
+                    return null;
+                });
+            } catch (LaneBusyException busy) {
+                // 与 reply 同一条口径：说话，不沉默。最后那一帧空文本是"这一路结束"的约定，
+                // 没有它，调用方的流永远不会完成。
+                //
+                // 正文必须走 chunk（finalChunk=false）：带上 finalChunk 的那一帧在通道那边被当成
+                // 结束信号、正文直接丢掉，用户只会看到连接断了、一个字没有，而且 done 会来两次。
+                log.warn("这段对话还在处理上一句，这一路流式没等到：chatId={}", message.chatId());
+                onChunk.accept(OutboundMessage.chunk(message.chatId(), ConversationLane.BUSY_REPLY));
+                onChunk.accept(OutboundMessage.of(message.chatId(), "", null));
+            }
+        }
+        finally {
+            leaveSlots();
         }
     }
 
@@ -489,6 +564,15 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         // 名字叫 executionId（ADR-0038）：它上面那层"可能跨轮共享的关联"我们没有，
         // 也没有任何"按 executionId 取回一件事"的接口，因为一轮答完它就作废了。
         String executionId = UUID.randomUUID().toString();
+
+        // 账号级额度（ADR-0059）：进门先问。放在斜杠命令之后——命令不调模型，不该被额度挡。
+        // 撞线不是失败，是"今天用完了"：回一句话、记一条 completed 的入站，不开 run。
+        // 把它写成 failed 的话，运维看到的失败率里会混进一多半正常的额度拒绝。
+        Optional<String> overQuota = quota == null ? Optional.empty() : quota.refuse(message.principal());
+        if (overQuota.isPresent()) {
+            auditInbound(message, null, MessageOutcome.COMPLETED, null, inboundAt);
+            return new Turn(null, overQuota.get());
+        }
         // 审计的"这一轮开始"。与结束那条成对：只有结束的话，跑了多久、两条并发的先后都只能靠时间戳猜。
         // 两列都带进审计（ADR-0037 第三批）：去掉段之后 session_key 与 session_id 同值，
         // 仍按两列写——OpenClaw 两列都在（audit-event-store.ts:97-98），而"将来会不会重新分开"
@@ -503,6 +587,11 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                                 parsed.text(), executionId)
                         .call()
                         .chatResponse();
+                // 出门再扣（ADR-0059）：框架在最终那条响应里已经把工具循环每一轮的 usage 累加好了
+                // （ToolCallingAdvisor 的 UsageAccumulator），所以这里拿到的就是这一轮的总账。
+                if (quota != null) {
+                    quota.charge(message.principal(), response);
+                }
                 text = cappedText(response);
                 recordEmptyAnswer(text, message.channel());
                 evaluateQuality(parsed.text(), text, executionId, documentsFromMetadata(response));
@@ -671,6 +760,15 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
             return;
         }
         String executionId = UUID.randomUUID().toString();
+        // 账号级额度（ADR-0059）：与非流式同一条规则——撞线就回一句话，不调模型。
+        // 流式这边必须发两帧（正文 + 空文本收尾），否则调用方的流永远不结束。
+        Optional<String> overQuota = quota == null ? Optional.empty() : quota.refuse(message.principal());
+        if (overQuota.isPresent()) {
+            auditInbound(message, null, MessageOutcome.COMPLETED, null, inboundAt);
+            onChunk.accept(OutboundMessage.chunk(message.chatId(), overQuota.get()));
+            onChunk.accept(OutboundMessage.of(message.chatId(), "", null));
+            return;
+        }
         // 两列都带进审计（ADR-0037 第三批）：去掉段之后 session_key 与 session_id 同值，
         // 仍按两列写——OpenClaw 两列都在（audit-event-store.ts:97-98），而"将来会不会重新分开"
         // 是下一次改形状时的事，读侧不该因为今天的巧合而少一列。
@@ -678,6 +776,9 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                 message.principal(), message.channel());
         recorder.runStarted(auditScope);
         StringBuilder answer = new StringBuilder();
+        // 这一轮流式的最终一帧：汇总 usage 在它上面（ToolCallingAdvisor 的 UsageAccumulator 把
+        // 每一轮模型调用的用量累加进最后一帧）。留一个引用是为了收尾时记账（ADR-0059）。
+        AtomicReference<ChatResponse> lastResponse = new AtomicReference<>();
             // 流式的出站剥离必须有状态：标记可能被切在两片之间。三种收尾（正常/异常/超时）
             // 都要 flush，否则最后半句永远发不出去（票 02）。
             OutboundText.StreamStripper stripper = new OutboundText.StreamStripper();
@@ -711,6 +812,10 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                             .chatClientResponse()
                             // 每一块都带 executionId：调用方可能只收到最后一块，收到中间块的也要能认出同一批
                             .doOnNext(response -> {
+                                // 记下最后一帧：汇总 usage 只在它上面，而下面那条空文本早退会把它跳过。
+                                if (response.chatResponse() != null) {
+                                    lastResponse.set(response.chatResponse());
+                                }
                                 // 从 context 取而不是 metadata：两者的差别不在可靠性上（带 finishReason 的那帧
                                 // metadata 里也有原文），而在**断流**——after() 不跑，metadata 就没有；
                                 // context 由 ChatModelStreamAdvisor 逐帧复制，一帧就在。
@@ -756,10 +861,14 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                             recordTimeToFirstChunk(first - streamStartedAt);
                         }
                         streamObservation.stop();
+                        // 出门再扣（ADR-0059）。放在 finally 里：断流的那一轮也已经烧掉了 token，
+                        // 不记的话额度只在"答完整的"那些轮里涨，最费钱的失败反而免费。
+                        // 一帧都没到（连不上、认证失败）时 lastResponse 为 null，此时不记、也不算
+                        // 「拿不到 usage」——那一轮根本没有响应可谈。
+                        if (quota != null && lastResponse.get() != null) {
+                            quota.charge(message.principal(), lastResponse.get());
+                        }
                     }
-                    // 流式这一路手上没有 ChatResponse（汇总 usage 在最后一帧，未必到得了），
-                    // 所以 token 传 null 而不是 0：0 会被读成「这一轮没花钱」，
-                    // 而这是「没有数」。代价是流式的用量不计入目标预算（见票 04 的「没做」一节）。
                     recordEmptyAnswer(answer.toString(), message.channel());
                     // 原文从每一帧的 context 里取，所以流式也能判忠实度（票 18）。
                     evaluateQuality(parsed.text(), answer.toString(), executionId, retrievedDocuments.get());
@@ -784,6 +893,25 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                     recorder.runFinished(auditScope, outcome.status(), outcome.errorCode());
                     throw failure;
                 }
+    }
+
+    /**
+     * 占一个全局并发位（ADR-0059）。
+     *
+     * <p>拿位在会话锁<b>之外</b>：先拿全局位、再进锁。反过来的话，一群人在会话锁上排队时会把
+     * 全局位占满，等于把"排队"变成了"占坑"——锁上那几位一时半会儿不会还。
+     *
+     * @return true 表示可以开跑；false 表示满了，调用方回一句"有点忙"
+     */
+    private boolean enterSlots() {
+        return slots == null || slots.tryEnter();
+    }
+
+    /** 还位子。只有 {@link #enterSlots()} 返回 true 的那一次才会走到这里（其余路径都提前 return）。 */
+    private void leaveSlots() {
+        if (slots != null) {
+            slots.exit();
+        }
     }
 
     /**

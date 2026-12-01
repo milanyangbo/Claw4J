@@ -9,6 +9,9 @@ import io.github.claw4j.governance.approval.JdbcExecAllowlist;
 import io.github.claw4j.governance.audit.AuditLedger;
 import io.github.claw4j.governance.audit.AuditProperties;
 import io.github.claw4j.governance.audit.JdbcAuditQuery;
+import io.github.claw4j.governance.quota.JdbcTokenBudget;
+import io.github.claw4j.governance.quota.QuotaProperties;
+import io.github.claw4j.domain.port.TokenBudget;
 import io.github.claw4j.domain.port.MessageAudit;
 import io.github.claw4j.governance.audit.JdbcMessageAudit;
 import io.github.claw4j.governance.audit.AuditPseudonyms;
@@ -86,6 +89,25 @@ import java.util.Map;
 @EnableConfigurationProperties({ApprovalProperties.class,
         ScheduleProperties.class, AuditProperties.class})
 public class AgentPersistenceConfiguration {
+
+    /**
+     * 账号级 token 额度（ADR-0059）。
+     *
+     * <p>落在持久化这一侧是因为它要一张表——额度必须跨重启成立，内存计数一重启就清零，
+     * 而"上限"这个词要求它不会因为重启而回血。
+     *
+     * <p>配 {@code claw4j.quota.tokens-per-user-per-day: 0}（默认）时这个 bean 照样在，
+     * 但 {@code enabled()} 为 false：轮入口一次查询都不发，等于这一层不在场。
+     *
+     * @param jdbc 主连接池
+     * @param properties 上限、时区与换窗口的小时
+     * @return 额度端口
+     */
+    @Bean
+    @ConditionalOnMissingBean(TokenBudget.class)
+    public TokenBudget tokenBudget(JdbcTemplate jdbc, QuotaProperties properties) {
+        return new JdbcTokenBudget(jdbc, properties);
+    }
 
     /**
      * 审计账本（ADR-0027 决定二）：一行 = 一次动作的开始或结束，只存元数据。

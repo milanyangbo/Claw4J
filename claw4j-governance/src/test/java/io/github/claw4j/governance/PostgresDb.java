@@ -16,8 +16,9 @@ import java.nio.file.Path;
  * 拿假的 {@code JdbcTemplate} 去测，断言只能落在「传了几个参数」上，而那行 where 改坏了它照样绿。
  *
  * <p>迁移目录由 surefire 传进来（见 pom 里 {@code claw4j.migrations.dir}），指向
- * {@code claw4j-agent/src/main/resources/db/migration} 的**真实文件**，不复制。本模块自己没有迁移：
- * V5__run.sql 里的六张表早就执行过，迁移不能拆（拆了已部署的库 checksum 对不上）。
+ * {@code claw4j-agent/src/main/resources/db/migration} 的**真实文件**，不复制——V5__run.sql 里的
+ * 六张表早就执行过，迁移不能拆（拆了已部署的库 checksum 对不上）。本模块自己那一份
+ * （{@code V9__usage_quota.sql}，ADR-0059 的额度账本）也在仓库里，两条一起跑。
  *
  * <p>镜像必须是 pgvector 那个：整条迁移链里的 {@code V4__rag.sql} 要 {@code create extension vector}。
  */
@@ -49,7 +50,7 @@ public final class PostgresDb {
     public static JdbcTemplate migrate(PostgreSQLContainer<?> postgres) {
         Flyway.configure()
                 .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
-                .locations("filesystem:" + migrationsDir())
+                .locations(migrationsDirs())
                 .load()
                 .migrate();
         return new JdbcTemplate(new DriverManagerDataSource(
@@ -57,22 +58,33 @@ public final class PostgresDb {
     }
 
     /**
-     * 迁移目录。
+     * 迁移目录：agent 的那份（V3–V6）+ 本模块自己那份（V9）。
+     *
+     * <p>两条都要：本模块的表（`V9__usage_quota.sql`）在自己的资源里，而它依赖 agent 的
+     * `V5__run.sql` 建好的 `claw4j_run` schema；只跑一条，另一半就会红在"表不存在"上。
+     * 都不复制，指向仓库里的真实文件——复制一份会让"测试用的是旧 DDL"这种错静默很久。
      *
      * <p>取不到时直接抛：这条路只在「pom 里的系统属性没生效」时走到，而那时候所有用例都会红在
      * 「表不存在」上——那是一条指向 SQL 的假线索，不如在这里说清是哪一格配置没了。
      *
-     * @return 迁移目录的绝对路径
+     * @return 迁移目录的绝对路径，按 Flyway 的 locations 形式
      */
-    private static String migrationsDir() {
+    private static String[] migrationsDirs() {
         String configured = System.getProperty("claw4j.migrations.dir");
-        Path dir = configured == null
+        Path agent = configured == null
                 ? Path.of("..", "claw4j-agent", "src", "main", "resources", "db", "migration")
                 : Path.of(configured);
-        if (!Files.isDirectory(dir)) {
-            throw new IllegalStateException("找不到迁移目录 " + dir.toAbsolutePath()
+        if (!Files.isDirectory(agent)) {
+            throw new IllegalStateException("找不到迁移目录 " + agent.toAbsolutePath()
                     + "：检查 pom 里 surefire 的 claw4j.migrations.dir");
         }
-        return dir.toAbsolutePath().toString();
+        Path own = Path.of("src", "main", "resources", "db", "migration");
+        if (!Files.isDirectory(own)) {
+            throw new IllegalStateException("找不到本模块的迁移目录 " + own.toAbsolutePath()
+                    + "：V9__usage_quota.sql 应该在这里");
+        }
+        return new String[] {
+                "filesystem:" + agent.toAbsolutePath(),
+                "filesystem:" + own.toAbsolutePath()};
     }
 }

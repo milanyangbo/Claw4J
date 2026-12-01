@@ -102,11 +102,14 @@ class PersistenceSchemaTest {
         // 取走即删——它不是"历史"，所以不会长大到需要保留期之外的东西。
         // audit_identity_key：消息审计的假名密钥（ADR-0037 票 04），单行——换密钥等于换一套假名，
         // 所以它必须只有一行，放在这里也提醒读的人"这张表不该长"。
+        // agent_usage_window：账号级的 token 额度（ADR-0059），一人一行、换窗口就地重置。
+        // 它不属于"某一轮"（额度按人算、跨轮累计），也不留历史——历史在 audit_event 与
+        // claw4j.model.tokens 指标上。
         assertThat(jdbc.queryForList(
                 "select table_name from information_schema.tables where table_schema = 'claw4j_run'"
                         + " order by table_name", String.class))
                 .as("run 只是一轮的句柄（ADR-0027），不落表")
-                .containsExactly("agent_schedule", "approval_request", "audit_event",
+                .containsExactly("agent_schedule", "agent_usage_window", "approval_request", "audit_event",
                         "audit_identity_key", "exec_allowlist", "execution_decision_fact");
 
         // 名字也是契约（ADR-0038）：这一格是"哪一次执行"。三张表都叫 execution_id，

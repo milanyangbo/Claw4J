@@ -85,7 +85,7 @@ import java.util.function.Consumer;
  */
 @AutoConfiguration
 @EnableConfigurationProperties({ToolSearchProperties.class, ToolsProperties.class, AgentProperties.class,
-        ElevatedProperties.class})
+        ElevatedProperties.class, io.github.claw4j.governance.quota.QuotaProperties.class})
 public class AgentAutoConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(AgentAutoConfiguration.class);
@@ -791,10 +791,25 @@ public class AgentAutoConfiguration {
                                ObjectProvider<io.github.claw4j.domain.port.MessageAudit> messageAudit,
                                ObjectProvider<ObservationRegistry> observations,
                                ObjectProvider<io.micrometer.core.instrument.MeterRegistry> meters,
-                               ObjectProvider<io.github.claw4j.observability.quality.QualityEvaluation> quality) {
+                               ObjectProvider<io.github.claw4j.observability.quality.QualityEvaluation> quality,
+                               io.github.claw4j.governance.quota.QuotaProperties quotaProperties,
+                               ObjectProvider<io.github.claw4j.domain.port.TokenBudget> tokenBudget) {
         // 投递走 ObjectProvider 而不是直接注入：没配推送实现时它是缺席而不是失败，
         // 门照常住着，只是结果只从请求里回去（ADR-0027：没有一个可推的地址就不推）。
-        // 额度不在这条链上了——它是目标的属性（ADR-0027 决定五）。
+        //
+        // 额度（ADR-0059）与那条判断不冲突：ADR-0027 决定五说的是"目标上的 token 额度"，
+        // 目标那一层 2026-11-25 下线了，这里补的是**账号级**的每日上限，两件事不同名字不同归属。
+        //
+        // 额度这一层（ADR-0059）：账本由持久化那一侧提供（要库），缺席时一次都不查也不记；
+        // 并发位是本进程的一个信号量，配 0 就是不限。
+        io.github.claw4j.domain.port.TokenBudget budget = tokenBudget.getIfAvailable();
+        io.github.claw4j.agent.turn.TokenQuota quota = budget == null ? null
+                : new io.github.claw4j.agent.turn.TokenQuota(budget, meters.getIfAvailable());
+        io.github.claw4j.agent.turn.TurnSlots slots =
+                new io.github.claw4j.agent.turn.TurnSlots(quotaProperties.maxConcurrentTurns(),
+                        meters.getIfAvailable());
+        // 额度这一层在下面单独接（ADR-0059）：它的归属是账号，不是目标——ADR-0027 决定五的
+        // "目标上的 token 额度"随目标一起下线了（2026-11-25），两件事别混。
         //
         // span 由 Spring AI 的 observation 产出，门面不参与；但**首字延迟**只有这里量得到——
         // 流式的第一个字落在 SSE 写帧上，模型那段 span 量不到它。所以注册表还是要传。
@@ -827,6 +842,10 @@ public class AgentAutoConfiguration {
                 .meters(meters.getIfAvailable())
                 // 1% 采样的质量评估（票 16）：观测关着时它不存在，这时一句都不多问模型。
                 .quality(quality.getIfAvailable())
+                // 账号级 token 额度与全局并发位（ADR-0059）。两个都可能缺席：
+                // 前者要库（没开持久化就没有账本），后者配 0 就是不限。
+                .quota(quota)
+                .slots(slots)
                 .clock(Clock.systemUTC())
                 .build();
     }

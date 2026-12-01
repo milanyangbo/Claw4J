@@ -457,11 +457,13 @@ class BuildContractTest {
         //
         // **2026-12-01 第二次重建基线**：V9（consumed_by 的列注释）并回 V5，V10（意图的三条索引）
         // 并回 V3，两个补丁脚本删掉，集合回到 V1–V8 连续（ADR-0045 的第二次执行）。
-        // 判断标准没变：**只并"读脚本看不出最终形状"的东西**。补丁串一长，读的人得先建再改再删
-        // 才知道现在长什么样；而它们的最终形态本来就该写在建表那一份里。
+        //
+        // **2026-12-01 第三份新脚本**：V9 现在是额度账本（ADR-0059），长在 governance 模块里。
+        // 它不并回 V5：那是**新表**，不是"读脚本看不出最终形状"的补丁——并回去会把"这张表属于
+        // 治理"这条边界一起抹掉（V5 那六张留在 agent 是因为它们早就执行过，拆不动）。
         assertThat(flyway.info().applied())
                 .extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
 
         var jdbc = new JdbcTemplate(dataSource());
 

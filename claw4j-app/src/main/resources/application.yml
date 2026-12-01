@@ -104,6 +104,22 @@ claw4j:
     # 0 = 不设上限（长任务才这么配）。
     turn-timeout: 10m
 
+  # ---- 用量与并发（ADR-0059）----
+  # 两个数管的是两件事：一个人一个窗口能用多少 token、整机同时跑多少轮。
+  # 都写 0 = 不限：这两个数取决于合同与部署，拍一个默认值会让第一天上线的用户撞线。
+  quota:
+    # 每个用户每个额度窗口的 token 上限。默认 0 = 不限，要限就按合同给——
+    # 200000 是"一天几十轮正常对话"的量级，够用又不至于一次重试风暴就把配额刷爆。
+    tokens-per-user-per-day: ${CLAW4J_QUOTA_TOKENS_PER_USER_PER_DAY:0}
+    # 整机同时在跑的轮数。32 与流式池的 maxPoolSize 同数：池已经允许 32 条在跑，
+    # 这道闸不该比它更松。满了回"现在有点忙"，不排队（排队会把过载变成超时）。
+    max-concurrent-turns: ${CLAW4J_QUOTA_MAX_CONCURRENT_TURNS:32}
+    # 额度窗口按哪个时区算。与 claw4j.agent.zone 同值：两个模块各管各的，不互相依赖。
+    zone: ${CLAW4J_QUOTA_ZONE:Asia/Shanghai}
+    # 窗口几点换新的。4 与 OpenClaw 的 sessions.reset.atHour 同值——凌晨四点换窗口，
+    # 跨夜的那场对话不会被劈成两半。0 = 自然日零点。
+    at-hour: ${CLAW4J_QUOTA_AT_HOUR:4}
+
   # ---- 通道 ----
   # 凭据齐了才装配，缺一样整份跳过（HTTP 照常跑）；配了却连不上，启动失败。
   # 每个通道都有一份准入名单：空 = 谁都不能。忘了配的后果是"打不开"，不是"公网可调"。
