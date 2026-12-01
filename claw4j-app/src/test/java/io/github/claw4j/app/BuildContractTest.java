@@ -1024,6 +1024,32 @@ class BuildContractTest {
         assertThat(ledger.sweepOrphans(AuditLedger.ORPHAN_AGE)).isZero();
     }
 
+    @Test
+    @DisplayName("local 那份把审批打开着：exec=ask、两个写工具在名单里、审批人至少两个（ADR-0052）")
+    void localProfileKeepsApprovalVisible() throws IOException {
+        var sources = new YamlPropertySourceLoader()
+                .load("application-local.yml.example",
+                        new ClassPathResource("application-local.yml.example"));
+
+        assertThat(sources).as("application-local.yml.example 得能解析出来").isNotEmpty();
+        var local = sources.getFirst();
+        assertThat(local.getProperty("claw4j.tools.exec.mode"))
+                .as("演示部署要能直接撞见审批；改回 full 等于把这条链藏起来（ADR-0052）")
+                .isEqualTo("ask");
+        assertThat(local.getProperty("claw4j.approval.required-tools[0]"))
+                .as("写工具必须显式列进名单：闸按工具名开，框架猜不出哪个动作算重")
+                .isEqualTo("approval_refund");
+        assertThat(local.getProperty("claw4j.approval.required-tools[1]"))
+                .as("批量导出也是写：批 N 行与批 1 行是同一张卡，但都得先批")
+                .isEqualTo("approval_export");
+        assertThat(local.getProperty("claw4j.approval.approvers[1]"))
+                .as("只有一个人时，任何一次审批都卡在自己身上——发起人不能自批")
+                .isNotNull();
+        assertThat(local.getProperty("claw4j.capability.mcp.servers.approval.args[0]"))
+                .as("名单里的工具名来自这台 server；脚本改名而配置没改，审批会永远等不到人")
+                .isEqualTo("examples/mcp/approval_mcp_server.py");
+    }
+
     private Path descriptorDir(String directory, String name, String requiresCore) throws IOException {
         Path meta = Files.createDirectories(temp.resolve(directory).resolve("META-INF"));
         Files.writeString(meta.resolve("claw4j-plugin.properties"),

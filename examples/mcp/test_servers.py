@@ -15,8 +15,10 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -24,15 +26,16 @@ sys.path.insert(0, HERE)
 
 import http_json  # noqa: E402
 
-SERVERS = ["weather", "media", "food", "culture", "life", "health", "books", "travel"]
+SERVERS = ["weather", "media", "food", "culture", "life", "health", "books", "travel",
+           "approval"]
 
 # 各 server 应有的工具数。写死是有意的：加工具时这条会提醒你回来改，
 # 而不是让"26 个工具"变成一个没人核过的说法。
 EXPECTED = {"weather": 3, "media": 6, "food": 5, "culture": 5, "life": 4, "health": 3,
-            "books": 4, "travel": 4}
+            "books": 4, "travel": 4, "approval": 3}
 
 
-def rpc(server, method, params=None, timeout=60):
+def rpc(server, method, params=None, timeout=60, env=None):
     """起一个 server 子进程，发一帧，收回响应里 id 对得上的那一条。"""
     frames = "\n".join([
         json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
@@ -40,7 +43,7 @@ def rpc(server, method, params=None, timeout=60):
     ]) + "\n"
     script = os.path.join(HERE, "%s_mcp_server.py" % server)
     completed = subprocess.run([sys.executable, script], input=frames,
-                               capture_output=True, text=True, timeout=timeout)
+                               capture_output=True, text=True, timeout=timeout, env=env)
     if completed.returncode != 0:
         raise AssertionError("%s 起不来：%s" % (server, completed.stderr[-400:]))
     for line in completed.stdout.splitlines():
@@ -58,8 +61,8 @@ def tools_of(server):
     return rpc(server, "tools/list")["tools"]
 
 
-def call(server, tool, arguments):
-    result = rpc(server, "tools/call", {"name": tool, "arguments": arguments})
+def call(server, tool, arguments, env=None):
+    result = rpc(server, "tools/call", {"name": tool, "arguments": arguments}, env=env)
     return result["content"][0]["text"], result.get("isError", False)
 
 
@@ -205,6 +208,59 @@ class HttpFailureTest(unittest.TestCase):
         text, failed = call("weather", "weather_now", {"city": "zzzz-not-a-city"})
         self.assertFalse(failed, text)
         self.assertTrue("找不到" in text or "连不上" in text or "超时" in text, text)
+
+
+class ApprovalServerTest(unittest.TestCase):
+    """审批验收那台：判"副作用真的发生了"——文件行数说了算，不看回话。
+
+    回话是最容易骗人的一层：模型转述、工具返回、日志都能说"已退款"，而磁盘上没有那一行。
+    这台 server 存在的全部意义就是让"有没有真的执行"有一个可数的落点。
+    """
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="claw4j-approval-")
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        self.env = dict(os.environ, CLAW4J_APPROVAL_DEMO_DIR=self.dir)
+
+    def refunds(self):
+        path = os.path.join(self.dir, "refunds.jsonl")
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as source:
+            return [line for line in source.read().splitlines() if line.strip()]
+
+    def test_refund_writes_exactly_one_line(self):
+        text, failed = call("approval", "approval_refund",
+                            {"orderId": "A-1", "amount": 12.5, "reason": "演示"}, env=self.env)
+        self.assertFalse(failed, text)
+        self.assertEqual(len(self.refunds()), 1,
+                         "回话说退款了但文件里没有——判据只能落在文件上")
+        self.assertIn("RF-", text)
+
+    def test_refund_refuses_bad_amount_without_writing(self):
+        text, failed = call("approval", "approval_refund",
+                            {"orderId": "A-2", "amount": -1}, env=self.env)
+        self.assertTrue(failed, text)
+        self.assertEqual(self.refunds(), [], "拒绝的调用不该留下半条记录")
+
+    def test_export_writes_requested_rows(self):
+        text, failed = call("approval", "approval_export", {"rows": 7}, env=self.env)
+        self.assertFalse(failed, text)
+        files = [name for name in os.listdir(self.dir) if name.startswith("export-")]
+        self.assertEqual(len(files), 1, text)
+        with open(os.path.join(self.dir, files[0]), encoding="utf-8") as source:
+            self.assertEqual(len(source.read().splitlines()), 8, "表头 + 7 行")
+
+    def test_peek_is_read_only(self):
+        before, failed = call("approval", "approval_peek", {}, env=self.env)
+        self.assertFalse(failed, before)
+        self.assertIn("还没有", before)
+
+        call("approval", "approval_refund", {"orderId": "A-3", "amount": 1}, env=self.env)
+        after, failed = call("approval", "approval_peek", {}, env=self.env)
+        self.assertFalse(failed, after)
+        self.assertIn("一共 1 条", after)
+        self.assertEqual(len(self.refunds()), 1, "peek 自己不该写文件")
 
 
 if __name__ == "__main__":

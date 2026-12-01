@@ -41,8 +41,24 @@ claw4j:
       users: ["ou_xxxxxxxxxxxxxxxx"]
 
   # 谁能点审批按钮：飞书填 open_id，HTTP 填用户名。空 = 没人能批，请求会挂到过期。
+  #
+  # 这里给两个人不是凑数：**发起人不能批自己的请求**（自批等于没有审批）。只有一个人的话，
+  # 每一次审批都会卡在自己身上。HTTP 侧的人名要和上面 channel.http.users 对得上。
   approval:
-    approvers: []
+    approvers: [ethan, approver-1]
+    # 哪些工具必须先经人批（按工具名）。默认空 = 一个都不拦；这里指向下面 approval 那台 MCP server
+    # 的两个写工具：退款（有副作用）与导出（批量）。
+    # 同一台 server 上的 approval_peek 是只读的，**故意不列**——这道闸按工具名开，不按 server 一刀切。
+    required-tools: [approval_refund, approval_export]
+
+  # ---- 命令执行：本地把审批打开，才看得见"这条命令要人点头" ----
+  # 框架默认是 full（不判白名单、不问人，照 baseline）；演示部署要能撞见审批，所以改成 ask：
+  # 白名单为空 → 每条命令都算未命中 → 每条都要批。
+  # 嫌吵就配下面的 allow（命中前缀直接跑），或起实例时用 --claw4j.tools.exec.mode=full 临时放宽。
+  tools:
+    exec:
+      mode: ask
+      # allow: [ls, cat, pwd]
 
   # ---- 链上跑的东西：短期记忆（会话）与长期记忆 ----
   # 键的含义见 application.yml 的 advisor: 段；这里只写本地会动到的几项。
@@ -109,6 +125,14 @@ claw4j:
           command: python3
           args:
             - examples/mcp/demo_mcp_server.py
+
+        # 审批验收专用：一个写（approval_refund）、一个批量（approval_export）、一个只读（approval_peek）。
+        # 前两个写在 claw4j.approval.required-tools 里，第三个不在——用来对照"闸是按工具名开的"。
+        # 数据落在 <tmp>/claw4j-approval-demo/（refunds.jsonl 与 export-*.csv），是验收证据，别删。
+        approval:
+          command: python3
+          args:
+            - examples/mcp/approval_mcp_server.py
 
         # Java 版走 HTTP，不需要 command / args。启动顺序随意：本应用先起时这条连接记 DOWN，
         # 之后自动退避重连（15 秒起、封顶 10 分钟），server 一起来就 UP，不用重启本应用。
