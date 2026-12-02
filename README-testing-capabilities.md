@@ -1310,7 +1310,14 @@ npx -y langfuse-lite export --out run.html         # 查看器连数据打成一
 | 成本 | 标准里没有；Langfuse 认 `gen_ai.usage.cost` | USD |
 
 - **判据**：`curl 127.0.0.1:9090/actuator/metrics/gen_ai.client.inference.duration` 有 COUNT/TOTAL/MAX、`baseUnit=s`。**桶不在这个端点上**——要 `/actuator/prometheus` 看 `gen_ai_client_inference_duration_s_bucket{le="0.01"} …`，注意 Prometheus 会把 `baseUnit` 拼进名字（`duration` + `s`），拿 `gen_ai_client_inference_duration_bucket` 去 grep 是空的。
-- **桶不是到 60 为止**：0.01 / 0.025 / 0.05 / 0.1 / 0.25 / 0.5 / 1 / 2 … 60 是前段，后面还一路涨到 `+Inf`（Micrometer 的默认桶）。按"最后一个 le 是 60"判会判错。
+- **桶就 13 条**：`0.01 / 0.025 / 0.05 / 0.1 / 0.25 / 0.5 / 1 / 2.5 / 5 / 10 / 30 / 60`，最后一条 `+Inf`；
+  token 那两条是 `1 / 4 / 16 / 64 / 256 / 1024 / 4096 / 16384 / 65536 / 262144 / 1048576 / 4194304 /
+  16777216 / 67108864` 加 `+Inf`（15 条）。边界由代码里的 `serviceLevelObjectives` 给，yml 里不配。
+  一条时长指标 200 多条桶、`le` 涨到 `4.2E18` 是另一个状态：那是 `percentiles-histogram` 打开后
+  生成的第二套桶与 SLO 并集的结果，这种情况下 `histogram_quantile` 只落在一两个桶里，算不出 p95。
+- **标准里的第 7 个 token 指标还没有**：`gen_ai.client.inference.usage.reasoning.output_tokens`。
+  DeepSeek 的响应里带着这个数，但 Spring AI 的 DeepSeek 客户端不往外给（`Usage` 上没有对应字段）。
+  `completion_tokens` 已含 reasoning，所以"花了多少"是准的，缺的是"其中多少花在思考上"。
 - **判据（成本）**：generation 上 `total_cost` 有值。价格要自己配（`claw4j.observability.pricing.<模型>.input/output`，单位 `$/1M tokens`）；不配就不写，写 0 会被读成"免费"。
 - **判据（Langfuse 首字）**：流式那一轮 generation 的 `completion_start_time` 有值（ISO 8601），写的是 `langfuse.observation.completion_start_time`。标准里没有这个属性，是 Langfuse 的映射；没收到任何分块就不写，编一个时刻比空着更坏。
 - **坑**：旧名 `gen_ai.client.token.usage` 已不在标准文档里，`gen_ai.client.operation` 是 Spring AI 自己发的定时器名。按这两个名字对，会对不上约定，别当成没采到。
