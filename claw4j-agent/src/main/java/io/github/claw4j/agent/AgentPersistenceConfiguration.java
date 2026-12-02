@@ -9,8 +9,11 @@ import io.github.claw4j.governance.approval.JdbcExecAllowlist;
 import io.github.claw4j.governance.audit.AuditLedger;
 import io.github.claw4j.governance.audit.AuditProperties;
 import io.github.claw4j.governance.audit.JdbcAuditQuery;
+import io.github.claw4j.governance.prompt.JdbcPromptArchive;
+import io.github.claw4j.governance.prompt.PromptArchiveProperties;
 import io.github.claw4j.governance.quota.JdbcTokenBudget;
 import io.github.claw4j.governance.quota.QuotaProperties;
+import io.github.claw4j.domain.port.PromptArchive;
 import io.github.claw4j.domain.port.TokenBudget;
 import io.github.claw4j.domain.port.MessageAudit;
 import io.github.claw4j.governance.audit.JdbcMessageAudit;
@@ -107,6 +110,25 @@ public class AgentPersistenceConfiguration {
     @ConditionalOnMissingBean(TokenBudget.class)
     public TokenBudget tokenBudget(JdbcTemplate jdbc, QuotaProperties properties) {
         return new JdbcTokenBudget(jdbc, properties);
+    }
+
+    /**
+     * 整份提示词的存档（ADR-0063）。**只在显式打开时存在**。
+     *
+     * <p>关着时这个 bean 不存在，观测那层取到 null，一次库都不碰——不像有些开关那样
+     * "装了但不写"：那会让人以为打开了。
+     *
+     * <p>为什么默认关：这张表存的是业务正文。开观测是为了排障，不是给数据库多一份敏感数据副本。
+     *
+     * @param jdbc       主连接池
+     * @param properties 开关、保留期、行数上限
+     * @return 存档口
+     */
+    @Bean
+    @ConditionalOnProperty(value = "claw4j.prompt-archive.enabled", havingValue = "true")
+    @ConditionalOnMissingBean(PromptArchive.class)
+    public PromptArchive promptArchive(JdbcTemplate jdbc, PromptArchiveProperties properties) {
+        return new JdbcPromptArchive(jdbc, properties);
     }
 
     /**

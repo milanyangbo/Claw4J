@@ -105,22 +105,24 @@ class PersistenceSchemaTest {
         // agent_usage_window：账号级的 token 额度（ADR-0059），一人一行、换窗口就地重置。
         // 它不属于"某一轮"（额度按人算、跨轮累计），也不留历史——历史在 audit_event 与
         // claw4j.model.tokens 指标上。
+        // prompt_archive：被截断的整份提示词（ADR-0063），只在显式打开存档时才有行。
+        // 表在这里是因为结构属于迁移，开关属于部署——"打开开关那一刻才发现没建表"是另一种故障。
         assertThat(jdbc.queryForList(
                 "select table_name from information_schema.tables where table_schema = 'claw4j_run'"
                         + " order by table_name", String.class))
                 .as("run 只是一轮的句柄（ADR-0027），不落表")
                 .containsExactly("agent_schedule", "agent_usage_window", "approval_request", "audit_event",
-                        "audit_identity_key", "exec_allowlist", "execution_decision_fact");
+                        "audit_identity_key", "exec_allowlist", "execution_decision_fact", "prompt_archive");
 
-        // 名字也是契约（ADR-0038）：这一格是"哪一次执行"。三张表都叫 execution_id，
+        // 名字也是契约（ADR-0038）：这一格是"哪一次执行"。四张表都叫 execution_id，
         // 旧名一个都不剩——留着的话，读的人会以为我们也有一层"可能跨轮共享的关联"。
         assertThat(jdbc.queryForList(
                 "select table_name || '.' || column_name from information_schema.columns"
                         + " where table_schema = 'claw4j_run' and column_name in ('run_id', 'execution_id')"
                         + " order by table_name", String.class))
-                .as("三张表都是 execution_id，run_id 一个都不剩")
+                .as("四张表都是 execution_id，run_id 一个都不剩")
                 .containsExactly("approval_request.execution_id", "audit_event.execution_id",
-                        "execution_decision_fact.execution_id");
+                        "execution_decision_fact.execution_id", "prompt_archive.execution_id");
     }
 
     @Test

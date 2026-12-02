@@ -578,7 +578,7 @@ class ObservabilityTest {
         registry.observationConfig()
                 .observationHandler(new DefaultTracingObservationHandler(tracer))
                 .observationHandler(new LlmContentObservationHandler(tracer, null, true, langfuse,
-                        ObservabilityProperties.defaults()));
+                        ObservabilityProperties.defaults(), () -> null));
 
         Prompt prompt = new Prompt(List.of(new UserMessage("上周成交额多少")));
         ChatClientRequest request = new ChatClientRequest(prompt, Map.of(

@@ -547,7 +547,8 @@ class GenAiMetricsTest {
                 }, new OtelBaggageManager(traceContext, List.of(), List.of()));
         registry.observationConfig()
                 .observationHandler(new DefaultTracingObservationHandler(tracer))
-                .observationHandler(new LlmContentObservationHandler(tracer, meters, true, langfuse, properties));
+                .observationHandler(new LlmContentObservationHandler(tracer, meters, true, langfuse, properties,
+                        () -> null));
     }
 
         void execute(int inputTokens, int completionTokens) {

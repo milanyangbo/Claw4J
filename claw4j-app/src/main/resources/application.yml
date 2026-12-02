@@ -120,6 +120,17 @@ claw4j:
     # 跨夜的那场对话不会被劈成两半。0 = 自然日零点。
     at-hour: ${CLAW4J_QUOTA_AT_HOUR:4}
 
+  # ---- 提示词存档（ADR-0063）----
+  # span 上的 claw4j.prompt 截在 4000 字符，开 RAG 的一轮必然超过它，中间那截就没了。
+  # 打开这一层，被截断的整份提示词会按执行编号落一张表，按 trace 就能取回"模型当时看到了什么"。
+  # **默认关**：表里存的是业务正文，要不要存由部署按合规要求说。
+  prompt-archive:
+    enabled: ${CLAW4J_PROMPT_ARCHIVE_ENABLED:false}
+    # 保留期与行数上限默认与审计同口径（30 天 / 10 万行）。改坏就起不来：
+    # 非正数意味着"永远不清"，而那张表只会一直长。
+    retention: ${CLAW4J_PROMPT_ARCHIVE_RETENTION:P30D}
+    max-rows: ${CLAW4J_PROMPT_ARCHIVE_MAX_ROWS:100000}
+
   # ---- 通道 ----
   # 凭据齐了才装配，缺一样整份跳过（HTTP 照常跑）；配了却连不上，启动失败。
   # 每个通道都有一份准入名单：空 = 谁都不能。忘了配的后果是"打不开"，不是"公网可调"。

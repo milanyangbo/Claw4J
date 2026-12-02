@@ -1,6 +1,7 @@
 package io.github.claw4j.observability;
 
 import io.github.claw4j.domain.ContextKeys;
+import io.github.claw4j.domain.port.PromptArchive;
 import io.github.claw4j.domain.principal.Principal;
 import io.github.claw4j.model.observation.ModelReasoning;
 import io.github.claw4j.model.usage.CacheUsage;
@@ -13,6 +14,8 @@ import io.micrometer.observation.ObservationHandler;
 import io.micrometer.tracing.BaggageInScope;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.observation.ChatClientObservationContext;
 import org.springframework.ai.chat.memory.ChatMemory;
@@ -23,12 +26,19 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.observation.ChatModelObservationContext;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.observation.ToolCallingObservationContext;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.OptionalDouble;
+import java.util.TreeSet;
+import java.util.function.Supplier;
 
 /**
  * 把「这一轮问了什么、发给模型的是什么、模型想了什么、工具收到了什么」挂到 span 上，并记 token 用量。
@@ -89,6 +99,24 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
 
     /** 提示词总字符数（截断前的真实值）。凭它判断截断有没有发生。 */
     static final String ATTR_PROMPT_CHARS = "claw4j.prompt.chars";
+
+    /**
+     * 整份提示词的摘要（SHA-256 前 16 位十六进制）。
+     *
+     * <p>它不是内容，是"两次输入是不是同一份"的判据：同一轮问题昨天与今天的答案不同，
+     * 先看这两个哈希——一样，说明是模型或参数变了；不一样，说明上下文变了（历史、检索、人设）。
+     *
+     * <p><b>不看 {@code capture-content}</b>：内容捕获关掉之后，这是唯一还能回答"输入一样吗"的东西。
+     */
+    static final String ATTR_PROMPT_SHA256 = "claw4j.prompt.sha256";
+
+    /**
+     * 这一轮发给模型的工具清单摘要。
+     *
+     * <p>工具来自配置与插件，不受 {@code service.version} 覆盖：同一份 jar 换个部署，
+     * 工具可能多两个少两个，答案就会变，而代码上看不出来。
+     */
+    static final String ATTR_TOOLS_DIGEST = "claw4j.tools.digest";
 
     /** 工具这次收到的参数（JSON 原文，截断）。 */
     static final String ATTR_TOOL_ARGUMENTS = "claw4j.tool.arguments";
@@ -231,7 +259,9 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      * <p>ChatClient 那一层从请求上下文里直接取；ChatModel 那一层取不到（它的 request 是 Prompt，
      * 没有 context map），只能靠父 span 的 spanId 从 {@link #executionByClientSpan} 反查。
      */
-    private static final String EXECUTION_KEY = LlmContentObservationHandler.class.getName() + ".executionId";
+    static final String EXECUTION_KEY = LlmContentObservationHandler.class.getName() + ".executionId";
+
+    private static final Logger log = LoggerFactory.getLogger(LlmContentObservationHandler.class);
 
     private final Tracer tracer;
 
@@ -248,19 +278,31 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     private final ObservabilityProperties properties;
 
     /**
+     * 整份提示词的存档口。<b>按需取</b>：返回 null 表示这个部署没开存档。
+     *
+     * <p>为什么是 {@code Supplier} 而不是直接注入 bean：这一层在容器刷新的早期就被装上了
+     * （{@code BeanPostProcessor}），那时去取一个依赖 {@code JdbcTemplate} 的 bean，会把
+     * 数据源连同迁移一起提前拉起来。改成调用时取——那是第一次调模型的时候，早已就绪。
+     */
+    private final Supplier<PromptArchive> archive;
+
+    /**
      * @param tracer         桥接出来的 tracer
      * @param meters         指标注册表，可为 null
      * @param captureContent 是否记录提示词 / 思维链 / 工具内容
      * @param langfuse       是否额外写 {@code langfuse.*} 那一套键
      * @param properties     配置（模型单价、provider 名）
+     * @param archive        存档口的取值方式，没开时它的 {@code get()} 返回 null
      */
     public LlmContentObservationHandler(Tracer tracer, MeterRegistry meters, boolean captureContent,
-                                        boolean langfuse, ObservabilityProperties properties) {
+                                        boolean langfuse, ObservabilityProperties properties,
+                                        Supplier<PromptArchive> archive) {
         this.tracer = tracer;
         this.meters = meters;
         this.captureContent = captureContent;
         this.langfuse = langfuse;
         this.properties = properties;
+        this.archive = archive;
     }
 
     /**
@@ -334,6 +376,10 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
             span.tag(ATTR_PROMPT_CHARS, (long) full.length());
             span.tag(ATTR_PROMPT_MESSAGES, (long) messageCountOf(prompt));
             span.tag(ATTR_PROMPT_HISTORY, (long) historyCountOf(prompt));
+            // 摘要同样不受内容开关影响：关掉内容捕获之后，这是唯一还能回答「输入一样吗」的东西。
+            span.tag(ATTR_PROMPT_SHA256, digest(full));
+            span.tag(ATTR_TOOLS_DIGEST, toolsDigestOf(prompt));
+            archiveForReplay(context, full);
             if (langfuse) {
                 span.tag(LF_TYPE, "generation");
                 if (captureContent) {
@@ -866,6 +912,84 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
                     .append('\n');
         }
         return rendered.toString();
+    }
+
+    /**
+     * 一段文本的摘要：SHA-256 的前 16 位十六进制。
+     *
+     * <p>取 16 位而不是全长：它的用途是"两次是不是同一份"，碰撞概率对这件事已经足够低，
+     * 而长度短到能在 trace 列表里一眼比对。
+     *
+     * <p>算不出来时返回 {@code n/a} 而不是抛：观测是旁路，不该成为一轮回答失败的原因。
+     * JDK 必带 SHA-256，真缺了说明运行时被人换过，那时候宁可缺一个属性。
+     *
+     * @param text 原文，可为 null（按空串算）
+     * @return 16 位十六进制，或 {@code n/a}
+     */
+    static String digest(String text) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256")
+                    .digest((text == null ? "" : text).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash, 0, 8);
+        }
+        catch (NoSuchAlgorithmException missing) {
+            return "n/a";
+        }
+    }
+
+    /**
+     * 这一轮发给模型的工具清单摘要。名字排序后取摘要——工具给出来的顺序不该影响它。
+     *
+     * <p>一个工具都没有时写 {@code none}，不写空串的摘要：那个固定值读的人认不出来，
+     * 而"这一轮没有任何工具"本身就是一条信息。
+     *
+     * @param prompt 这一轮的提示词
+     * @return 摘要，或 {@code none}
+     */
+    static String toolsDigestOf(Prompt prompt) {
+        if (prompt == null || !(prompt.getOptions() instanceof ToolCallingChatOptions options)
+                || options.getToolCallbacks() == null || options.getToolCallbacks().isEmpty()) {
+            return "none";
+        }
+        TreeSet<String> names = new TreeSet<>();
+        options.getToolCallbacks().forEach(callback -> names.add(callback.getToolDefinition().name()));
+        return names.isEmpty() ? "none" : digest(String.join("\n", names));
+    }
+
+    /**
+     * span 放不下时把整份提示词存一份。
+     *
+     * <p><b>只在被截断时存</b>：{@code claw4j.prompt} 已经能放下 4000 字符，短提示词 span 里是全的，
+     * 再存一遍只是把同一段业务文本多暴露一处。存档的理由只有"补上被截断的那部分"。
+     *
+     * <p>失败只 DEBUG：观测是旁路，存档写不进去不该让这一轮回答挂掉。用 DEBUG 不用 WARN，
+     * 是因为它每轮都会试，库短暂连不上会刷满日志——而这条信息在 {@code prompt-archive} 的指标里有。
+     *
+     * <p>包内可见而不是私有：这条旁路与 span 无关，能直接驱动它验（不必为了一个"存不存"
+     * 的判断搭一套 OTel tracer 夹具）。
+     *
+     * @param context 当前 observation 上下文（编号从里面取）
+     * @param full    整份提示词
+     */
+    void archiveForReplay(Observation.Context context, String full) {
+        if (full == null || full.length() <= MAX_CHARS) {
+            return;
+        }
+        Object executionId = context.get(EXECUTION_KEY);
+        if (!(executionId instanceof String id) || id.isBlank()) {
+            // 没有编号就没法按 trace 取回来，存了也只能靠全文搜——那正是存档要避免的事。
+            return;
+        }
+        PromptArchive sink = archive.get();
+        if (sink == null) {
+            return;
+        }
+        try {
+            sink.archive(id, full);
+        }
+        catch (RuntimeException failure) {
+            log.debug("提示词存档这一轮没写成功（不影响回答）", failure);
+        }
     }
 
     /**

@@ -461,9 +461,12 @@ class BuildContractTest {
         // **2026-12-01 第三份新脚本**：V9 现在是额度账本（ADR-0059），长在 governance 模块里。
         // 它不并回 V5：那是**新表**，不是"读脚本看不出最终形状"的补丁——并回去会把"这张表属于
         // 治理"这条边界一起抹掉（V5 那六张留在 agent 是因为它们早就执行过，拆不动）。
+        //
+        // **2026-12-02 第四份**：V10 是提示词存档（ADR-0063），同属 governance。同样是新表：
+        // 它只在显式打开存档的部署里被写，但表结构必须在迁移里——否则打开开关的那一刻才报错。
         assertThat(flyway.info().applied())
                 .extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
 
         var jdbc = new JdbcTemplate(dataSource());
 
@@ -509,7 +512,7 @@ class BuildContractTest {
         var flyway = flyway();
         flyway.migrate();
 
-        // 8 个文件分布在不同 jar 里，重复扫描最容易出现的是"某个 jar 里的又被当成新的"。
+        // 10 个文件分布在不同 jar 里，重复扫描最容易出现的是"某个 jar 里的又被当成新的"。
         assertThat(flyway.migrate().migrationsExecuted)
                 .as("第二次调用不该再执行任何迁移")
                 .isZero();

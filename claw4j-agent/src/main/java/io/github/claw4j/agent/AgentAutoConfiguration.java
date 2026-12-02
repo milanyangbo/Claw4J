@@ -85,7 +85,8 @@ import java.util.function.Consumer;
  */
 @AutoConfiguration
 @EnableConfigurationProperties({ToolSearchProperties.class, ToolsProperties.class, AgentProperties.class,
-        ElevatedProperties.class, io.github.claw4j.governance.quota.QuotaProperties.class})
+        ElevatedProperties.class, io.github.claw4j.governance.quota.QuotaProperties.class,
+        io.github.claw4j.governance.prompt.PromptArchiveProperties.class})
 public class AgentAutoConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(AgentAutoConfiguration.class);
