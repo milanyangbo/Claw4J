@@ -1,4 +1,4 @@
-# ADR-0064：本地默认把 trace 送进 Jaeger v2 与 Langfuse
+# ADR-0064：本地默认把 trace 送进 Jaeger 与 Langfuse
 
 **日期**：2026-12-02
 **状态**：accepted
@@ -32,21 +32,29 @@
 
 **用 B。** 四条：
 
-1. **`compose.yaml` 加 jaeger，用 v2 不是 v1。** 镜像
-   `${CLAW4J_JAEGER_IMAGE:-jaegertracing/jaeger:2.23.0}`，照 postgres / redis 的写法留镜像站覆盖口。
-   v2 的理由不是"新"：v1 已 EOL；v2 是 OTel Collector 的发行版，OTLP 原生默认开
-   （`COLLECTOR_OTLP_ENABLED` 这个变量在 v2 里已经不存在）、单二进制、UI 与 4318 端口不变。
-   实测：UI 200、`POST /v1/traces` 200、`POST /v1/logs` 404（与 v1 相同——yml 里那句注释在 v2
-   上仍然成立）。
-2. **加进 compose 就是"自动打开"。** local profile 已经开着 `spring.docker.compose.enabled: true`
-   且 `lifecycle-management: start-and-stop`，Boot 会把 compose 里的服务一起拉起、退出时收掉。
-   所以「默认打开」的完整含义是：`--spring.profiles.active=local` 这一条参数，后端自己起来，
-   不用另开终端。
+1. **`compose.yaml` 加 jaeger，镜像 pin 在 v1 的 `1.76.0`，不换 v2。** 写法照 postgres / redis：
+   `${CLAW4J_JAEGER_IMAGE:-jaegertracing/all-in-one:1.76.0}`。
+   选 v1 不是不知道它 EOL，是**换 v2 在这个场景下不划算**：本机那个跑了三天的容器 digest 就是
+   `1.76.0`（`sha256:ab6f1a1f0fb4…`，与本地 `latest` 同一个镜像）——换 v2 等于把一套正在用的后端
+   连同它的查询接口一起换掉，而 `README-testing-capabilities.md` 里那段按 `/api/traces` 解析的脚本
+   是验收依据（v2 是 `/api/v3/traces`、参数改 `query.*`、返回 OTLP JSON，那段必须重写）。
+   v2 的收益只有"当前线、有安全补丁"，而这个容器只绑本机端口、不承载别人的流量。
+   实测（v1.76.0）：UI 200、`POST /v1/traces` 200、`POST /v1/logs` 404——yml 里那句
+   「Jaeger 的 `/v1/logs` 是 404」继续成立，不用动。
+2. **后端进 compose，起法收敛到一条 `docker compose up -d`。** local profile 已经开着
+   `spring.docker.compose.enabled: true` 且 `lifecycle-management: start-and-stop`，Boot 会管
+   compose 里的容器、退出时收掉。**但它不会为"新加进 compose 的服务"补拉容器**——实测：本机
+   postgres / redis 已在跑的情况下起应用，`docker compose ps -a` 里连 jaeger 的 created 状态都没有，
+   应用往 4318 一路 `Connection refused`，手动 `docker compose up -d jaeger` 之后才通。
+   所以「默认打开」的完整含义是：**`docker compose up -d` 一次 + `--spring.profiles.active=local`**，
+   启动参数一个不用加。原先以为加进 compose 就够，实测不成立，这一条按实测写。
 3. **local profile 写明两个出口**（`application-local.yml.example` 与本地实配各一份）：
    `observability.enabled: true` + `endpoint: http://localhost:4318`；
-   `langfuse.enabled: true` + `endpoint: http://localhost:3000` + 占位 key。
-   占位 key 有实际作用而不是摆设：`langfuse-lite` 不校验 key，`npx -y langfuse-lite serve`
-   起来就能收到；连自托管或云端时必须换真 key，否则 401——这句写进注释。
+   `langfuse.enabled: true` + `endpoint: http://localhost:3000`。
+   **两个 key 只从环境变量来**（`${LANGFUSE_PUBLIC_KEY:}` / `${LANGFUSE_SECRET_KEY:}`，写进 `.env`，
+   `.env.example` 给空键加注释）：凭据不进库，也不该在配置模板里留一个看着像真的占位串。
+   `langfuse-lite` 不校验 key、随便填能通；不填则这一路不导并在启动时点名缺哪一项——这是可见的
+   "缺凭据"，不是静默跳过。
 4. **全局 `application.yml` 保持默认关。** 生产部署的 collector 地址不可能猜，默认指向 localhost
    等于给每个部署埋一个连不上的出口。这不是"少做一步"，是这一层唯一诚实的默认值。
 
@@ -62,27 +70,29 @@
 
 ## 代价
 
-- **v1 → v2 的查询 API 是破坏性的。** v1 是 `GET /api/traces?service=…`、返回
-  `{"data":[{"traceID":…}]}`；v2 是 `GET /api/v3/traces?query.service_name=…&query.startTimeMin=…`
-  （RFC3339，两个时间都必填）、返回 **OTLP JSON**（`result.resourceSpans[].scopeSpans[].spans[]`，
-  tag 变成 `attributes` 数组，键名 snake_case）。`/api/services` 在 v2 是 404，对应 `/api/v3/services`。
-  `README-testing-capabilities.md` 里那段按 v1 结构解析的 curl 必须重写，否则换成 v2 后是一条
-  静默的空结果。
+- **明知 EOL 仍用 v1。** v1 于 2025-12-31 停维护，`all-in-one` 在 Docker Hub 已标 deprecated，
+  不再有安全补丁。这一条是明确接受的代价：它只绑本机两个端口、只收本机应用发来的 trace。
+  一旦要让 Jaeger 对外可见（局域网共享、给别人看、承载非本机流量），这个前提就没了——见退场条件。
 - **手上那个手工起的 v1 容器要停掉**：`docker rm -f claw4j-jaeger`。它与 compose 起的那一个抢
   16686 / 4318，Boot 拉 compose 时会起不来。手工容器没打 Boot 的 label，不会被自动收掉。
+  停掉不丢东西：它的镜像就是 `1.76.0`（digest 一致），compose 起来的是同一个。
 - **local 下没起后端时会有持续导出失败日志**（每 5 秒一批），两路各一份。这是"默认指向本地"的
-  必然代价，也是它比"配了但没生效"好的地方：失败在日志里说话。只要用 local profile 就自动起
-  Jaeger，实际只有 Langfuse 那一路需要额外 `npx`。
+  必然代价，也是它比"配了但没生效"好的地方：失败在日志里说话。`docker compose up -d` 之后
+  Jaeger 那一路就通了，实际只有 Langfuse 那一路需要额外 `npx`。
 - **Langfuse 不在 compose 里**：`langfuse-lite` 是 npm 包（要 node），自托管 Langfuse 要
   clickhouse + redis + minio 一整套，都不适合塞进这个只起三个容器的 compose。所以 Langfuse 那一路
   是"配好了、后端自己起"，而不是"自动起来"。
-- **占位 key 只在本地有意义**：`pk-local-dev` / `secret-local-dev` 连真 Langfuse 必然 401。
+- **Langfuse 的 key 要在 `.env` 里自己填**：不填时这一路不导、启动时一条点名 WARN。想立刻收到就
+  `npx -y langfuse-lite serve` 并把两个 key 随便填上。
 - **两处配置要同步**：`application-local.yml.example`（入库、给别人抄）与本地实配各一份，改了模板
   不会自动改本地那份。
 
 ## 退场条件
 
-- Jaeger 变成一个必须带配置文件的部署（v2 起别的角色、换持久化存储）——那时 compose 里那条要补
+- **Jaeger 需要对外可见**（局域网共享、给别人看、承载非本机流量）：那时"只绑本机"这个前提消失，
+  EOL 镜像不再可接受，换 v2（`jaegertracing/jaeger:2.23.0`：OTLP 端口不变、`/v1/traces` 实测 200，
+  但查询 API 是 `/api/v3/*`、参数 `query.*`、返回 OTLP JSON，README 那段脚本要一起改）；
+- Jaeger 变成一个必须带配置文件的部署（换持久化存储、起别的角色）——那时 compose 里那条要补
   `--config` 与卷，"零配置"就不成立了，需要重新决定要不要保留默认打开；
 - Langfuse 官方给出一个单容器的本地镜像（不再需要 `langfuse-lite` 的 node 环境），把它并进 compose；
 - 本地默认导出在真实机器上成为负担（例如日志量不可接受），退回"local 里默认 false、需要时 export"。

@@ -1120,20 +1120,20 @@ PY
 
 span 全部由 Spring AI 的 observation 产出（ChatClient、每个 advisor、ChatModel、Tool 各一条），**没有自建埋点**：`execution` / `model.turn` / `tool.*` 三类已删掉，它们的作用由框架 span 加两条自定义属性取代。
 
-起后端（Docker Hub 直连超时，走镜像源）：
+起后端：`compose.yaml` 里有 jaeger，与 postgres / redis 一起起来：
 
 ```bash
-docker run -d --name claw4j-jaeger -p 16686:16686 -p 4318:4318 \
-  docker.m.daocloud.io/jaegertracing/all-in-one:latest
+docker compose up -d          # 已经有 postgres / redis 在跑时，docker compose up -d jaeger 就够
 ```
 
-实例那条命令末尾追加两行（其余参数照「0. 共同前提」）：
+UI 在 http://localhost:16686 。这一步不能省——应用不会替你拉起 compose 里新加的服务。
 
-```bash
-  --claw4j.observability.enabled=true \
-  --claw4j.observability.endpoint=http://localhost:4318
-```
-两个都给才导：只写 `enabled` 而不给 `endpoint`，这条通用出口根本不建，启动日志里连装配行都没有（想只要 Langfuse 的话见 L11，那种部署是合法的）。
+若之前用 `docker run` 起过一个 `claw4j-jaeger`，先 `docker rm -f claw4j-jaeger` 收掉，否则它与
+compose 那个抢 16686 / 4318。
+
+启动参数不用加：`local` profile 里已经开了通用出口并指向 `http://localhost:4318`，trace 自动往里发。
+换成别的 profile 时这两项都要给；只给 `enabled` 而不给 `endpoint`，这条出口根本不建，启动日志里
+连装配行都没有（只要 Langfuse 的部署见 L11，那种是合法的）。
 
 查 trace 不必点 UI：
 
