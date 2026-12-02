@@ -1313,8 +1313,6 @@ npx -y langfuse-lite export --out run.html         # 查看器连数据打成一
 - **桶就 13 条**：`0.01 / 0.025 / 0.05 / 0.1 / 0.25 / 0.5 / 1 / 2.5 / 5 / 10 / 30 / 60`，最后一条 `+Inf`；
   token 那两条是 `1 / 4 / 16 / 64 / 256 / 1024 / 4096 / 16384 / 65536 / 262144 / 1048576 / 4194304 /
   16777216 / 67108864` 加 `+Inf`（15 条）。边界由代码里的 `serviceLevelObjectives` 给，yml 里不配。
-  一条时长指标 200 多条桶、`le` 涨到 `4.2E18` 是另一个状态：那是 `percentiles-histogram` 打开后
-  生成的第二套桶与 SLO 并集的结果，这种情况下 `histogram_quantile` 只落在一两个桶里，算不出 p95。
 - **标准里的第 7 个 token 指标还没有**：`gen_ai.client.inference.usage.reasoning.output_tokens`。
   DeepSeek 的响应里带着这个数，但 Spring AI 的 DeepSeek 客户端不往外给（`Usage` 上没有对应字段）。
   `completion_tokens` 已含 reasoning，所以"花了多少"是准的，缺的是"其中多少花在思考上"。

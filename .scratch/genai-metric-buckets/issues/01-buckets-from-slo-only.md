@@ -37,25 +37,29 @@
 
 | 判什么 | 用例 | 先红的样子 | 状态 |
 | --- | --- | --- | --- |
-| 时长指标不再要求自动百分位桶 | `GenAiMetricBucketsTest#durationDoesNotRequestGeneratedBuckets` | yml 里 `percentiles-histogram` 这一条是 true | ✅ |
-| 两条 token 分布同理 | `GenAiMetricBucketsTest#tokenDistributionDoesNotRequestGeneratedBuckets` | 同上两条都是 true | ✅ |
-| 不再配客户端分位数 | `GenAiMetricBucketsTest#noClientSidePercentilesConfigured` | yml 里 `percentiles` 有两行，抓取里却一条 `quantile` 都没有 | ✅ |
+| 四条指标（时长、首字等待、两条 token 分布）都不配 `percentiles-histogram` | `GenAiMetricBucketsTest#noGeneratedBucketsConfigured` | yml 里四条都在，断言会点名每一条键 | ✅ |
+| 同样四条都不配客户端分位数 | `GenAiMetricBucketsTest#noClientSidePercentilesConfigured` | yml 里有 `percentiles` 两行 | ✅ |
 
-复核：2026-12-02 `./mvnw -o -pl claw4j-app -am test -Dtest=GenAiMetricBucketsTest` 3/3 绿（改 yml 前 3/3 红）。
+四条指标放在同一个列表里遍历，是因为补测试时漏过一条：早先只写了三条断言，
+`time_to_first_chunk` 在单测和实机两头都没覆盖（两轮都没走流式）。列表里少一条现在会红。
+
+复核：2026-12-02 `./mvnw -o -pl claw4j-app -am test -Dtest=GenAiMetricBucketsTest` 2/2 绿；
+反例跑过——把 `gen_ai.client.inference.time_to_first_chunk: true` 加回 yml，测试立刻点名那条键。
 
 ## 验收（实机）
 
 实测（2026-12-02，`docs/acceptance/2026-12-02/metrics-buckets/`）：
 
-| 抓取项 | 改前 `prometheus.txt` | 改后 `prometheus-after.txt` |
+| 抓取项 | 改前 `prometheus.txt` | 改后 `prometheus-after.txt` / `-stream.txt` |
 | --- | --- | --- |
 | `gen_ai_client_inference_duration_s_bucket` | **285** 条，`le` 到 `4.2273788502251054E18` | **13** 条：`0.01 / 0.025 / 0.05 / 0.1 / 0.25 / 0.5 / 1 / 2.5 / 5 / 10 / 30 / 60 / +Inf` |
+| `gen_ai_client_inference_time_to_first_chunk_s_bucket` | 0 条（那两轮都没走流式） | **13** 条，同一组 `le`；实测首字落在 `le="30"` |
 | `…operation_input_tokens…_token__bucket` | **276** 条，`le` 从 `1` 起步、后段跳到 `1e18` 量级 | **15** 条：`1 / 4 / 16 / … / 67108864 / +Inf` |
 | `…operation_output_tokens…_token__bucket` | **276** 条 | **15** 条 |
 | `quantile=` 序列 | 0 条 | 0 条（删掉 `percentiles` 前后都一样，它从来没生效过） |
 
-改后那条时长指标一次模型调用 1.845 秒，计数落在 `le="2.5"`（此前落在 200 多个桶里的一两个），
-`histogram_quantile` 才有意义。
+改后那条时长指标一次模型调用 1.845 秒，计数落在 `le="2.5"`（此前落在 200 多个桶里的一两个）；
+流式那一轮首字落在 `le="30"`、`claw4j.stream` 总耗时 25.9 秒。`histogram_quantile` 才有意义。
 
 步骤：
 
@@ -64,7 +68,8 @@
 2. `curl -s 127.0.0.1:9090/actuator/prometheus | grep -c 'gen_ai_client_inference_duration_s_bucket{'`
    → **13**；`…operation_input_tokens…_bucket` → **15**（`baseUnit` 会把名字拼成
    `…_input_tokens__token__bucket`）。
-3. `./scripts/verify.sh` 全绿。
+3. 首字那条要先走一轮流式（`/api/chat/stream`）才会出现，同样 → **13**。
+4. `./scripts/verify.sh` 全绿。
 
 ## 缺口
 
