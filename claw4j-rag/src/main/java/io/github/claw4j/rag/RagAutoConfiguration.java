@@ -50,7 +50,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -159,7 +158,14 @@ public class RagAutoConfiguration {
     @ConditionalOnMissingBean(VectorStore.class)
     public VectorStore knowledgeVectorStore(JdbcTemplate jdbc, EmbeddingModel embeddings,
                                             @Value("${claw4j.model.embedding.dimensions:1024}")
-                                            int dimensions) {
+                                            int dimensions,
+                                            ObjectProvider<ObservationRegistry> observations) {
+        ObservationRegistry registry = observations.getIfAvailable(() -> ObservationRegistry.NOOP);
+        // 这一行不是可选的：框架 builder 的默认值是 ObservationRegistry.NOOP
+        // （AbstractVectorStoreBuilder 的构造器里写死），不传就一条 span、一个指标都没有，
+        // 而检索照样能用——所以缺了它不会有人发现。见 pitfalls「十九」。
+        log.info("向量检索的观测：{}", registry == ObservationRegistry.NOOP
+                ? "未接入（没有观测注册表，这一层不会产出 span）" : "已接入（每次 similaritySearch 一条 span）");
         return PgVectorStore.builder(jdbc, embeddings)
                 .schemaName(VectorStoreNames.SCHEMA)
                 .vectorTableName(VectorStoreNames.TABLE)
@@ -168,6 +174,7 @@ public class RagAutoConfiguration {
                 .distanceType(PgVectorStore.PgDistanceType.COSINE_DISTANCE)
                 .indexType(PgVectorStore.PgIndexType.NONE)
                 .initializeSchema(true)
+                .observationRegistry(registry)
                 .build();
     }
 
@@ -189,7 +196,8 @@ public class RagAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(HybridDocumentRetriever.class)
     public HybridDocumentRetriever knowledgeDocumentRetriever(VectorStore vectorStore, JdbcTemplate jdbc,
-                                                              RagProperties properties) {
+                                                              RagProperties properties,
+                                                              ObjectProvider<ObservationRegistry> observations) {
         RagProperties.Hybrid hybrid = properties.hybrid();
         DocumentRetriever vector = VectorStoreDocumentRetriever.builder()
                 .vectorStore(vectorStore)
@@ -199,7 +207,10 @@ public class RagAutoConfiguration {
         DocumentRetriever keyword = hybrid.enabled()
                 ? keywordRetriever(jdbc, properties)
                 : null;
-        return new HybridDocumentRetriever(vector, keyword, new WeightedScoreJoiner());
+        // 两路各一条 span：融合分是 0.7×向量 + 0.3×全文，合完就看不出"是向量没召回到，
+        // 还是全文把不相关的顶上来"——这两者的修法完全不同（ADR-0063）。
+        return new HybridDocumentRetriever(vector, keyword, new WeightedScoreJoiner(),
+                observations.getIfAvailable(() -> ObservationRegistry.NOOP));
     }
 
     /**
@@ -302,11 +313,17 @@ public class RagAutoConfiguration {
                                                                  JdbcTemplate jdbc,
                                                                  ObjectProvider<RerankDocumentPostProcessor> reranker,
                                                                  ObjectProvider<ObservationRegistry> observations,
-                                                                 ObjectProvider<MeterRegistry> meters) {
+                                                                 ObjectProvider<MeterRegistry> meters,
+                                                                 ObjectProvider<KnowledgeIndexState> indexState) {
         return new KnowledgeRetrievalPipeline(retriever, new ConcatenationDocumentJoiner(),
                 reranker.getIfAvailable(), sectionExpander(properties, jdbc), properties.topK(),
                 observations.getIfAvailable(() -> ObservationRegistry.NOOP),
-                meters.getIfAvailable());
+                meters.getIfAvailable(),
+                // 索引由启动后的后台同步建立，这一刻还没有：传取值方式，不是传值。
+                () -> {
+                    KnowledgeIndexState state = indexState.getIfAvailable();
+                    return state == null ? null : state.identity();
+                });
     }
 
     /**

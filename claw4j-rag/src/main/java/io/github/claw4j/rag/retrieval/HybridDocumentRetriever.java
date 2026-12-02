@@ -2,6 +2,8 @@ package io.github.claw4j.rag.retrieval;
 
 import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.domain.principal.Principal;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
@@ -36,6 +38,18 @@ public class HybridDocumentRetriever implements DocumentRetriever {
 
     private static final Logger log = LoggerFactory.getLogger(HybridDocumentRetriever.class);
 
+    /** 这一条 span 是哪一路。两个取值，低基数，放标签位。 */
+    static final String ATTR_LANE = "claw4j.rag.lane";
+
+    /** 这一路返回几条。与融合后的条数不是一回事：融合会去重，两路之和减掉重复才是候选池。 */
+    static final String ATTR_HITS = "claw4j.rag.lane.hits";
+
+    /** 这一路首条的分数；没有分数写 {@code n/a}。向量是余弦、全文是命中次数，两路的刻度不同，别横着比。 */
+    static final String ATTR_TOP_SCORE = "claw4j.rag.lane.top_score";
+
+    /** 这一路是不是挂了。挂了仍产出 span——"没召回到"与"挂了"在 trace 上必须是两种样子。 */
+    static final String ATTR_FAILED = "claw4j.rag.lane.failed";
+
     private final DocumentRetriever vector;
 
     /** 全文那一路。{@code hybrid.enabled=false} 时是 null——不是装了不调用，是不装。 */
@@ -48,15 +62,35 @@ public class HybridDocumentRetriever implements DocumentRetriever {
     private final WeightedScoreJoiner joiner;
 
     /**
+     * 观测注册表。默认 {@link ObservationRegistry#NOOP}：这条链在测试与纯逻辑场景里不需要观测，
+     * 而 NOOP 下每个 observation 都是空转，行为与没有它时逐字相同。
+     */
+    private final ObservationRegistry observations;
+
+    /**
+     * 不装观测的构造。
+     *
      * @param vector  向量那一路，不能为 null
      * @param keyword 全文那一路，{@code hybrid.enabled=false} 时为 null
      * @param joiner  两路融合，不能为 null
      */
     public HybridDocumentRetriever(DocumentRetriever vector, DocumentRetriever keyword,
                                    WeightedScoreJoiner joiner) {
+        this(vector, keyword, joiner, ObservationRegistry.NOOP);
+    }
+
+    /**
+     * @param vector       向量那一路，不能为 null
+     * @param keyword      全文那一路，{@code hybrid.enabled=false} 时为 null
+     * @param joiner       两路融合，不能为 null
+     * @param observations 观测注册表，可为 null（按 NOOP 处理）
+     */
+    public HybridDocumentRetriever(DocumentRetriever vector, DocumentRetriever keyword,
+                                   WeightedScoreJoiner joiner, ObservationRegistry observations) {
         this.vector = Objects.requireNonNull(vector, "vector");
         this.joiner = Objects.requireNonNull(joiner, "joiner");
         this.keyword = keyword;
+        this.observations = observations == null ? ObservationRegistry.NOOP : observations;
     }
 
     @Override
@@ -68,12 +102,18 @@ public class HybridDocumentRetriever implements DocumentRetriever {
             return List.of();
         }
         if (keyword == null) {
-            return vector.retrieve(query);
+            // 只有一路时也要一条 span：否则"没开混合检索"与"全文那一路没召回到"在 trace 上同形。
+            List<RuntimeException> failures = new ArrayList<>(1);
+            List<Document> hits = attempt(vector, query, "vector", failures, true);
+            if (!failures.isEmpty()) {
+                throw failures.get(0);
+            }
+            return hits;
         }
 
         List<RuntimeException> failures = new ArrayList<>(2);
-        List<Document> vectorHits = attempt(vector, query, "向量", failures);
-        List<Document> keywordHits = attempt(keyword, query, "全文", failures);
+        List<Document> vectorHits = attempt(vector, query, "vector", failures, false);
+        List<Document> keywordHits = attempt(keyword, query, "keyword", failures, false);
         if (failures.size() == 2) {
             // 两路都挂：抛第一个，后面那个只记日志——两个异常叠在一起，调用方也只看得懂一个。
             log.error("知识库两路检索都失败，这一轮按检索失败处理", failures.get(1));
@@ -91,17 +131,72 @@ public class HybridDocumentRetriever implements DocumentRetriever {
         return fused;
     }
 
-    private static List<Document> attempt(DocumentRetriever retriever, Query query, String lane,
-                                          List<RuntimeException> failures) {
+    /**
+     * 跑一路，无论成败都留下一条 span。
+     *
+     * <p>失败时仍然产出这条 span（{@code failed=true} 加 {@code error.type}）：只留一行 WARN 的话，
+     * trace 上这一路是空白，读起来与"这一路返回了 0 条"一模一样，而两者的下一步完全不同
+     * ——前者要去看服务，后者要看召回。
+     *
+     * @param retriever   这一路的检索器
+     * @param query       本次检索
+     * @param lane        span 上的取值（{@code vector} / {@code keyword}）
+     * @param failures    失败的收集处；调用方据此决定"两路都挂"还是"一路挂了照常"
+     * @param mustSucceed 只有一路时传 true：日志不能说"按空处理"，因为调用方随后就会抛
+     * @return 这一路的结果，失败时是空列表
+     */
+    private List<Document> attempt(DocumentRetriever retriever, Query query, String lane,
+                                   List<RuntimeException> failures, boolean mustSucceed) {
+        Observation observation = Observation.createNotStarted("claw4j.rag.lane." + lane, observations)
+                .lowCardinalityKeyValue(ATTR_LANE, lane)
+                .start();
         try {
             List<Document> found = retriever.retrieve(query);
-            return found == null ? List.of() : found;
+            List<Document> hits = found == null ? List.of() : found;
+            tag(observation, hits, false);
+            return hits;
         }
         catch (RuntimeException failure) {
+            observation.error(failure);
+            tag(observation, List.of(), true);
             failures.add(failure);
-            log.warn("知识库{}那一路检索失败，这一路按空处理", lane, failure);
+            if (mustSucceed) {
+                log.warn("知识库{}那一路检索失败", label(lane), failure);
+            }
+            else {
+                log.warn("知识库{}那一路检索失败，这一路按空处理", label(lane), failure);
+            }
             return List.of();
         }
+        finally {
+            observation.stop();
+        }
+    }
+
+    /**
+     * 这一路的结果落到 span 上。
+     *
+     * @param observation 这一路的 observation
+     * @param hits        返回的段落
+     * @param failed      是否失败
+     */
+    private static void tag(Observation observation, List<Document> hits, boolean failed) {
+        observation.highCardinalityKeyValue(ATTR_HITS, String.valueOf(hits.size()));
+        observation.highCardinalityKeyValue(ATTR_FAILED, String.valueOf(failed));
+        Double top = hits.isEmpty() ? null : hits.get(0).getScore();
+        observation.highCardinalityKeyValue(ATTR_TOP_SCORE,
+                top == null ? "n/a" : String.format(java.util.Locale.ROOT, "%.4f", top));
+    }
+
+    /**
+     * span 上的取值翻成人看的中文。日志与 trace 用两套词是刻意的：span 要给机器聚合，
+     * 日志要给人读，硬凑成一套必然有一边别扭。
+     *
+     * @param lane {@code vector} 或 {@code keyword}
+     * @return 中文标签
+     */
+    private static String label(String lane) {
+        return "keyword".equals(lane) ? "全文" : "向量";
     }
 
     /**

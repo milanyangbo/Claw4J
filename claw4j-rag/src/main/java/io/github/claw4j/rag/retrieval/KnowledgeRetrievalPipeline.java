@@ -2,6 +2,7 @@ package io.github.claw4j.rag.retrieval;
 
 import io.github.claw4j.rag.postprocess.RerankDocumentPostProcessor;
 import io.github.claw4j.rag.postprocess.TopKDocumentPostProcessor;
+import io.github.claw4j.rag.store.RagMetadata;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -81,6 +82,14 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
     private final int topK;
 
     /**
+     * 索引是哪一版。为 null 时这条属性不写——不知道就不要写，写个空串会被读成"索引是空的"。
+     *
+     * <p>为什么用 {@link java.util.function.Supplier} 而不是直接收一个值：索引在启动后台同步，
+     * 装配这一刻还没同步完，收值只能收到"还没好"。
+     */
+    private final java.util.function.Supplier<String> indexIdentity;
+
+    /**
      * 由四段部件拼出这条链。
      *
      * @param retriever 两路召回
@@ -143,6 +152,25 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
     public KnowledgeRetrievalPipeline(HybridDocumentRetriever retriever, DocumentJoiner joiner,
                                       DocumentPostProcessor reranker, DocumentPostProcessor expander,
                                       int topK, ObservationRegistry observations, MeterRegistry meters) {
+        this(retriever, joiner, reranker, expander, topK, observations, meters, null);
+    }
+
+    /**
+     * 带索引身份的那一个。身份是回调而不是值：索引由启动后的后台同步建立，装配这一刻还没有。
+     *
+     * @param retriever     两路召回
+     * @param joiner        去重与按融合分排序
+     * @param reranker      重排，没装时传 null
+     * @param expander      章节父块回填，没装时传 null
+     * @param topK          最终留几段
+     * @param observations  观测注册表，可为 null（按 {@link ObservationRegistry#NOOP} 处理）
+     * @param meters        指标注册表，可为 null（不记指标）
+     * @param indexIdentity 索引身份的取值方式，没装时传 null 或返回 null
+     */
+    public KnowledgeRetrievalPipeline(HybridDocumentRetriever retriever, DocumentJoiner joiner,
+                                      DocumentPostProcessor reranker, DocumentPostProcessor expander,
+                                      int topK, ObservationRegistry observations, MeterRegistry meters,
+                                      java.util.function.Supplier<String> indexIdentity) {
         this.retriever = Objects.requireNonNull(retriever, "retriever");
         this.joiner = Objects.requireNonNull(joiner, "joiner");
         this.reranker = reranker;
@@ -151,6 +179,7 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
         this.topK = topK;
         this.observations = observations == null ? ObservationRegistry.NOOP : observations;
         this.meters = meters;
+        this.indexIdentity = indexIdentity;
     }
 
     /**
@@ -165,6 +194,7 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
                 .lowCardinalityKeyValue("claw4j.rag.rerank", String.valueOf(reranker != null))
                 .highCardinalityKeyValue("claw4j.rag.top_k", String.valueOf(topK))
                 .start();
+        tagIndexIdentity(observation);
         try {
             Stage stage = run(query);
             List<Document> pool = stage.pool();
@@ -179,6 +209,9 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
                 // 前几段的分数一起打：只有首段分数时，「第二段是不是也差不多」看不出来，
                 // 而截断到 top-k 的决定恰恰靠这个分布（票 01）。
                 observation.highCardinalityKeyValue("claw4j.rag.scores", scores(injected));
+                // 命中了哪几篇。分数看得出高低，看不出「排第一的是旧版制度而不是当前合同」；
+                // 而且它不看 capture-content：文档标识不是正文，关掉内容捕获时最需要的恰恰是它。
+                observation.highCardinalityKeyValue("claw4j.rag.docs", documents(injected));
                 observation.highCardinalityKeyValue("claw4j.rag.injected_chars",
                         String.valueOf(injected.stream().mapToInt(d -> d.getText() == null ? 0 : d.getText().length()).sum()));
             }
@@ -222,6 +255,65 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
                 out.append(',');
             }
             out.append(score == null ? "n/a" : String.format(java.util.Locale.ROOT, "%.2f", score));
+        }
+        return out.toString();
+    }
+
+    /**
+     * 这次检索看到的是哪一版索引。
+     *
+     * <p>不写时留空，不写 {@code unknown}：那个词会被聚合当成一种取值，而"没装"与"不知道"
+     * 是两件事——前者是这个部署没有这一层，后者是该有却没有。
+     *
+     * @param observation 检索的 observation
+     */
+    private void tagIndexIdentity(Observation observation) {
+        if (indexIdentity == null) {
+            return;
+        }
+        String identity;
+        try {
+            identity = indexIdentity.get();
+        }
+        catch (RuntimeException failure) {
+            // 取身份失败不该让检索失败：它是归因用的，不是检索的一部分。
+            return;
+        }
+        if (identity != null && !identity.isBlank()) {
+            observation.highCardinalityKeyValue("claw4j.rag.index", identity);
+        }
+    }
+
+    /**
+     * 注入那几段是"谁"，前 {@value #SCORES_IN_SPAN} 条、逗号分隔，格式 {@code 出处@分数}。
+     *
+     * <p>出处用的是 {@link RagMetadata#citation}，与提示词里 {@code [1] 路径 第 N 段} 那一行
+     * <b>同一个拼法</b>：trace 上看到的名字与模型引用的编号能对上，才谈得上"回原文"。
+     *
+     * <p>正文一个字都不进来。这个属性的用途是归因，不是留底；留底有存档那一层，
+     * 而它要显式打开。
+     *
+     * <p>没有出处的段落退回文档 id：id 不好读，但比"前五段里有一条是空的"强——
+     * 空串会被读成"这一段没有来源"，那是另一回事。
+     *
+     * @param documents 最终注入的段落，按名次
+     * @return 例如 {@code a.md 第 1 段@0.82, b.md 第 3 段@0.74}
+     */
+    private static String documents(List<Document> documents) {
+        int limit = Math.min(documents.size(), SCORES_IN_SPAN);
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < limit; i++) {
+            Document document = documents.get(i);
+            if (i > 0) {
+                out.append(", ");
+            }
+            String citation = RagMetadata.citation(document);
+            // 换行会把一条属性拆成两条来读；路径里的空白也压成一个空格，免得同一条在别处对不上。
+            String name = citation.isBlank() ? String.valueOf(document.getId()) : citation;
+            out.append(name.replaceAll("\\s+", " ").trim());
+            Double score = document.getScore();
+            out.append('@').append(score == null ? "n/a"
+                    : String.format(java.util.Locale.ROOT, "%.2f", score));
         }
         return out.toString();
     }

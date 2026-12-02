@@ -84,6 +84,29 @@ public final class KnowledgeIndexState {
     }
 
     /**
+     * 同步完成的时刻。还没落定时为空。
+     *
+     * @return 完成时刻
+     */
+    public Optional<Instant> finishedAt() {
+        return Optional.ofNullable(finishedAt);
+    }
+
+    /**
+     * 索引是哪一版：{@code 阶段/段数@完成时刻}。
+     *
+     * <p>给 trace 用。它回答的是"这一次检索看到的是哪一版索引"——同一份代码、同一份文档，
+     * 重建前后段数可能一样，只有时刻能分开；而"代码没变、答案变了"里有一半是索引换了。
+     *
+     * @return 形如 {@code READY/440@2026-12-02T01:40:12Z}；还没落定时段数写 {@code -}
+     */
+    public String identity() {
+        String chunks = stats().map(result -> String.valueOf(result.chunks())).orElse("-");
+        String at = finishedAt == null ? "-" : finishedAt.toString();
+        return phase.get() + "/" + chunks + "@" + at;
+    }
+
+    /**
      * 失败原因。只有 {@link Phase#FAILED} 时有值。
      *
      * @return 原因
