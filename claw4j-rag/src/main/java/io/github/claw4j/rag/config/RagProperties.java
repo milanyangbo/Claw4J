@@ -52,12 +52,15 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
     /**
      * 相似度下限，默认 0.5。
      *
-     * <p>这个数没有实测支撑，与缓存的 0.93 不是一回事。0.93 是对着两组问句量出来的（见
-     * {@code CacheProperties#DEFAULT_SIMILARITY_THRESHOLD} 那张表）；这里没有"文档块与问题的
-     * 相似度"的实测集，0.5 只是一个保守的出发点。
+     * <p>出处：Microsoft Learn 给的 OpenAI embeddings 余弦区间——距离 0.3（严格）到 0.6（宽松），
+     * 换成相似度是 0.7 到 0.4。取中段 0.5，并且<b>偏召回那一侧</b>：这一层是召回，后面还有重排与
+     * {@code rerank.min-score} 两道闸，在这里收太紧会丢掉后面本可以救回来的段落。
      *
      * <p>它只干一件粗活：把"几乎肯定不相关"的块挡掉。分数是余弦，调它之前先攒一批真实问题，
      * 否则就是把一个猜测换成另一个猜测。
+     *
+     * <p>配 {@code 0} 是"这一路不筛"，与"没配"不是一回事：不配取 0.5，配 0 才是不筛。
+     * 越界（负数、{@code >1}）在绑定期抛，不夹成默认值——夹逼会把"全挡"的意图改成"几乎不挡"。
      */
     public static final double DEFAULT_MIN_SIMILARITY = 0.5;
 
@@ -395,8 +398,13 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
     public RagProperties {
         directory = (directory == null || directory.isBlank()) ? null : directory.trim();
         topK = (topK == null || topK <= 0) ? DEFAULT_TOP_K : topK;
-        minSimilarity = (minSimilarity == null || minSimilarity <= 0 || minSimilarity > 1)
-                ? DEFAULT_MIN_SIMILARITY : minSimilarity;
+        minSimilarity = minSimilarity == null ? DEFAULT_MIN_SIMILARITY : minSimilarity;
+        // 越界不夹逼：把 1.5 夹成 0.5，等于把"全挡"改成"几乎不挡"，方向正好相反。
+        // 配 0 是"这一路不筛"的显式选择，所以下界含 0。
+        if (minSimilarity < 0 || minSimilarity > 1) {
+            throw new IllegalArgumentException(
+                    "claw4j.rag.min-similarity 必须落在 [0,1]（0 = 这一路不筛），收到：" + minSimilarity);
+        }
         chunkSize = (chunkSize == null || chunkSize <= 0) ? DEFAULT_CHUNK_SIZE : chunkSize;
         hybrid = hybrid == null ? Hybrid.defaults() : hybrid;
         keyword = keyword == null ? Keyword.defaults() : keyword;
@@ -405,6 +413,16 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
         rewrite = rewrite == null ? Rewrite.defaults() : rewrite;
         answer = answer == null ? Answer.defaults() : answer;
         sync = sync == null ? Sync.defaults() : sync;
+        // 两个阈值的关系单独校验：low-score-floor 判的是注入文档的最高分，而 min-score 已经把
+        // 低于它的都剔了。前者不大于后者时，LOW_SCORE 这一档永远不可能出现——两个键各自都对，
+        // 组合起来是死的。重排关掉时不校验：那时两者判的不是同一个分（融合分 vs 无）。
+        if (rerank.enabled() && rerank.minScore() > 0 && answer.lowScoreFloor() != null
+                && answer.lowScoreFloor() <= rerank.minScore()) {
+            throw new IllegalArgumentException("claw4j.rag.answer.low-score-floor（"
+                    + answer.lowScoreFloor() + "）必须大于 claw4j.rag.rerank.min-score（"
+                    + rerank.minScore() + "），否则低分档永远不会触发；"
+                    + "要关掉低分档就把 low-score-floor 配 0");
+        }
     }
 
     /** 开了就必须有目录：没有目录的知识库检索永远返回空，而"空"与"没有这段"分不开。 */
@@ -503,24 +521,46 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
      */
     public record Answer(Boolean enabled, String instructions, Double lowScoreFloor) {
 
+        /**
+         * 低分线默认 0.6（ADR-0061）。
+         *
+         * <p>语义是"过线了，但只是勉强够"：{@code rerank.min-score}（0.5）决定进不进提示词，
+         * 这里决定"进了之后要不要留余地"。最高分落在 {@code [0.5, 0.6)} 时判
+         * {@code KnowledgeHitKind.LOW_SCORE}，回答里对政策、价格、数字的断言要说明依据不足。
+         *
+         * <p>出处：Microsoft Learn 给的余弦区间（距离 0.3~0.6，即相似度 0.7~0.4）的上段，
+         * 与实践里常见的 0.4–0.6 的上沿一致。取 0.6 而不是更高，是因为它只判"最高分"：
+         * 再高会把"确实找到了、只是写法含蓄"的那类也归进低分档。
+         *
+         * <p><b>必须大于 {@code rerank.min-score}</b>，否则这一档永远不会触发——两个键的关系在
+         * {@link RagProperties} 的构造里校验。配 {@code 0} 是显式关掉这一档。
+         */
+        public static final double DEFAULT_LOW_SCORE_FLOOR = 0.6;
+
         public Answer {
             enabled = enabled == null || enabled;
             instructions = (instructions == null || instructions.isBlank()) ? null : instructions.strip();
-            // 低分线落在 (0,1] 之外没有意义：<=0 等于不判，>1 会让每一轮都算低分。
-            lowScoreFloor = lowScoreFloor == null || lowScoreFloor <= 0
-                    ? null : Math.min(lowScoreFloor, 1.0);
+            lowScoreFloor = lowScoreFloor == null ? DEFAULT_LOW_SCORE_FLOOR : lowScoreFloor;
+            // 越界不夹逼：>1 会让每一轮都算低分，夹成 1.0 只是把这个错误藏起来。
+            if (lowScoreFloor < 0 || lowScoreFloor > 1) {
+                throw new IllegalArgumentException("claw4j.rag.answer.low-score-floor 必须落在 [0,1]"
+                        + "（0 = 关掉低分档），收到：" + lowScoreFloor);
+            }
+            // 0 是"显式关掉"，存成 null：判档那边只认 null 表示不判，多一个"0 也算关"的判据
+            // 就等于同一个开关有两处判断。
+            if (lowScoreFloor == 0) {
+                lowScoreFloor = null;
+            }
         }
 
         /**
-         * 不判低分档的那一档。
+         * 全部走默认值：低分档按 {@link #DEFAULT_LOW_SCORE_FLOOR} 生效。
          *
-         * @param enabled      是否用"范围约束"那套用法
-         * @param instructions 自定义用法，空表示用内置中文
+         * <p>本 record 只留 canonical 这一个构造器，不另给"两参"的便捷写法。不是为了简洁：
+         * record 一旦有第二个构造器，Spring Boot 的取值对象绑定就选不定该用哪个，
+         * {@code claw4j.rag.answer.low-score-floor} 会被整体忽略——**配置写了、值没进来**，
+         * 而启动不报错。这类静默失效正是 AGENTS.md「配置项」那节要消掉的东西。
          */
-        public Answer(Boolean enabled, String instructions) {
-            this(enabled, instructions, null);
-        }
-
         static Answer defaults() {
             return new Answer(null, null, null);
         }

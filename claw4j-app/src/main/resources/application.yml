@@ -554,7 +554,10 @@ claw4j:
     directory: ${CLAW4J_RAG_DIRECTORY:}
     # 最终给模型几段（最后一步截断），与下面"每路召回多少"是两件事。
     top-k: ${CLAW4J_RAG_TOP_K:10}
-    # 相似度下限，只负责挡掉明显不相关的。调它之前先攒一批真实问题。
+    # 相似度下限（只作用于向量那一路）。出处：OpenAI embeddings 的余弦区间
+    # 距离 0.3（严格）~ 0.6（宽松），即相似度 0.7 ~ 0.4，取中段并偏召回一侧——
+    # 这一层是召回，后面还有重排与 rerank.min-score 两道闸。0 = 这一路不筛。
+    # 越界（负数、>1）启动失败，不夹成默认值。
     min-similarity: ${CLAW4J_RAG_MIN_SIMILARITY:0.5}
     # 一块文档多少 token（不是字符）。
     chunk-size: 800
@@ -676,10 +679,11 @@ claw4j:
       # 空 = 用内置中文措辞。换领域/换语言整段替换；**不能含花括号**，那是 {query}/{context}
       # 的占位符语法，混进来会让渲染错位（启动时就会抛）。
       instructions: ${CLAW4J_RAG_ANSWER_INSTRUCTIONS:}
-      # 低分线（ADR-0058 票 01）：最高分低于它就换成"依据不足、建议核实"那套措辞。
-      # **空 = 不判低分档**（默认），原因：这个分是融合分或重排分，量纲跟着重排开关走，
-      # 给一个通用阈值等于在不知道刻度的尺子上画刻度。要开就按自己这套链路的实测分布来配。
-      low-score-floor: ${CLAW4J_RAG_LOW_SCORE_FLOOR:}
+      # 低分线（ADR-0058 票 01 / ADR-0061）：最高分低于它就换成"依据不足、建议核实"那套措辞。
+      # 默认 0.6：过线了（≥ rerank.min-score）但只是勉强够。出处同上（余弦区间上段）。
+      # **必须大于 rerank.min-score**，否则这一档永远不可能触发——两个键的关系在启动时校验。
+      # 配 0 = 显式关掉这一档。
+      low-score-floor: ${CLAW4J_RAG_ANSWER_LOW_SCORE_FLOOR:0.6}
 
   # ---- 链路追踪：默认一段都不导 ----
   # 关着时不起线程、不留 exporter。开了却没配 endpoint 也一条不导，启动日志会点名缺哪项。

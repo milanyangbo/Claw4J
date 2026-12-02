@@ -104,7 +104,7 @@ class ExplicitQueryAugmenterTest {
     private static ExplicitQueryAugmenter augmenter(Double floor) {
         return new ExplicitQueryAugmenter(
                 new PromptTemplate(RagAutoConfiguration.promptTemplate(
-                        new RagProperties.Answer(true, null))),
+                        new RagProperties.Answer(true, null, 0.0))),
                 RagAutoConfiguration::formatDocuments,
                 floor);
     }

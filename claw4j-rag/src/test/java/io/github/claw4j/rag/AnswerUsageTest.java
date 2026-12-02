@@ -45,7 +45,7 @@ class AnswerUsageTest {
     @Test
     @DisplayName("关掉：退回旧三条，范围约束消失——没有这一版就做不了对照")
     void disabledFallsBackToLegacyRules() {
-        String prompt = template(new RagProperties.Answer(false, null));
+        String prompt = template(new RagProperties.Answer(false, null, 0.0));
 
         assertThat(prompt)
                 .doesNotContain("只答被问到的部分")
@@ -57,7 +57,7 @@ class AnswerUsageTest {
     @Test
     @DisplayName("自定义：整段替换，内置规则一条都不留")
     void customInstructionsReplaceDefaults() {
-        String prompt = template(new RagProperties.Answer(true, "只输出一句话。"));
+        String prompt = template(new RagProperties.Answer(true, "只输出一句话。", 0.0));
 
         assertThat(prompt)
                 .contains("用法：\n只输出一句话。")
@@ -69,7 +69,7 @@ class AnswerUsageTest {
     @Test
     @DisplayName("自定义含花括号：启动即抛，不留到运行期")
     void bracesInInstructionsFailFast() {
-        assertThatThrownBy(() -> template(new RagProperties.Answer(true, "按 {context} 回答")))
+        assertThatThrownBy(() -> template(new RagProperties.Answer(true, "按 {context} 回答", 0.0)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("answer.instructions");
     }
@@ -86,6 +86,6 @@ class AnswerUsageTest {
     @Test
     @DisplayName("空白字符串等同没配，不当成自定义")
     void blankInstructionsAreTreatedAsAbsent() {
-        assertThat(new RagProperties.Answer(null, "   ").instructions()).isNull();
+        assertThat(new RagProperties.Answer(null, "   ", 0.0).instructions()).isNull();
     }
 }

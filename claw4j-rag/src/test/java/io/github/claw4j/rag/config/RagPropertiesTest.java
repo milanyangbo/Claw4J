@@ -122,4 +122,91 @@ class RagPropertiesTest {
     private static RagProperties.Keyword withEngine(String engine) {
         return new RagProperties.Keyword(engine, null);
     }
+
+    // ---- 三个阈值：越界即失败，默认值有出处（ADR-0061）----
+
+    @Test
+    @DisplayName("min-similarity 越界：绑定期就抛，不夹成默认值")
+    void rejectsOutOfRangeMinSimilarity() {
+        runner.withPropertyValues("claw4j.rag.min-similarity=1.5")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure())
+                            .as("夹成 0.5 等于把「全挡」改成「几乎不挡」，方向正好相反")
+                            .hasRootCauseMessage(
+                                    "claw4j.rag.min-similarity 必须落在 [0,1]（0 = 这一路不筛），收到：1.5");
+                });
+        runner.withPropertyValues("claw4j.rag.min-similarity=-0.2")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    @DisplayName("min-similarity 配 0 是「这一路不筛」，与「没配」不是一回事")
+    void zeroMinSimilarityDisablesTheFilter() {
+        runner.withPropertyValues("claw4j.rag.min-similarity=0")
+                .run(context -> assertThat(context.getBean(RagProperties.class).minSimilarity())
+                        .as("不配取 0.5，配 0 才是不筛——两个状态要分得开")
+                        .isZero());
+        runner.run(context -> assertThat(context.getBean(RagProperties.class).minSimilarity())
+                .isEqualTo(RagProperties.DEFAULT_MIN_SIMILARITY));
+    }
+
+    @Test
+    @DisplayName("low-score-floor 默认 0.6：中间那一档默认是活的")
+    void lowScoreFloorDefaultsOn() {
+        runner.run(context -> assertThat(context.getBean(RagProperties.class).answer().lowScoreFloor())
+                .as("默认 null 等于 ADR-0058 的三档只实现了两档")
+                .isEqualTo(RagProperties.Answer.DEFAULT_LOW_SCORE_FLOOR)
+                .isEqualTo(0.6));
+    }
+
+    @Test
+    @DisplayName("low-score-floor 越界：绑定期就抛，不夹成 1.0")
+    void rejectsOutOfRangeLowScoreFloor() {
+        runner.withPropertyValues("claw4j.rag.answer.low-score-floor=1.5")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure())
+                            .hasRootCauseMessage(
+                                    "claw4j.rag.answer.low-score-floor 必须落在 [0,1]（0 = 关掉低分档），收到：1.5");
+                });
+        runner.withPropertyValues("claw4j.rag.answer.low-score-floor=-0.1")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    @DisplayName("low-score-floor 配 0 是显式关掉那一档")
+    void zeroDisablesLowScoreFloor() {
+        runner.withPropertyValues("claw4j.rag.answer.low-score-floor=0")
+                .run(context -> assertThat(context.getBean(RagProperties.class).answer().lowScoreFloor())
+                        .as("判档那边只认 null；0 与「配了个永远不触发的数」是两件事")
+                        .isNull());
+    }
+
+    @Test
+    @DisplayName("low-score-floor 不大于 min-score：启动失败，因为那一档永远不可能触发")
+    void rejectsLowScoreFloorNotAboveMinScore() {
+        // 默认 low-score-floor 是 0.6，只改 min-score 就会踩到这条。
+        runner.withPropertyValues("claw4j.rag.rerank.min-score=0.7")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure()).hasRootCauseMessage(
+                            "claw4j.rag.answer.low-score-floor（0.6）必须大于 "
+                                    + "claw4j.rag.rerank.min-score（0.7），否则低分档永远不会触发；"
+                                    + "要关掉低分档就把 low-score-floor 配 0");
+                });
+    }
+
+    @Test
+    @DisplayName("重排关掉时不校验两者关系：那时判的不是同一个分")
+    void skipsCrossCheckWhenRerankDisabled() {
+        runner.withPropertyValues("claw4j.rag.rerank.enabled=false",
+                        "claw4j.rag.rerank.min-score=0.7")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(RagProperties.class).answer().lowScoreFloor())
+                            .as("重排关掉时 min-score 不生效，注入的是融合分，两者不可比")
+                            .isEqualTo(0.6);
+                });
+    }
 }
