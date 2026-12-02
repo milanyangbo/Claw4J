@@ -5,6 +5,7 @@ import io.github.claw4j.domain.untrusted.PromptData;
 import io.github.claw4j.secret.SecretResolver;
 import io.github.claw4j.secret.SecretValue;
 import io.github.claw4j.secret.PropertySecretResolver;
+import io.github.claw4j.rag.citation.CitationGuardAdvisor;
 import io.github.claw4j.rag.config.RagProperties;
 import io.github.claw4j.rag.store.RagMetadata;
 import io.github.claw4j.rag.store.VectorStoreNames;
@@ -361,6 +362,29 @@ public class RagAutoConfiguration {
     }
 
     /**
+     * 出站出处校验（ADR-0062）。回答里没有 {@code [n]} 就补一份本轮资料清单。
+     *
+     * <p><b>order 是 {@link #ORDER} 减一，这个减法不能挪到别处</b>：
+     * <ul>
+     *   <li>比检索小一 → 在检索外层。排里层只能看到检索之前的东西，看不到回答。
+     *   <li>比 {@code AdvisorOrder.PII_REDACTION} 大 → 在脱敏里层。补出来的路径与段号同样要过脱敏；
+     *       排在脱敏外面等于新开一条绕过它的出口。
+     * </ul>
+     *
+     * <p>它注册成 {@link Advisor} 而不是在 agent 里点名：{@code AgentAutoConfiguration#chatClient}
+     * 用 {@code ObjectProvider<Advisor>} 收容器里的全部 advisor，这里跟检索那条走同一套挂载方式，
+     * 两处不必互相知道对方存在。
+     *
+     * @param meters 指标出口；没有采集时只记日志
+     * @return 出处校验 advisor
+     */
+    @Bean
+    @ConditionalOnMissingBean(CitationGuardAdvisor.class)
+    public Advisor citationGuardAdvisor(ObjectProvider<MeterRegistry> meters) {
+        return new CitationGuardAdvisor(ORDER - 1, meters.getIfAvailable());
+    }
+
+    /**
      * 改写保护层。两个正则都从配置来——代码里没有词表，因为"什么算数值、什么必须原样保留"在
      * 售后合同、医疗指南、英文手册里是三套答案。
      *
@@ -503,9 +527,16 @@ public class RagAutoConfiguration {
      *
      * <p>第 3 条（可以合并）不能省：只写"只答所问"，多跳题（价格 + 延保 = 总价）会被理解成
      * "只能引用一段"，本该答对的题退化成"资料不足"。
+     *
+     * <p>第 1 条 2026-12-02 从建议改成了硬性要求（ADR-0062）：原来写的是"资料确实回答了问题，就
+     * 据此回答并标出处"，条件从句一挂，模型整段不标也不算违规。措辞改成"用到就标、用了就至少一处"
+     * 之后仍有不遵守的可能，所以出站还有一层确定性兜底——这里是让编号准确，那里是保证一定有。
+     *
+     * <p>条件仍保留"用到了资料"这一层，是为了不与第 5 条打架：资料与问题无关时本来就该忽略它、
+     * 按平时的方式回答，那种回答没有编号是对的。
      */
     static final String DEFAULT_ANSWER_USAGE = """
-            1. 资料确实回答了问题，就据此回答，并在句末用资料开头的编号标出处（例如「见 [2]」）。
+            1. 用到资料里的内容，就在那句话末尾标出它的编号（每段开头有 [1]、[2] 这样的编号），例如「……（见 [2]）」；只要用了资料，整段回答至少要标一处。
             2. 只答被问到的部分：同一份资料里还写着别的条款、别的数字、别的例外，不要一并搬出来。
             3. 一个问题要几处资料合起来才答得全，就合起来答——合并是允许的，超范围不是。
             4. 篇幅按问题定：问一件事就一两句；要列条件时才用短列表，不为了显得完整而扩写。

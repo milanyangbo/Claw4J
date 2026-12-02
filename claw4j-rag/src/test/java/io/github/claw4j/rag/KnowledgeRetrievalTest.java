@@ -22,7 +22,9 @@ import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import io.github.claw4j.rag.citation.CitationGuardAdvisor;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
+import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.rag.Query;
@@ -564,10 +566,15 @@ class KnowledgeRetrievalTest {
                     assertThat(context)
                             .as("重排默认开着，它必须能装配出来；这里少了就是启动会失败的那一颗 bean")
                             .hasSingleBean(RerankDocumentPostProcessor.class);
-                    Advisor advisor = context.getBean(Advisor.class);
+                    RetrievalAugmentationAdvisor advisor =
+                            context.getBean(RetrievalAugmentationAdvisor.class);
                     assertThat(advisor.getOrder())
                             .as("排在记忆之后，否则检索看到的是没有历史的一轮")
                             .isGreaterThan(Advisor.DEFAULT_CHAT_MEMORY_PRECEDENCE_ORDER);
+                    assertThat(context.getBean(CitationGuardAdvisor.class).getOrder())
+                            .as("出处校验必须贴着检索的外侧：排里层看不到回答，"
+                                    + "排到出站脱敏外面就新开了一条绕过脱敏的出口")
+                            .isEqualTo(advisor.getOrder() - 1);
                     // 这条链是线上路径，不是给评测准备的：advisor 拿到的检索器必须就是它。
                     // 反过来说，若哪天有人把 advisor 接回只有召回那一步的 retriever，重排与截断
                     // 就同时从线上消失，而装配测试、启动日志都不会有任何提示。
