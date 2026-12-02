@@ -145,10 +145,10 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
     private List<Result> rerank(String text, List<Document> documents) throws Exception {
         String key = apiKey.get();
         if (key == null || key.isBlank()) {
-            // 没凭据不是故障：这是"这个部署没开重排"，与"端点挂了"要分开。抛出去的话，
-            // 任何没配 key 的部署每轮对话都失败，而它本来只是没有排序优化。
-            log.debug("没有可用的重排凭据，跳过重排");
-            return List.of();
+            // 装配时已经探过一次（缺就在启动期失败），走到这里只可能是"启动时有、后来没了"：
+            // 轮换窗口、属性被改、密钥被吊销。那是故障，不是"这个部署没开重排"，
+            // 所以按 on-failure 处理，不静默跳过。
+            throw new IllegalStateException("重排凭据在运行期取不到（启动时是可解析的）");
         }
         String body = json.writeValueAsString(new Request(settings.model(), text,
                 documents.stream().map(Document::getText).toList(),

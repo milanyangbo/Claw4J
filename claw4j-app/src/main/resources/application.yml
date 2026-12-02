@@ -625,15 +625,17 @@ claw4j:
       model: ${CLAW4J_RAG_RERANK_MODEL:qwen3-rerank}
       # 它在每轮检索的路上，用户等的是首字。
       timeout: 2s
-      # 重排分下限，0 = 一段都不剔（默认）。
-      # relevance_score 是"同一请求内可比"的相对分：换模型、换语料就换一套刻度，
-      # 所以没有通用默认值。要开就先用真实问题量一批分数，再取一个能挡住明显不相关的值。
-      min-score: ${CLAW4J_RAG_RERANK_MIN_SCORE:0}
+      # 重排分下限，低于它的段落不进提示词。0 = 显式关掉剔除。
+      # 默认 0.5 是行业默认值：Cohere Rerank 5 公布的跨域校准区间是 0.47–0.53
+      # （BRIGHT / NanoBEIR / ViDoRe V3，Pro 与 Fast 相差不到 0.05），取中点。
+      # 本仓实测那三段（0.281 无关 / 0.588 相邻 / 0.657 正解）在这个阈值下结论一致。
+      # 但 qwen3-rerank 没有公布跨域校准——换模型或换语料要重量：用 68 题评测集扫 Recall@5。
+      min-score: ${CLAW4J_RAG_RERANK_MIN_SCORE:0.5}
       # 重排服务失败怎么办：
       #   fail     —— 这一轮检索失败（默认）。重排承担了按分剔，失败就意味着该剔的没剔，
       #               而结果看起来一样正常；这是静默降级，所以默认不吞。
       #   fallback —— 退回候选原顺序，不写回、不剔。给"宁可排序差也要答"的部署。
-      # 注意：没配凭据（providers 里 qwen 那条没有 key）不算失败，两种情况都退回原顺序。
+      # 凭据在启动期探一次：开着重排却取不到 key，服务起不来（配置错误，不是运行期状态）。
       on-failure: ${CLAW4J_RAG_RERANK_ON_FAILURE:fail}
       # 凭据复用 providers.qwen 那一家的 api-keys，不另配一把。
 

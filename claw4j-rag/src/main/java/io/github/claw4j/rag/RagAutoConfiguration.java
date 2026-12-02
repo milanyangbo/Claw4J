@@ -254,6 +254,11 @@ public class RagAutoConfiguration {
         SecretResolver secrets = PropertySecretResolver.of(environment::getProperty);
         SecretValue apiKey = SecretValue.parse(properties.rerank().apiKey(),
                 "claw4j.rag.rerank.api-key", false);
+        // 启动期探一次，缺就起不来。重排默认是开着的：凭据取不到就意味着每一轮检索要么
+        // 静默少几段、要么在按 min-score 剔之后整批变空，而这两种症状都和"文档没写"分不开。
+        // 与 ModelConfiguration、McpEndpoints 同一个写法（SecretValue#requireResolvable）：
+        // 只问句柄在不在，真值仍然每次出口现取，所以凭据轮换不需要重启。
+        apiKey.requireResolvable(secrets);
         HttpClient http = HttpClient.newBuilder()
                 .connectTimeout(properties.rerank().timeout())
                 .build();

@@ -556,7 +556,9 @@ class KnowledgeRetrievalTest {
                 .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
                 .withBean(EmbeddingModel.class, () -> mock(EmbeddingModel.class))
                 .withBean(VectorStore.class, () -> mock(VectorStore.class))
-                .withPropertyValues("claw4j.rag.enabled=true", "claw4j.rag.directory=" + docs)
+                .withPropertyValues("claw4j.rag.enabled=true", "claw4j.rag.directory=" + docs,
+                        // 重排默认开着，装配时会探一次凭据：缺了就是启动失败（ADR-0060）。
+                        "QWEN_API_KEY=test-key")
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     assertThat(context)

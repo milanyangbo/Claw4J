@@ -3,6 +3,7 @@ package io.github.claw4j.rag.postprocess;
 import com.sun.net.httpserver.HttpServer;
 import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.domain.principal.Principal;
+import io.github.claw4j.rag.RagAutoConfiguration;
 import io.github.claw4j.rag.config.RagProperties;
 import io.github.claw4j.rag.index.KnowledgeIndexer;
 import io.github.claw4j.rag.retrieval.HybridDocumentRetriever;
@@ -11,23 +12,34 @@ import io.github.claw4j.rag.retrieval.KnowledgeRetrievalPipeline;
 import io.github.claw4j.rag.retrieval.WeightedScoreJoiner;
 import io.github.claw4j.rag.store.RagMetadata;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.document.Document;
+import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.rag.Query;
+import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
+import javax.sql.DataSource;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 /**
  * 重排分写回与按分剔除（ADR-0060）。
@@ -112,17 +124,18 @@ class RerankScoreCutTest {
     }
 
     @Test
-    @DisplayName("没有凭据不算失败：退回原顺序，不抛")
-    void missingCredentialIsNotAFailure() throws Exception {
+    @DisplayName("运行期取不到凭据：当失败处理，不静默跳过")
+    void missingCredentialAtRuntimeFails() throws Exception {
         try (Stub endpoint = new Stub(scores("""
-                {"index":0,"relevance_score":0.01},
-                {"index":1,"relevance_score":0.01}"""))) {
+                {"index":0,"relevance_score":0.9},
+                {"index":1,"relevance_score":0.9}"""))) {
             List<Document> pool = List.of(scored("d1", 0.90), scored("d2", 0.80));
 
-            // 任何没配 key 的部署都会走到这里。抛的话，它每轮对话都失败——
-            // 而那只是个"没开排序优化"的部署，不是故障。
-            assertThat(endpoint.rerankerWithoutCredential(0.95).process(query(), pool))
-                    .hasSize(2);
+            // 装配时探过一次，能走到运行期还取不到，只可能是轮换窗口 / 属性被改 / 密钥被吊销。
+            // 那不是"这个部署没开重排"，是故障。
+            assertThatThrownBy(() -> endpoint.rerankerWithoutCredential(0.5).process(query(), pool))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("重排凭据");
         }
     }
 
@@ -206,7 +219,7 @@ class RerankScoreCutTest {
             KnowledgeRetrievalPipeline pipeline = new KnowledgeRetrievalPipeline(
                     new HybridDocumentRetriever(q -> pool, null, new WeightedScoreJoiner()),
                     new WeightedScoreJoiner(), endpoint.reranker(0.95), null, 5,
-                    io.micrometer.observation.ObservationRegistry.NOOP, meters);
+                    ObservationRegistry.NOOP, meters);
 
             List<Document> injected = pipeline.retrieve(query());
 
@@ -217,6 +230,48 @@ class RerankScoreCutTest {
             assertThat(meters.find("claw4j.rag.empty_recall").counter())
                     .as("池子非空，所以不是空召回——两者分开才看得出是阈值配高了").isNull();
         }
+    }
+
+    @Test
+    @DisplayName("开着重排却没有凭据：启动就失败，不是每轮静默不排")
+    void rerankEnabledWithoutCredentialFailsAtStartup(@TempDir Path docs) throws IOException {
+        Files.writeString(docs.resolve("a.md"), "# 退货\n\n华东区 7 天无理由退货。");
+
+        new ApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(RagAutoConfiguration.class))
+                .withBean(DataSource.class, () -> mock(DataSource.class))
+                .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
+                .withBean(EmbeddingModel.class, () -> mock(EmbeddingModel.class))
+                .withBean(VectorStore.class, () -> mock(VectorStore.class))
+                .withPropertyValues("claw4j.rag.enabled=true", "claw4j.rag.directory=" + docs,
+                        "claw4j.rag.rerank.api-key=secret:no_such_secret")
+                .run(context -> {
+                    Throwable failure = context.getStartupFailure();
+                    assertThat(failure)
+                            .as("重排默认开着：凭据取不到就是配置错，不能等第一次提问才暴露")
+                            .isNotNull();
+                    Throwable root = failure;
+                    while (root.getCause() != null) {
+                        root = root.getCause();
+                    }
+                    assertThat(root).hasMessageContaining("NO_SUCH_SECRET");
+                    assertThat(root).hasMessageContaining("claw4j.rag.rerank.api-key");
+                });
+    }
+
+    @Test
+    @DisplayName("默认阈值不是 0，且落在行业默认区间里")
+    void defaultThresholdActuallyCuts() {
+        assertThat(new RagProperties.Rerank(null, null, null, null, null, null, null, null).minScore())
+                .as("默认 0 的话，政策题照样注入几段沾边不相关的段落，零命中永远不可达")
+                .isGreaterThan(0.0);
+        assertThat(new RagProperties.Rerank(null, null, null, null, null, null, null, null).minScore())
+                .as("来源要可核：Cohere Rerank 5 公布的跨域默认区间是 0.47–0.53，"
+                        + "默认值必须落在里面，而不是拍一个数")
+                .isBetween(0.47, 0.53);
+        assertThat(new RagProperties.Rerank(null, null, null, null, null, null, 0.0, null).minScore())
+                .as("显式配 0 仍然是「关掉剔除」的开关")
+                .isZero();
     }
 
     // ---- 夹具 ----

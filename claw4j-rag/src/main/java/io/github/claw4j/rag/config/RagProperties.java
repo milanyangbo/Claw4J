@@ -266,7 +266,7 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
      * @param model      rerank 模型名
      * @param timeout    超时。超时按"候选原样返回"处理，不抛
      * @param apiKey     凭据句柄，默认复用 qwen 那把
-     * @param minScore   重排分下限，默认 {@code 0} = 不剔。见 {@link #DEFAULT_MIN_SCORE}
+     * @param minScore   重排分下限，默认见 {@link #DEFAULT_MIN_SCORE}；显式配 {@code 0} = 不剔
      * @param onFailure  重排服务失败时怎么办：{@code fail}（默认，这一轮失败）/ {@code fallback}
      */
     public record Rerank(Boolean enabled, Integer candidates, String baseUrl, String model, Duration timeout,
@@ -291,16 +291,25 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
         public static final String ON_FAILURE_FALLBACK = "fallback";
 
         /**
-         * 默认 0：一段都不剔。
+         * 默认 0.5：低于它的段落不进提示词。
          *
-         * <p>不是"忘了调"，是这条尺子跨部署不可比：{@code relevance_score} 是同一个请求内
-         * 可比的相对分，换个模型、换套语料，同一个问题的分数就换一套刻度。给一个非零默认值，
-         * 等于替所有部署拍一个它自己没量过的线——而症状是"检索偶尔整批为空"。
+         * <p><b>为什么默认要剔，而不是 0</b>：这个旋钮存在的原因是"不相关的段落不该占 top-k
+         * 名额"。默认 0 等于它默认不生效，而那正是改动前的状态——政策题里必然含语料词汇，
+         * 全文那一路一定命中，于是永远注入几段沾边不相关的段落，模型照着念，"没有查到你问的
+         * 那条"永远说不出口。一个默认关掉的开关，只会在出事后被人打开。
          *
-         * <p>它挂在 {@code rerank} 段下而不是 {@code answer} 段：判的是重排分，重排关掉时
-         * 这个键没有任何东西可判（融合分的量纲不是这个）。
+         * <p><b>0.5 从哪来：行业默认值，不是我们量出来的。</b>公开可查的跨域校准只有一份——
+         * Cohere 在 Rerank 5 的发布说明里给出：BRIGHT / NanoBEIR / ViDoRe V3 三个基准上默认阈值
+         * 稳定在 <b>0.47–0.53</b>（Pro 与 Fast 相差不到 0.05）。取区间中点 0.5，因为那是唯一
+         * 一个能对外交代的出处，而"我们觉得 0.4 比较保守"不是。
+         *
+         * <p>它对本仓的实测分布也是对得上的：设计文档第六节那三段（0.657 正解 / 0.588 相邻 /
+         * 0.281 无关），0.5 留下前两段、剔掉第三段。
+         *
+         * <p><b>但 qwen3-rerank 没有公布跨域校准</b>：0.47–0.53 是 Cohere 那一族模型的刻度。
+         * 换模型、换语言、换文档粒度都要用 68 题评测集重量一遍，别把这个数当结论。
          */
-        public static final double DEFAULT_MIN_SCORE = 0.0;
+        public static final double DEFAULT_MIN_SCORE = 0.5;
 
         /** 通义的 rerank 兼容端点（与 chat 的 {@code /compatible-mode/v1} 不同前缀）。 */
         public static final String DEFAULT_BASE_URL = "https://dashscope.aliyuncs.com/compatible-api/v1";
