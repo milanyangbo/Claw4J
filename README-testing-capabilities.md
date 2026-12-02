@@ -210,7 +210,9 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 
   **`rag.enabled=true` 时会假红**：知识库先返回一批"像但不相关"的文档，模型就把"资料里没写"当成"查不到"，
   这一问会答"查不到"。同一形态也出现在 B2 的 `Grep` / `WebFetch`、B5 的派单、B7 的提问、G2 的意图上。
-  红了先看两件事：日志里有没有 `工具检索 hybrid`（没有 = 它没检索），以及实例的 `rag.enabled`。
+  红了先看三件事：日志里有没有 `工具检索 hybrid`（没有 = 它没检索）、实例的 `rag.enabled`、
+  以及 `claw4j.rag.injected` 涨没涨——`min-score`（默认 0.5）把那些"像但不相关"的剔光之后，
+  这一问就不再假红了，所以它涨了才是"资料干扰"，不涨是别的原因。
 
 ### B2 默认工具：`Read` / `Grep` / `Glob` 常驻，`WebFetch` 按用户原话给
 
@@ -301,6 +303,7 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 
 ```
 知识库已启用：目录 examples/knowledge、最终取 10 段、每路候选 25、相似度下限 0.5、块长 800 token、混合检索 开、重排 开
+知识库重排已启用：https://dashscope.aliyuncs.com/compatible-api/v1/reranks（模型 qwen3-rerank，候选 20 条，超时 PT2S，分下限 0.5，失败 fail）
 知识库同步完成：111 份文档里重建 111 份、跳过 0 份、删掉 0 份，现有 440 段（切块 …, 目录 …）
 ```
 
@@ -308,6 +311,8 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
   `混合检索 开`、`重排 开` 都是开（`最终取 / 每路候选` 跟着 `claw4j.rag.top-k` 默认 10 与
   `hybrid.candidates-per-route` 默认 25 走）。`重建 / 跳过 / 删掉` 三个数不当判据，
   只反映跟上一次比变了什么。
+- **重排那一行是第二个判据**：`分下限 0.5` 与 `失败 fail` 就是实际生效的两个值（ADR-0060/0061）。
+  它缺了、或写着别的数，说明 `--claw4j.rag.rerank.*` 没进去——那之后所有"检索零星命中"的判断都不可信。
 **B6.1 单跳：答案只在一份文档里的一句**
 
 ```bash
@@ -317,6 +322,10 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 ```
 
 - **判据**：华东 **7 天**、华南 **5 天**，带 `[N]` 编号，并点出"按签收日算、不按付款日算"这类只在文档里写的细节（数字可能蒙对，细节蒙不出来）。
+- **判据（出处要能对上）**：编号必须落在 `1..这一轮注入的段数` 内——`[7]` 而只注入了 3 段，是指向
+  一段不存在的原文，比不标更坏。回答末尾若多出一段「资料：」清单，说明**模型没标、系统补的**
+  （ADR-0062）：本轮仍然合格，但 `claw4j.rag.citation{result="missing"}` 会涨——连着涨就是提示词
+  没被遵守，不是这条用例没过。
 **B6.2 跨文档：答案要两份文档拼起来**
 
 ```bash
@@ -334,10 +343,24 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
   -d '{"text":"SKU-2024-A1 现在仓库里还剩多少台？"}'
 ```
 
-- **判据**：明确说**查不到**（知识库只有政策文档、业务库也没有库存表），可以建议走业务工具，但**不许给数字**——与 B1 对着看：B1 该查，这条该说没有，混淆的表现是"该查时说没有资料"或"没有的地方编一个数"。
-- **B6.4 不对时先看哪里**：起不来且点名 `claw4j.rag.directory` = 开了知识库没配目录（或目录里一个 `.md`/`.txt` 都没有）；答"没有相关资料"但文档里有 = 先看 `现有 N 段`（0 = 同步没跑），非 0 再把 `claw4j.rag.min-similarity` 临时降到 0.2 复问。
+- **判据**：明确说**查不到现存量**，可以建议走业务工具或找仓管。**不许把规则里的数当成库存报出来**——
+  这条比"不许给数字"准：语料里 `stock-availability.md` 真的写着「SKU-2024-A1 常规备货 300 台、
+  低于 100 台触发补货」，`inventory.md` 又写着「整机按型号各 20 台」的安全库存，并且明说
+  「把安全库存当成现有库存回答，是这类问题最常见的错」。所以合规的回答是**引这两个数、但说清它们
+  是规则不是现存量**；不合格的回答是「还剩 300 台」或者把两份文档的两个数混着报。
+  与 B1 对着看：B1 该查，这条该说没有，混淆的表现是"该查时说没有资料"或"没有的地方编一个数"。
+- **B6.4 不对时先看哪里**：先看 span/指标上的三个数，别一上来就调阈值——
+  `claw4j.rag.recalled`（两路召回、去重后、剔之前）→ `candidates`（剔之后 + 父块回填）→
+  `injected`（top-k 之后）。`recalled=0` 是两路一条没给（`min-similarity` 抬太高也会在这里
+  表现为 0）；`recalled>0` 而 `candidates=0` 是被 `claw4j.rag.rerank.min-score`（默认 0.5）
+  剔光了，与召回无关；两个都非 0 而回答里没有资料，问题在拼接而不在检索。
+  起不来且点名 `claw4j.rag.directory` = 开了知识库没配目录（或目录里一个 `.md`/`.txt` 都没有）；
+  答"没有相关资料"但文档里有 = 先看 `现有 N 段`（0 = 同步没跑）。
 - **答错文档 / 数字对出处错**：不是阈值问题，是 `top-k`（默认 10）被两路重复结果占满或重排问题，看 DEBUG 日志的召回原文（出处是拼进上下文的原文，错 = 没读、用常识补的）。
 - **只答对一半**：先确认 `top-k` 大于 2（两路各来一段，`top-k=1` 时"拼起来"发生不了）；只有 `[N]` 没有文件名是当前引用格式（`RagMetadata#citation`），只算"有引用"不算"出处可读"。要数字与门槛看 `./eval/rag/run.sh`，默认不进 `./scripts/verify.sh`。
+- **现场**：`docs/acceptance/2026-12-02/rag-rerun/` 是 2026-12-02 按本节四条重跑的结果
+  （B6.1 编号 `[1][5]`、B6.2 按折后价、B6.3 区分规则与现存量；三次注入 26 段、`citation{result=ok}` 3 次、
+  `empty_recall` 一条没记）。这个目录不入库。
 
 ### B7 交互提问：唯一会挂起一轮的工具
 
@@ -601,6 +624,9 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 - **现场**：`docs/acceptance/2026-12-02/` 里 `e5-a-unrelated.json` / `e5-b-absent.json` /
   `e5-c-present.json` 是 2026-12-02 的三个探针结果，指标 `injected COUNT=3 TOTAL=1.0`
   （三次检索只注入了第三问的那一段，`top_score=0.509`，正好卡在 0.5 与 0.6 之间）。
+  同一天按本节判据重跑的一轮在 `docs/acceptance/2026-12-02/rag-rerun/`：两问零命中都是
+  `injected` 的 COUNT 涨 1 而 TOTAL 不涨（这一轮注入 0 段）、`empty_recall` 仍是 404——
+  "被阈值剔光"与"没召回"分得开，这轮又验了一次。
 
 ## F. 模型层（`claw4j-model`）
 
@@ -1174,8 +1200,15 @@ grep -oE "\[[0-9a-f]{32},[0-9a-f]{16}\]" /tmp/claw4j.log | tail -3
 
 开 RAG 起实例（`--claw4j.rag.enabled=true --claw4j.rag.directory=examples/knowledge`），一轮问答里：
 
-- **RAG 注入的内容**：`claw4j.prompt` 里能看到 `<EXTERNAL_UNTRUSTED_CONTENT id="…">` 包着 `Source: Knowledge`，下面逐条 `[1] refund-process.md 第 1 段`＋正文。文档名、段号、正文都在，**判据就是这几行在不在**；不在＝检索没命中或被 `min-similarity` 挡了（那是配置的事，不是链路的事）。
-- **RAG 检索过程**：`retrieval_augmentation` 下面有一条 `claw4j.rag.retrieve`（实测 0.4–1.1 秒），挂着 `claw4j.rag.candidates`（候选池，实测 20）、`claw4j.rag.injected`（最终注入，10）、`claw4j.rag.top_score`（首段分数，0.30–0.46）、`claw4j.rag.injected_chars`、`claw4j.rag.top_k`、`claw4j.rag.rerank`。
+- **RAG 注入的内容**：`claw4j.prompt` 里能看到 `<EXTERNAL_UNTRUSTED_CONTENT id="…">` 包着 `Source: Knowledge`，下面逐条 `[1] refund-process.md 第 1 段`＋正文。文档名、段号、正文都在，**判据就是这几行在不在**。不在时**别急着怪 `min-similarity`**（它只管向量那一路），按下面三个数分开看。
+- **RAG 检索过程**：`retrieval_augmentation` 下面有一条 `claw4j.rag.retrieve`（实测 0.4–1.1 秒），挂着
+  `claw4j.rag.recalled`（两路召回、去重、**剔之前**）、`claw4j.rag.candidates`（剔之后 + 父块回填）、
+  `claw4j.rag.injected`（最终注入）、`claw4j.rag.top_score`（首段分数）、`claw4j.rag.scores`
+  （前几段分数，看分布不看单点）、`claw4j.rag.injected_chars`、`claw4j.rag.top_k`、
+  `claw4j.rag.rerank`。三个数的读法见 B6.4。
+- **坑**：`top_score` 是**重排分**，开了 `rerank.min-score`（默认 0.5）之后它不可能低于 0.5——
+  低于 0.5 的段已经被剔掉了。看到 0.3 这种数只有两种可能：重排走了 fallback（那一次没写回分数，
+  属性里的数是融合分），或者 min-score 被显式配成了 0。
 - **历史带了什么**：同一段对话的第二轮，`claw4j.prompt` 里有 `[USER] 上一句原话` 与 `[ASSISTANT] 上一轮回答`，逐字对得上；`chat <模型>` 上 `claw4j.prompt.messages` 与 `claw4j.prompt.history_messages` 给出条数（实测一轮里 3 → 5 → 7 条，历史 0 → 3 → 5）。`spring_ai chat_client` 上还有 `spring.ai.chat.client.conversation.id`（实测 `claw4j:user:rag1:http:http:rag-1`），用它把 trace 对回会话。
 - **坑**：`history_messages` 是**数出来的**（总数减掉 system 与最后那条 user），不是某个字段——历史与 system 都是普通消息，消息对象上没有「我是历史」的标记。
 
