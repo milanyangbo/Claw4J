@@ -73,8 +73,7 @@ java -jar claw4j-app/target/claw4j-app-0.1.0-SNAPSHOT.jar \
 三个技能带着脚本：`weather-forecast`（查天气）、`summarize`（摘要）、`xurl`（包 `xurl` CLI）。
 **它们不是工具**——2026-11-18 起按 OpenClaw 的形态，技能是"目录 + `SKILL.md` + 支撑文件"，
 本身不被执行，脚本由模型用 `Bash` 去跑（正文写清怎么跑、路径由 `{baseDir}` 给出）。
-以前那个 `run_script` 工具与它背后的自研执行链已经删掉，原因与影响面见
-[`.scratch/oss-alignment/issues/02-script-packages-degrade-to-skills.md`](../.scratch/oss-alignment/issues/02-script-packages-degrade-to-skills.md)。
+没有 `run_script` 这类"按名字执行脚本"的工具。
 
 它们各自只依赖 Python 标准库（`xurl` 那个还要本机装了 `xurl`）。这不是洁癖：
 `Bash` 的子进程**只拿得到声明的那几个环境变量**（默认只有 `PATH`），拿不到任何 API key，
@@ -106,7 +105,7 @@ Java 这边起的是**真的子进程**，用它的 stdin/stdout 说 MCP——�
 - `approval_mcp_server.py`：审批验收专用。`approval_refund` 有副作用（往
   `examples/demo/claw4j-approval/refunds.jsonl` 追加一行）、`approval_export` 是批量（写 CSV）、
   `approval_peek` 只读。前两个写在 `claw4j.approval.required-tools` 里，第三个**故意不在**——
-  闸按工具名开，不按 server 一刀切（ADR-0052）。数据落在仓库内是为了路径可预期（不用每次 find
+  闸按工具名开，不按 server 一刀切。数据落在仓库内是为了路径可预期（不用每次 find
   临时目录），但那个目录不进 git。它的用例在 `test_servers.py` 的
   `ApprovalServerTest`：判的是文件行数，不看回话
 

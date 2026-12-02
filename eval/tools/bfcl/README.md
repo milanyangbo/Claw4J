@@ -1,8 +1,8 @@
-# 工具选择评测（票 17）
+# 工具选择评测
 
 回答一个问题：**候选工具给了之后，模型挑对没有、参数填对没有、不该调的时候老实没有。**
 
-上一层（`eval/tools/retrieval/`）只管"前 5 个候选里有没有那个工具"。这一层用
+上一层 `eval/tools/retrieval/` 只管"前 5 个候选里有没有那个工具"。这一层用
 [Berkeley Function Calling Leaderboard](https://github.com/ShishirPatil/gorilla/tree/main/berkeley-function-call-leaderboard)
 （`bfcl-eval`）的题库与判据，测模型拿到候选之后的决策。
 
@@ -23,7 +23,7 @@
 ./eval/tools/bfcl/run.sh --from-score        # 不调模型，只重算分与报告
 ./eval/tools/bfcl/run.sh --update-baseline   # 确认改好了，把分数钉成新基线
 
-# 提示词实验台（票 30）：只改 system，其余不变，看 irrelevance / simple_python 怎么动
+# 提示词实验台：只改 system，其余不变，看 irrelevance / simple_python 怎么动
 ./eval/tools/bfcl/run.sh --with-prompt                        # 用 system-prompt.txt（代码导出的真值）
 ./eval/tools/bfcl/run.sh --prompt-file /tmp/try1.txt          # 临时换一份做对照
 ```
@@ -35,8 +35,8 @@
 
 - 唯一要的环境变量：`DEEPSEEK_API_KEY`。缺了退出 2（不是跑出 0 分）。
 - 退出码：`0` 达标（绝对门与回归门都过）；`1` 有不达标或回归项；`2` 环境没搭起来
-  （缺 key / 缺依赖）。**现在跑是 `1`**——`irrelevance` 没到 90%，见下面「门槛」。
-- **不进 CI**：要真模型、要花钱、结果受模型版本影响。与 `-Peval` 同一条规矩，手动跑。
+  （缺 key / 缺依赖）。**现在跑是 `1`**——`irrelevance` 没到 90%，见「门槛」。
+- 不进 CI：要真模型、要花钱、结果受模型版本影响。与 `-Peval` 同一条规矩，手动跑。
 
 ## 测哪两档
 
@@ -45,10 +45,10 @@
 | `simple_python` | 400 | 单工具、参数简单：选对 + 参数填对（AST 比对） |
 | `irrelevance` | 240 | 工具里没有能做的，正确答案是一个都不调 |
 
-`multiple` / `parallel` / `multi-turn` 留缺口：它们要真多轮执行环境，与"选工具"不是同一件事。
+`multiple` / `parallel` / `multi-turn` 暂不测：它们要真多轮执行环境，与"选工具"不是同一件事。
 
-**题库是 BFCL 自带的，不掺我们那 24 个工具。** 掺进去就没有公开数字可比了。
-"评我们自己的工具集"是另一张票（缺口里记着）。
+题库是 BFCL 自带的，不掺我们那 58 个工具——掺进去就没有公开数字可比了。
+"评我们自己的工具集"需要一份我们自己的标注（哪些题我们真能做、该调哪个工具），没有标注之前不做。
 
 ## 产物
 
@@ -75,24 +75,52 @@
 达标，`--update-baseline` 也换不来（它只跳过回归那一半，绝对门照判）。
 
 合格线的出处：`simple_python` 95% = 20 次错 1 次；`irrelevance` 90% = 十次闲聊允许一次乱调。
-都是从用户可感知的错误频率推的，**不是 BFCL 官方标准**——官方榜给分数与排名，不给及格线
+都是从用户可感知的错误频率推的，不是 BFCL 官方标准——官方榜给分数与排名，不给及格线
 （`bfcl_eval` 全包没有 threshold 概念，核实过）。
 
-**现在 `irrelevance` 是 77.08%，未达标。** 这一档的错法高度集中：55 条全是一种
-（`irrelevance_error:decoder_success`，本来不该调却解出了合法调用）。
+## 现在的数
 
-2026-11-26（票 22）起，"该不该调工具"**只由这一档判**：检索层的寒暄词表（`ChitchatToolIndex`）
-撤掉了——那是意图判定，不是检索。所以这一档从"与检索层同一个病的另一半"变成唯一的证据来源。
+基线（`baseline.json`，`DeepSeek-V3.2-Exp-FC` / `deepseek-chat` FC 通道，2026-11-26）：
 
-## 已知环境坑（都已在脚本里绕过，但换机器可能重现）
+| 类别 | 准确率 | 判对/题量 | 结论 |
+| --- | --- | --- | --- |
+| `simple_python` | 95.50% | 382 / 400 | 达标 |
+| `irrelevance` | 77.08% | 185 / 240 | **未达标**（线 90%） |
+
+最近一次跑是 95.25% / 76.25%，都在回归门容差内。
+
+`irrelevance` 那 55 条错全是同一种：`irrelevance_error:decoder_success`——本该一个都不调，
+却解出了一个合法的函数调用。「该不该调工具」只由这一档判，检索层没有对应指标。
+
+## 提示词：怎么量、现在是多少
+
+同一批 640 题、同一个模型、同一判据，只改 system，逐题比结果。现在的 system 是那版
+「说清用什么工具、做不了就直说、参数不许编」，注入后 `irrelevance` **84.58% / 84.17%（跑两次）**、
+`simple_python` 93.75%。
+
+两个数要分开读：那几句话把 `irrelevance` 抬了 7.1–7.5 个点，代价是 `simple_python` 掉 1.75 点
+（新加的两句都偏向"多说一句"）。**要拆开量，不要整段量**——把几句当成一个整体，会得出
+"挂提示词是净损失"的结论。
+
+三个坑：
+
+1. **`input_token_count` 不能用来判断提示词进没进去**——它不含 system 部分，注入前后完全一样。
+   判据只能是「逐题结果与裸跑有没有差异」。
+2. **这套读数会随外部模型漂**：同一段文本隔一段时间跑，数字会变；裸跑那档的逐题结果不变，
+   说明变的是模型对 system 的遵循，不是数据也不是判据。
+3. **改完提示词要先 `install` `claw4j-agent` 再跑导出**：`claw4j-eval` 读的是本地仓库里的 jar，
+   不是 reactor 源码；而 `SYSTEM_SUFFIX` 是编译期常量，会被内联进 `SystemPromptExportTest`
+   的 class。两条叠加的结果是"改了五句，导出还是三句，且不报错"。
+
+## 已知环境坑（都已在脚本里绕过，换机器可能重现）
 
 1. **必须是 Python 3.10–3.12**。`bfcl-eval` 把 numpy 锁在 1.26.4，那个版本没有 3.13 的
    wheel，装的时候会现场编译 C 代码然后失败。`run.sh` 会自己找 3.12。
 2. **`tempfile` 探测会失败**。本机如果装了会拦截"随机命名新建路径"的钩子，
    `tempfile.gettempdir()` 会报 `No usable temporary directory found`，症状是每行输出前
    刷一句 `Error in sitecustomize`。`boot.py` 直接给 `tempfile.tempdir` 赋值绕过探测。
-3. **`pip` 也受同一条影响**。所以 `run.sh` 装依赖时用 `runpy` 引导 pip，并且**不看 pip 的
-   退出码**（它清理临时目录会被拦，带着 WARNING 非 0 退出，但包其实装好了）——
+3. **`pip` 也受同一条影响**。所以 `run.sh` 装依赖时用 `runpy` 引导 pip，并且不看 pip 的
+   退出码（它清理临时目录会被拦，带着 WARNING 非 0 退出，但包其实装好了）——
    判据改成"能不能 `import bfcl_eval`"。
 4. **`soundfile` 是上游漏声明的依赖**：`qwen-agent` import 它，但 `bfcl-eval` 的
    `install_requires` 里没有。缺了会在 `from bfcl_eval.__main__ import cli` 就炸。
@@ -108,47 +136,3 @@
 补丁只补这一处：父类缺 `api_key` 且确实是 DeepSeek 注册项时，用 `DEEPSEEK_API_KEY` 顶上。
 **升级 `bfcl-eval` 后要先看一眼还需不需要**——判据是 `--smoke` 能不能直接跑通；
 不需要了就把 `patch/` 删掉。`boot.py` 在目标函数消失时会打印提示，不会静默通过。
-
-## 提示词实验台：五个档实测（票 30 / 31，2026-11-27）
-
-同一批 640 题、同一个模型、同一判据，只改 system：
-
-| 注入内容 | `irrelevance` | `simple_python` |
-| --- | --- | --- |
-| 不注入（裸跑） | 77.08% | **95.50%** |
-| 旧版四句（第一句让人用 `toolSearchTool` 再取一次） | 72.08% | 94.50% |
-| 只「取不到就直接说明…」 | 75.83% | 94.75% |
-| 只「没有能用的工具就直接说明…」 | 76.67% / 77.08%（跑两次） | 94.75% |
-| **新版五句（票 31，删掉检索通道）** | **84.58% / 84.17%** | 93.75% |
-
-**结论要看两半**：
-
-- **"说清用什么工具、做不了就直说、参数不许编"是有效的**：新版比裸跑高 7.1–7.5 个点。
-- **"再用 `toolSearchTool` 取一次"是有害的**：旧版比裸跑低 5 个点。它在工具已经取回来之后
-  还让人再取一遍（票 31 / ADR-0041）。
-- 代价是 `simple_python` 掉 1.75 点（两轮都是）：新加的两句都偏向"多说一句"。
-
-票 30 当时把四句当成一个整体，得出"挂提示词是净损失"——其实是有用的那几句被有害的那句
-抵掉了。**要拆开量，不要整段量。**
-
-两个坑值得记住：
-
-1. **`input_token_count` 不能用来判断提示词进没进去**——它不含 system 部分，注入前后完全一样。
-   判据只能是「逐题结果与裸跑有没有差异」。
-2. **票 24 记的 89.58% 复现不了**（同文本现在 184/185）。裸跑 240 条逐题与当时完全一致，
-   所以变的是模型对 system 的遵循，不是数据也不是判据。**这套读数会随外部模型漂。**
-3. **改完提示词要先 `install` `claw4j-agent` 再跑导出**（票 31）：`claw4j-eval` 读的是本地
-   仓库里的 jar，不是 reactor 源码；而 `SYSTEM_SUFFIX` 是编译期常量，会被内联进
-   `SystemPromptExportTest` 的 class。两条叠加的结果是"改了五句，导出还是三句，且不报错"。
-
-## 现在这一轮的数字
-
-2026-11-26，`DeepSeek-V3.2-Exp-FC`（`deepseek-chat`，FC 通道）：
-
-| 类别 | 准确率 | 判对/题量 |
-| --- | --- | --- |
-| `simple_python` | 95.50% | 382 / 400 |
-| `irrelevance` | 77.08% | 185 / 240 |
-
-`irrelevance` 那 55 条错**全是同一种**：`irrelevance_error:decoder_success` ——
-本该一个都不调，却解出了一个合法的函数调用。这是"模型爱硬凑工具"的直接证据。

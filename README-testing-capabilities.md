@@ -99,7 +99,7 @@ curl -s --noproxy '*' \
 
 `outcome` 三档：`ok` 工具跑成了，`error` 工具自己抛错，`blocked` 被审批闸拦下、没有执行。没有 `denied`——人点了拒绝之后工具压根没被调用，三个计数都不涨。**没调用过时返回 404，不是 `value: 0`**，两者是一回事。
 
-每条还带一个 `reason`（ADR-0058 票 02）：失败的种类，成功那一路固定 `none`。四种值与审计的 `error_code` 逐字相同——`tool_timed_out` / `tool_cancelled` / `tool_blocked` / `tool_failed`：
+每条还带一个 `reason`：失败的种类，成功那一路固定 `none`。四种值与审计的 `error_code` 逐字相同——`tool_timed_out` / `tool_cancelled` / `tool_blocked` / `tool_failed`：
 
 ```bash
 curl -s --noproxy '*' \
