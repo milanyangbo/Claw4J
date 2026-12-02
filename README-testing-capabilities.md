@@ -1203,8 +1203,13 @@ grep -oE "\[[0-9a-f]{32},[0-9a-f]{16}\]" /tmp/claw4j.log | tail -3
 - **RAG 检索过程**：`retrieval_augmentation` 下面有一条 `claw4j.rag.retrieve`（实测 0.4–1.1 秒），挂着
   `claw4j.rag.recalled`（两路召回、去重、**剔之前**）、`claw4j.rag.candidates`（剔之后 + 父块回填）、
   `claw4j.rag.injected`（最终注入）、`claw4j.rag.top_score`（首段分数）、`claw4j.rag.scores`
-  （前几段分数，看分布不看单点）、`claw4j.rag.injected_chars`、`claw4j.rag.top_k`、
-  `claw4j.rag.rerank`。三个数的读法见 B6.4。
+  （前几段分数，看分布不看单点）、`claw4j.rag.docs`（前几段是「谁」：`文件名 第 N 段@分数`）、
+  `claw4j.rag.index`（索引是哪一版：`READY/440@时间`）、`claw4j.rag.injected_chars`、
+  `claw4j.rag.top_k`、`claw4j.rag.rerank`。三个数的读法见 B6.4。
+- **两路召回**：同一条 trace 里还有 `claw4j.rag.lane.vector` 与 `claw4j.rag.lane.keyword`，
+  各带 `hits`（这一路几条）、`top_score`、`failed`。看「向量没召回到」还是「全文把不相关的顶上来」
+  就看这两条；没开混合检索时只有 vector 那一条。
+- **向量查询**：再往下一层是 `db.vector.client.operation`（框架产出），记这次向量查询的耗时与条数。
 - **坑**：`top_score` 是**重排分**，开了 `rerank.min-score`（默认 0.5）之后它不可能低于 0.5——
   低于 0.5 的段已经被剔掉了。看到 0.3 这种数只有两种可能：重排走了 fallback（那一次没写回分数，
   属性里的数是融合分），或者 min-score 被显式配成了 0。

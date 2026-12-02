@@ -339,3 +339,23 @@ JAVA_HOME=.../jdk-21.jdk/Contents/Home $JAVA_HOME/bin/javap -p -c org.springfram
 
 判据：一次"没找到"不能当结论。要么你能说出"用哪个工具、在什么形态的输入上"找到它长什么样，
 要么就换一种工具再查一遍——**工具报错与工具没找到是两件事，而后者不会吭声**。
+
+## 十九、"框架组件建出来了"不等于"它接了观测"：不传 `ObservationRegistry` 就是 NOOP
+
+同一个错犯过两次。第一次在 embedding：`OpenAiEmbeddingModel` 建的时候没传
+`observationRegistry`，Jaeger 里一条 embedding span 都没有，`EmbeddingObservationTest` 的注释
+留着那次现场。第二次在向量库：`PgVectorStore.builder(jdbc, embeddings)` 后面少了
+`.observationRegistry(...)`，`claw4j.rag.retrieve` 下面本该有一条向量检索的 span 与指标，
+实际一条没有。
+
+两次的共同点不是手滑，而是**默认值恰好是"安静地什么都不做"**：`AbstractVectorStoreBuilder`
+的构造器把字段初始化成 `ObservationRegistry.NOOP`（1.1.5 字节码可验），模型那边是 builder
+不传就不装 handler。它们都能启动、都能检索、都能回答，只是 trace 上缺一段。
+
+判据：**凡是 Spring AI 的组件（ChatModel / EmbeddingModel / VectorStore / Tool），建的时候
+必须显式决定"接哪个 `ObservationRegistry`"**——传容器里那个，或者写一句注释说明为什么不要。
+"没写"不是第三种选择，它等于 `NOOP`。
+
+验的办法不看代码看实例：`ObservationRegistry` 用容器里那个，然后确认对应的 span 名在
+`/actuator/metrics`（每个 Observation 都会注册一个 timer）或控制台 span 里出现过一次。
+组件不暴露 getter 时，用例照字段名反射读，字段改名那天它会红——那正是它该红的时候。

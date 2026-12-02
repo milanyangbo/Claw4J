@@ -883,3 +883,40 @@ Ragas 的 `LLMContextPrecisionWithReference` 逐段判，而导出给它的列�
 
 不重试：流式路径上已发出的内容收不回来，而重试只是把"模型不守规矩"换成"每轮多一次调用"，
 缺陷本身没消失。这个取舍见 ADR-0062。
+
+## 十五、检索在 trace 上留下什么（ADR-0063）
+
+三层 span，各有各的问题要回答：
+
+| span | 回答什么 |
+| --- | --- |
+| `claw4j.rag.retrieve` | 这一轮召回了几条、剔完剩几条、注入了哪几段、分别多少分、索引是哪一版 |
+| `claw4j.rag.lane.vector` / `.keyword` | 每一路给了几条、首条多少分、这一路挂了没有 |
+| `db.vector.client.operation`（框架产出） | 向量那次查询花了多久、返回几条 |
+
+`claw4j.rag.retrieve` 上的属性：
+
+```
+claw4j.rag.recalled      两路召回、去重融合之后的条数（剔之前）
+claw4j.rag.candidates    候选池：融合 + 重排（含按分剔）+ 父块回填之后
+claw4j.rag.injected      最终注入提示词的段数
+claw4j.rag.top_score     首段的分数；重排开着时是重排分
+claw4j.rag.scores        前 5 段分数，逗号分隔
+claw4j.rag.docs          前 5 段是「谁」：`文件名 第 N 段@分数`
+claw4j.rag.index         索引是哪一版：`READY/440@2026-12-02T01:40:12Z`
+claw4j.rag.rerank        这一轮有没有重排
+```
+
+**`docs` 不看 `capture-content`**：它是"命中了哪几篇"，不是正文。关掉内容捕获（生产常见的合规
+要求）之后，这一条恰恰是唯一还能回答"排第一的是旧版制度还是当前合同"的东西。出处用的是
+`RagMetadata#citation`，与提示词里 `[1] 路径 第 N 段` 同一个拼法——trace 上的名字与模型
+引用的编号对得上，才谈得上回原文。
+
+**两路各一条 span 的理由**：融合分是 `0.7×向量 + 0.3×全文`，合完只剩一个数。"向量没召回到"
+要改切块与 embedding，"全文把不相关的顶上来"要改权重与停用词——两种病，一张药方治不了。
+一路挂了也产出 span（`failed=true` 加 `error.type`）：只留一行 WARN 的话，trace 上这一路是
+空白，读起来与"返回 0 条"一模一样。
+
+**向量库那条 span 来自框架**：`PgVectorStore` 建的时候必须传 `ObservationRegistry`，
+而 builder 的默认值是 `NOOP`——不传就一条都没有，且不报错。这件事已经犯过两次，判据写在
+`docs/design/pitfalls.md` 第十九条。

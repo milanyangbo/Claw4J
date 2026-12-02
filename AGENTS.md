@@ -287,6 +287,8 @@ spec，历史那几十份形状各异的照旧不追）。
   每条都靠 `claw4j.tool.calls{tool=…}` 计数回读判定，不看模型措辞。改了装配或能力层之后按它走一遍。
 - **动手改代码之前** → `docs/design/pitfalls.md`：**踩过的坑**。这几条现在的形状都正常，
   掉进去的现象又不报错，重犯一次要花同样的时间排查——这是**最该先读的一份**。
+  接 Spring AI 组件（ChatModel / EmbeddingModel / VectorStore / Tool）前先看第十九条：
+  不传 `ObservationRegistry` 就是 NOOP，这个错已经犯过两次。
 - **评审，或判断"这是缺陷还是已知状态"** → `docs/agents/review.md`：按什么顺序查、
   什么不该报（这个仓库的第一大类缺陷是"文档承诺比代码走得远"）；
   `docs/agents/guardrails.md`：已知偏差的清单与改红线怎么走。不看后者，已记账的偏差会被当成缺陷报出来。
