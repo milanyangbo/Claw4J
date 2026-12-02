@@ -83,9 +83,9 @@
 
 | 判什么 | 用例 | 先红的样子 | 状态 |
 | --- | --- | --- | --- |
-| local 模板绑定后确实往外导，且指向 4318 | `ObservabilityConfigBindingTest#localTemplateExportsToJaeger` | 模板里没有 observability 段，绑定后 `exporting()` 是 false | ✅ |
-| 默认 profile 绑完不往外导（生产不猜后端） | `ObservabilityConfigBindingTest#defaultProfileDoesNotExport` | 现在就是 false，这条是**守**：防止有人顺手把全局默认改成 true | ✅ |
-| local 模板里 Langfuse 开关是开的，但没给 key 时不导、且 `missing()` 点名缺哪两项；补上 key 才导 | `ObservabilityConfigBindingTest#localTemplateWantsLangfuseButNeedsKeys` | 没有段：`enabled()` 是 false，`missing()` 会说缺 `enabled` 而不是缺 key | ✅ |
+| 默认 profile 绑完就往 4318 导（原为「local 模板往外导」） | `ConfigDefaultsTest#observabilityExportsByDefault` | 当时 `enabled` 是 false，`exporting()` 为假 | ✅ |
+| ~~默认 profile 不往外导~~ 已被 ADR-0067 反过来 | `ObservabilityConfigBindingTest#defaultProfileExportsToLocalCollector` | —— | ⏳ |
+| Langfuse 开关开、没 key 不导且点名两项；补上 key 才导 | `ConfigDefaultsTest#langfuseOnByDefaultButNeedsKeys` / `ObservabilityConfigBindingTest#langfuseExportsOnceKeysAreGiven` | 当时没有段：`enabled()` 是 false，`missing()` 说缺 `enabled` 而不是缺 key | ✅ |
 | compose 里的 jaeger pin 在 `1.76.0`，不带 `latest` | `ObservabilityConfigBindingTest#composePinsJaegerWithoutLatest` | compose 里没有 jaeger 服务 | ✅ |
 
 复核：2026-12-02 `./scripts/verify.sh` 全绿（失败 0 / 错误 0 / 跳过 0）。
@@ -113,6 +113,11 @@
 
 ## 缺口
 
+- **「默认 profile 不往外导」那条守被 ADR-0067 翻掉了**（2026-12-02）：那份 ADR 把
+  `claw4j.observability.enabled` 的全局默认改成 true、`endpoint` 默认 `http://localhost:4318`。
+  本票当初的裁决是「本地开、全局不猜 collector 地址」，现在全局也猜了——代价是没 collector 的
+  机器会持续刷导出失败日志。用例改成 `ObservabilityConfigBindingTest#defaultProfileExportsToLocalCollector`，
+  判据的方向反了，不是回归。
 - **`logs-endpoint` 继续留空**：实测 Jaeger 的 `/v1/logs` 是 404，本票不碰，等真要用事件时再看。
 - **Langfuse 不进 compose**：`langfuse-lite` 是官方单进程实现（一个进程 + 一个 SQLite 文件，
   零运行时依赖），只发 npm / PyPI，README 明写 "No Docker"，没有镜像可写进 compose；
