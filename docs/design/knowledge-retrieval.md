@@ -567,7 +567,7 @@ HTTP 用 JDK 自带的 `java.net.http.HttpClient`，不用 `RestClient`：`claw4
 claw4j:
   rag:
     top-k: 10                         # 最终注入几段（TopKDocumentPostProcessor 在最后截断）
-    min-similarity: 0.5               # 只作用于向量那一路
+    min-similarity: 0.5               # 只作用于向量那一路；0 = 这一路不筛，越界启动失败
     chunk-size: 800                   # token，交给 SemanticTextSplitter
     hybrid:
       enabled: true                   # 关掉 = 只有向量
@@ -603,6 +603,7 @@ claw4j:
     answer:                           # 回答的范围约束，默认开
       enabled: true                   # 关 = 退回旧三条（"多条信息请整合"），做对照用
       instructions:                   # 空 = 内置六条；自定义不能含花括号（占位符）
+      low-score-floor: 0.6            # 最高分低于它 → "依据不足"那套；0 = 关；必须 > min-score
 
 ```
 
