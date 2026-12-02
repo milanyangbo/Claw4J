@@ -822,14 +822,5 @@ management:
     tags:
       # 每个指标都带这个标签：以后接了第二个服务，数据不会混在一起。
       application: claw4j
-    # 桶从代码里来，不在这个文件：`LlmContentObservationHandler` 的 serviceLevelObjectives
-    # （时长 0.01…60 秒、token 1…67108864），首字那条在 `ChatClientAgentPort`，同一套边界。
-    #
-    # **不要再在这里开 percentiles-histogram**：那会另外生成一套百分位桶并与 SLO 并集，
-    # 实测把一条时长指标撑到 285 个桶（上界到 4.2e18 秒，252 个桶在 60 秒以上），
-    # 于是 histogram_quantile 只落在一两个桶里，p95/p99 等于没算；两条 token 分布各 276 个桶。
-    # 只留 SLO 的话 Prometheus 照样发 `_bucket`（Micrometer 的 isPublishingHistogram 只要
-    # SLO 非空就为真），`histogram_quantile` 照常可用。
-    #
-    # 也不用配 percentiles：Prometheus 抓取**不读**客户端分位数，开了也一条 quantile 序列都不出。
-    # 为什么这么定见 docs/adr/0065。
+    # 桶由代码里的 serviceLevelObjectives 给，这里一条都不要配：percentiles-histogram 与
+    # percentiles 都会让桶数或分母失去意义。取舍见 docs/adr/0065。
