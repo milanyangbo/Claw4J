@@ -56,6 +56,8 @@ claw4j:
   # 白名单为空 → 每条命令都算未命中 → 每条都要批。
   # 嫌吵就配下面的 allow（命中前缀直接跑），或起实例时用 --claw4j.tools.exec.mode=full 临时放宽。
   tools:
+    # 本地要看全部工具（Bash、写文件都在）：默认的 messaging 只给"能问能查"，演示跑不起来。
+    profile: full
     exec:
       mode: ask
       # allow: [ls, cat, pwd]
@@ -82,30 +84,9 @@ claw4j:
       directory: ${user.home}/.claw4j/memory
       dream: true
 
-  # 知识库：本地有 pgvector 与 qwen key，所以打开。相对路径按启动目录解析，要从仓库根起。
-  rag:
-    enabled: true
-    directory: examples/knowledge
-
-  # ---- 观测：trace 往哪儿送 ----
-  # 两条出口并列，配了哪个用哪个；两个都配就各送一份，各有独立队列，一条挂掉不拖累另一条。
-  # 这里打开是本地的事：compose.yaml 里有 jaeger，带 local profile 跑应用时 Boot 会把它一起拉起，
-  # 所以不用另开终端、也不用再敲启动参数。生产的 collector 地址不可能猜，application.yml 里默认关。
-  observability:
-    enabled: true
-    # jaeger 的 OTLP HTTP 口（compose 里映射的 4318）。不走 gRPC。
-    endpoint: http://localhost:4318
-
-    # Langfuse：人读的视图（每轮的输入输出、工具调用、耗时摊在一起）。开关开着，但要两个 key。
-    # key 只从环境变量来，写在这份 yml 旁边的 .env 里（`.env.example` 有这两个空键）。
-    #   - 本地试跑用 langfuse-lite，它不校验 key，随便填能通：npx -y langfuse-lite serve
-    #   - 连自托管或云端要换成真的，否则 401
-    #   - 不填则这一条出口不建，启动日志里会点名缺哪一项（不是静默跳过）
-    langfuse:
-      enabled: true
-      endpoint: http://localhost:3000
-      public-key: ${LANGFUSE_PUBLIC_KEY:}
-      secret-key: ${LANGFUSE_SECRET_KEY:}
+  # 知识库与观测都不用在这里写：application.yml 里默认就开着——目录 examples/knowledge、
+  # trace 送 localhost:4318、Langfuse 送 localhost:3000（两个 key 从仓库根的 .env 读，
+  # `.env.example` 里有这两个空键；本地试跑用 `npx -y langfuse-lite serve`，它不校验 key）。
 
   # 技能：目录里每份 SKILL.md 是一个技能。模型先看到名字与一句话，需要时再取正文。
   skills:

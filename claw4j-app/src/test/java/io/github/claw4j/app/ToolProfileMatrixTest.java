@@ -45,6 +45,14 @@ class ToolProfileMatrixTest {
     static void guardWords(DynamicPropertyRegistry registry) {
         registry.add("claw4j.guard.sensitive-words-file",
                 () -> ExamplesSubagentsTest.repositoryFile("examples/guard/sensitive-words.txt").toString());
+        // 这条用例只看工具画像：知识库默认开着会去建向量库，而这里没有 embedding 模型。
+        // 测试侧显式关掉，不动全局默认（ADR-0067 的代价：默认全开，缺依赖的用例自己声明不要）。
+        registry.add("claw4j.rag.enabled", () -> "false");
+        // 沙箱默认 all 会去拉 alpine:3；单测不该依赖能连上 Docker Hub。
+        registry.add("claw4j.tools.sandbox.mode", () -> "off");
+        // 这一组要拿"全部工具"当输入再按画像切，所以清单本身必须是全的：
+        // 全局默认已改成 messaging（Bash / Write 压根不装配）。
+        registry.add("claw4j.tools.profile", () -> "full");
     }
 
     @Autowired

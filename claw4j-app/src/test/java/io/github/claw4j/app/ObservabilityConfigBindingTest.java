@@ -106,48 +106,24 @@ class ObservabilityConfigBindingTest {
     }
 
     @Test
-    @DisplayName("local 模板默认把 trace 导到 4318：带 local profile 起来就有后端（ADR-0064）")
-    void localTemplateExportsToJaeger() {
-        ObservabilityProperties properties = bind(load("application-local.yml.example"));
+    @DisplayName("默认 profile 就往本机 4318 导：不带参数起来也有 trace（ADR-0067）")
+    void defaultProfileExportsToLocalCollector() {
+        ObservabilityProperties properties = bind(ENV);
 
         assertThat(properties.enabled())
-                .as("模板里没开的话，Jaeger 起着也永远是空的——那正是这一条要修的旧症状")
+                .as("默认关的话，装好的观测等于没有——这一条原来是 ADR-0064 的「守」，已被 ADR-0067 翻过来")
                 .isTrue();
         assertThat(properties.exporting()).isTrue();
         assertThat(properties.tracesEndpoint())
-                .as("指向 compose 里那个 jaeger 的 OTLP HTTP 口")
+                .as("指向 compose 里那个 jaeger 的 OTLP HTTP 口；没有 collector 的机器会持续报导出失败")
                 .isEqualTo("http://localhost:4318/v1/traces");
     }
 
     @Test
-    @DisplayName("默认 profile 不往外导：生产部署的 collector 地址不猜")
-    void defaultProfileDoesNotExport() {
-        ObservabilityProperties properties = bind(ENV);
-
-        assertThat(properties.enabled())
-                .as("这条是守：默认打开落在 local，不许有人顺手把全局改成 true——"
-                        + "那等于给每个生产部署埋一个连不上的出口")
-                .isFalse();
-        assertThat(properties.exporting()).isFalse();
-    }
-
-    @Test
-    @DisplayName("local 模板里 Langfuse 开关是开的，但没 key 就不导、且说得缺哪两项")
-    void localTemplateWantsLangfuseButNeedsKeys() {
-        ObservabilityProperties withoutKeys = bind(load("application-local.yml.example"));
-
-        assertThat(withoutKeys.langfuse().enabled())
-                .as("开关默认开着：缺的是凭据，这两件事要分得开")
-                .isTrue();
-        assertThat(withoutKeys.langfuse().exporting())
-                .as("没有 key 就不导——真 Langfuse 会回 401，而 exporter 的失败只留一行日志")
-                .isFalse();
-        assertThat(withoutKeys.langfuse().missing())
-                .as("要能点名缺什么，否则只能自己翻四个配置项")
-                .isEqualTo("public-key、secret-key");
-
+    @DisplayName("Langfuse 补上两个 key 才真的导，且认证头是 Basic")
+    void langfuseExportsOnceKeysAreGiven() {
         // .env 里补上两个 key 之后才真的导（模拟环境变量，不是改 yml）
-        ConfigurableEnvironment withKeys = load("application-local.yml.example");
+        ConfigurableEnvironment withKeys = load();
         withKeys.getPropertySources().addFirst(new MapPropertySource("test-env", Map.of(
                 "LANGFUSE_PUBLIC_KEY", "pk-test",
                 "LANGFUSE_SECRET_KEY", "secret-test")));

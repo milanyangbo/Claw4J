@@ -23,6 +23,9 @@ import java.util.List;
 @ConfigurationProperties("claw4j.tools.elevated")
 public record ElevatedProperties(Boolean enabled, List<String> allowFrom, Duration ttl) {
 
+    /** 名单里的通配：显式写下的"谁都行"，与空名单（没配）严格区分。 */
+    public static final String ANY_USER = "*";
+
     /** 默认有效期。给一个有限的时长是这条命令的一半安全性：忘了关不会变成永久。 */
     public static final long DEFAULT_TTL_MINUTES = 30;
 
@@ -47,10 +50,15 @@ public record ElevatedProperties(Boolean enabled, List<String> allowFrom, Durati
      * <p>两件事都要成立：部署开着，且他在名单里。名单为空时返回 {@code false}——
      * "没配"在权限这件事上只能是"不许"。
      *
+     * <p>名单里的 {@link #ANY_USER} 是**显式通配**，谁都放行：与
+     * {@code claw4j.channel.*.users} 的 {@code "*"} 同一含义。它与空名单必须能分开——
+     * 空是"没配"，{@code "*"} 是"配了，就是谁都行"。
+     *
      * @param userId 发送者标识，可以为 {@code null}
      * @return 允许为 {@code true}
      */
     public boolean allows(String userId) {
-        return enabled && userId != null && !userId.isBlank() && allowFrom.contains(userId);
+        return enabled && userId != null && !userId.isBlank()
+                && (allowFrom.contains(ANY_USER) || allowFrom.contains(userId));
     }
 }

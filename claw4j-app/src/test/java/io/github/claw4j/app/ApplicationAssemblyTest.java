@@ -216,6 +216,15 @@ class ApplicationAssemblyTest {
         // per-channel-peer：默认的 main 会把三个人的私聊并成一段，SessionBoundaryCheck 直接拒绝启动
         // （ADR-0032）。这条不是为了让用例通过而加的补丁——它就是"多人可及的部署该怎么配"的示范。
         registry.add("claw4j.advisor.session.dm-scope", () -> SessionScopeProperties.DM_PER_CHANNEL_PEER);
+        // 同理，召回范围收到 self：默认的 all 能让任何人召回别人的会话，多人可及的部署里
+        // SessionVisibilityGuard 会直接拒绝启动（ADR-0066 票 05）。这两条一起构成"多人部署怎么配"的示范。
+        registry.add("claw4j.tools.sessions.visibility", () -> "self");
+        // 沙箱默认 all 会去拉 alpine:3；这份装配验的是通道与工具清单，不该依赖 Docker Hub 能连上。
+        registry.add("claw4j.tools.sandbox.mode", () -> "off");
+        // 知识库默认开，但这份装配没有 embedding 模型；工具清单要全的（Bash / Write 在），
+        // 所以画像显式给 full。三条都是"测试声明自己要什么"，不是把默认值改回去（ADR-0067）。
+        registry.add("claw4j.rag.enabled", () -> "false");
+        registry.add("claw4j.tools.profile", () -> "full");
     }
 
     @LocalServerPort

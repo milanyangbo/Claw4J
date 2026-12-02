@@ -1,4 +1,5 @@
-# Claw4J 默认配置：不装数据库也能启动。模型凭据必须配，一个都没有会启动失败。
+# Claw4J 默认配置：能力默认全开，缺依赖就起不来（库、文档目录、Docker）。
+# 要在没有这些依赖的机器上跑，按各段旁边的说明显式关掉。模型凭据必须配，一个都没有会启动失败。
 # 想本地带库、示例与全部能力，用 local profile（照着 application-local.yml.example 复制一份）。
 #
 # 凭据两种写法：
@@ -108,9 +109,9 @@ claw4j:
   # 两个数管的是两件事：一个人一个窗口能用多少 token、整机同时跑多少轮。
   # 都写 0 = 不限：这两个数取决于合同与部署，拍一个默认值会让第一天上线的用户撞线。
   quota:
-    # 每个用户每个额度窗口的 token 上限。默认 0 = 不限，要限就按合同给——
-    # 200000 是"一天几十轮正常对话"的量级，够用又不至于一次重试风暴就把配额刷爆。
-    tokens-per-user-per-day: ${CLAW4J_QUOTA_TOKENS_PER_USER_PER_DAY:0}
+    # 每个用户每个额度窗口的 token 上限。默认 200000 = "一天几十轮正常对话"的量级；
+    # 写 0 才是显式不限（按合同给无限额的部署才这么配）。
+    tokens-per-user-per-day: ${CLAW4J_QUOTA_TOKENS_PER_USER_PER_DAY:200000}
     # 整机同时在跑的轮数。32 与流式池的 maxPoolSize 同数：池已经允许 32 条在跑，
     # 这道闸不该比它更松。满了回"现在有点忙"，不排队（排队会把过载变成超时）。
     max-concurrent-turns: ${CLAW4J_QUOTA_MAX_CONCURRENT_TURNS:32}
@@ -123,9 +124,9 @@ claw4j:
   # ---- 提示词存档（ADR-0063）----
   # span 上的 claw4j.prompt 截在 4000 字符，开 RAG 的一轮必然超过它，中间那截就没了。
   # 打开这一层，被截断的整份提示词会按执行编号落一张表，按 trace 就能取回"模型当时看到了什么"。
-  # **默认关**：表里存的是业务正文，要不要存由部署按合规要求说。
+  # 默认开：表里存的是业务正文，不符合合规要求的部署显式关掉。
   prompt-archive:
-    enabled: ${CLAW4J_PROMPT_ARCHIVE_ENABLED:false}
+    enabled: ${CLAW4J_PROMPT_ARCHIVE_ENABLED:true}
     # 保留期与行数上限默认与审计同口径（30 天 / 10 万行）。改坏就起不来：
     # 非正数意味着"永远不清"，而那张表只会一直长。
     retention: ${CLAW4J_PROMPT_ARCHIVE_RETENTION:P30D}
@@ -423,9 +424,11 @@ claw4j:
   #   minimal    地基：检索、问人、读自己状态、回忆本会话、记计划
   #   messaging  能问能查、碰不到机器：地基 + 业务模块与 MCP
   #   coding     开发助手：能跑命令、改文件、出网，还有定时任务、子 Agent、技能
-  #   full       不限（默认；升级前后清单一样）
+  #   full       不限
   tools:
-    profile: ${CLAW4J_TOOLS_PROFILE:full}
+    profile: ${CLAW4J_TOOLS_PROFILE:messaging}
+    # 默认 messaging：能问能查、碰不到机器。要跑命令或改文件的部署显式升到 coding / full；
+    # 只多要一样时用下面的 alsoAllow（例如 messaging + alsoAllow: [Bash]）。
     # 白名单：只能在所选画像之内收窄（画像就是上面四档之一）。写了画像里没有的工具不生效，
     # 启动日志会告警。
     # 支持简写 group:*（group:fs / group:runtime / group:web / group:agents /
@@ -475,9 +478,9 @@ claw4j:
     #     allowlist 只跑白名单，未命中直接拒（不给人点按钮的机会）
     #     ask       白名单命中就跑，未命中问人
     #     auto      同上，但未命中先问复核器；没有复核器时等同 ask
-    #     full      不判白名单、不批（默认）
+    #     full      不判白名单、不批
     exec:
-      mode: ${CLAW4J_EXEC_MODE:full}
+      mode: ${CLAW4J_EXEC_MODE:ask}
       # 在哪台机器上跑：auto / gateway / sandbox / node。
       # 本应用既是控制面也是执行面，所以 auto 与 gateway 都是本机。
       # sandbox 要容器，node 要多宿主（都没有）——配了会启动失败，不静默回落。
@@ -495,24 +498,24 @@ claw4j:
       allow: []
 
     # ---- 提权：会话里临时放宽（/elevated）----
-    # off（默认）按 sandbox 与 exec 的配置跑，审批照常。
-    # on / ask：这一段跑到沙箱外，审批照旧。
-    # full：这一段跳过审批。只在当前这段对话里有效，重启即失效。
-    # 名单空 = 谁都不许：权限这件事上"没配"只能是"不许"。
+    # 默认开，名单是显式通配 `*`：谁都能对自己这一段对话提权。
+    # on / ask：这一段跑到沙箱外，审批照旧。full：这一段跳过审批。
+    # 提权是**会话级**的，重启即失效；`ttl` 到点自动回 off。
+    # 名单里的 `*` 是显式通配（谁都行），与空名单（谁都不许）严格区分。
     elevated:
-      enabled: ${CLAW4J_ELEVATED_ENABLED:false}
-      allow-from: []
+      enabled: ${CLAW4J_ELEVATED_ENABLED:true}
+      allow-from: ["*"]
       # 一次提权多久失效。到点自动回到 off，忘了关也不会变成永久。
       ttl: 30m
 
     # ---- 沙箱：命令跑在宿主里，还是跑在容器里 ----
-    # 默认 off，与没有这一层时逐字节一致。打开后命令进容器。
-    # 探不通 docker 会启动失败，不会悄悄回落到宿主——那样你以为有隔离，其实没有。
+    # 默认 all：命令进容器。探不通 docker 会启动失败，不会悄悄回落到宿主——那样你以为有隔离，
+    # 其实没有。没有 Docker 的部署配 off（那时命令跑在宿主，靠 exec.mode 拦）。
     # 执行完全交给库（托管容器、后台句柄、超时杀 PID、退出回收）。
     sandbox:
       # off / all。non-main（"主对话留宿主、其余进容器"）还没接上，配了启动失败。
       # 要与 exec.host 对得上：host=sandbox 而这里 off，启动即失败。
-      mode: ${CLAW4J_SANDBOX_MODE:off}
+      mode: ${CLAW4J_SANDBOX_MODE:all}
       # docker；ssh 还没实现，配了启动失败（留一个配了不生效的取值更坏）。
       backend: ${CLAW4J_SANDBOX_BACKEND:docker}
       # ro / rw / none。目前不生效：挂载由库管理，只支持读写。配了会在启动日志里说明。
@@ -533,7 +536,9 @@ claw4j:
     files:
       # 同 exec：默认是启动时的目录，别写 "."。
       directory: ${CLAW4J_FILES_DIRECTORY:${claw4j.launch-directory:.}}
-      write-enabled: ${CLAW4J_FILES_WRITE_ENABLED:false}
+      # 写默认开：路径仍限制在 directory 里（`..` 与软链接跳出去会被拒），但目录内可覆盖可删。
+      # 不想让模型改磁盘的部署配 false。
+      write-enabled: ${CLAW4J_FILES_WRITE_ENABLED:true}
 
     # ---- 联网：WebFetch（不要 key）与 WebSearch（要 key）----
     # 搜索没 key 就不装配，不做"装了但调不通"。
@@ -557,12 +562,13 @@ claw4j:
       visibility: ${CLAW4J_SESSION_VISIBILITY:all}
 
   # ---- 知识库：按文档回答问题，答案带出处 ----
-  # 默认关：它要一份文档目录和一次 embedding 调用。开着就必须能用——
-  # 缺目录、目录空、算不出向量都是启动失败，不给你一个"每次都说没有资料"的空库。
+  # 默认开：开着就必须能用——缺目录、目录空、算不出向量都是启动失败，不给你一个"每次都说
+  # 没有资料"的空库。没有资料可用的部署显式关掉（CLAW4J_RAG_ENABLED=false）。
   rag:
-    enabled: ${CLAW4J_RAG_ENABLED:false}
-    # 文档目录，递归找 .md / .txt。启动后同步一次，按内容哈希跳过没变的；文件删了块跟着删。
-    directory: ${CLAW4J_RAG_DIRECTORY:}
+    enabled: ${CLAW4J_RAG_ENABLED:true}
+    # 文档目录，递归找 .md / .txt。相对路径按**启动目录**解析（要从仓库根起）；
+    # 部署时必须覆盖成自己的目录，否则起不来。
+    directory: ${CLAW4J_RAG_DIRECTORY:examples/knowledge}
     # 最终给模型几段（最后一步截断），与下面"每路召回多少"是两件事。
     top-k: ${CLAW4J_RAG_TOP_K:10}
     # 相似度下限（只作用于向量那一路）。出处：OpenAI embeddings 的余弦区间
@@ -696,12 +702,13 @@ claw4j:
       # 配 0 = 显式关掉这一档。
       low-score-floor: ${CLAW4J_RAG_ANSWER_LOW_SCORE_FLOOR:0.6}
 
-  # ---- 链路追踪：默认一段都不导 ----
-  # 关着时不起线程、不留 exporter。开了却没配 endpoint 也一条不导，启动日志会点名缺哪项。
+  # ---- 链路追踪：默认就往外导 ----
+  # 默认指向本机 4318（compose 里那个 jaeger）。没起后端时会持续刷导出失败日志——
+  # 这是"默认打开"的代价，不想看就显式关掉。
   observability:
-    enabled: ${CLAW4J_OBSERVABILITY_ENABLED:false}
+    enabled: ${CLAW4J_OBSERVABILITY_ENABLED:true}
     # OTLP 的 HTTP 地址，例如 http://localhost:4318（带 /v1/traces 也认）。不走 gRPC。
-    endpoint: ${OTLP_ENDPOINT:}
+    endpoint: ${OTLP_ENDPOINT:http://localhost:4318}
     service-name: ${OTEL_SERVICE_NAME:claw4j}
     # 采样比例。
     sample-ratio: 1.0
@@ -726,7 +733,7 @@ claw4j:
     # 真 Langfuse 会回 401，而 exporter 的失败只留一行日志，「以为接上了、其实一条没到」最难查。
     # langfuse-lite（本地试跑用）不校验 key，随便填即可：npx -y langfuse-lite serve
     langfuse:
-      enabled: ${LANGFUSE_ENABLED:false}
+      enabled: ${LANGFUSE_ENABLED:true}
       # 基地址。自托管与 langfuse-lite 都是 http://localhost:3000；云端是 https://cloud.langfuse.com。
       # 摄取路径 /api/public/otel/v1/traces 由程序拼，不要在这里写（写全了也认）。
       endpoint: ${LANGFUSE_HOST:http://localhost:3000}
