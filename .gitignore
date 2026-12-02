@@ -16,6 +16,9 @@ scheduled_tasks.json
 .env
 *.local
 
+# langfuse-lite 的 SQLite 库：本地试跑时 trace 落在它里面，是运行产物
+.langfuse/
+
 # 工作日志与本地工具状态：是过程记录，不是项目产物
 .workbuddy/
 

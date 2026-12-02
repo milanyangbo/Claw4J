@@ -11,6 +11,7 @@
 # 镜像名可被环境变量覆盖，方便在国内网络下改用镜像站而不必改这个文件：
 #   CLAW4J_POSTGRES_IMAGE=docker.m.daocloud.io/pgvector/pgvector:pg16
 #   CLAW4J_REDIS_IMAGE=docker.m.daocloud.io/redis/redis-stack-server:latest
+#   CLAW4J_JAEGER_IMAGE=docker.m.daocloud.io/jaegertracing/all-in-one:1.76.0
 # 也可以写进仓库根的 .env（已被 .gitignore 忽略）。
 
 services:
@@ -52,6 +53,23 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # 看 trace 的后端。带 local profile 跑应用时 Boot 会把它一起拉起来（application-local.yml 里
+  # 开着 spring.docker.compose），所以「默认打开」就是一条 --spring.profiles.active=local，
+  # 不用另开终端。
+  #
+  # 版本钉在 1.76.0，两个理由：① 它就是手上那个容器的 digest（sha256:ab6f1a1f0fb4…），换标签等于换
+  # 后端；② 文档里的查询脚本按 /api/traces 写，换 v2 之后这条路径是 404（v2 是 /api/v3/*）。
+  # v1 已于 2025-12-31 EOL、不再有安全补丁，这条代价由 ADR-0064 明确接受：它只绑本机端口、
+  # 只收本机应用发来的 trace。要让 Jaeger 对外可见时再换 v2。
+  jaeger:
+    image: ${CLAW4J_JAEGER_IMAGE:-jaegertracing/all-in-one:1.76.0}
+    container_name: claw4j-jaeger
+    ports:
+      - "16686:16686"   # UI
+      - "4318:4318"     # OTLP HTTP，应用往这里发 trace
+    # 不加 healthcheck，也不给应用加 depends_on：观测不是业务的前置条件。collector 不在时业务
+    # 该照常跑——导不出去时 OTel 自己会持续打日志，那是可见的失败，不是静默。
 
 volumes:
   claw4j-postgres-data:
