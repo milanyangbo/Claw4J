@@ -1152,9 +1152,11 @@ for t in json.load(sys.stdin)["data"]:
 
 ### L1 链路形状：一轮问答就是一棵树
 
-- **判据**：一轮纯问答是 13 个 span（开 RAG 14 个），带工具的一轮 25–32 个。骨架自上而下：
-  `http post /api/chat → spring_ai chat_client → 七个 advisor（safe_guard / session_memory / agent_context / principal_memory / principal_dream / pii_redaction / [retrieval_augmentation] / disclosure_tool_calling）→ 每调一次模型一组（interrupt → simple_logger → call → chat <模型>）→ 每次工具一条 execute_tool <工具>（MCP 的下面再挂 mcp <server>）`。**advisor 与工具各自有名字**是要点：否则看不出这一轮调了几次模型、谁在什么时候被调。
-- **坑**：条数随开关与工具次数变（关记忆少几条、RAG 关掉少 `retrieval_augmentation` 与 `claw4j.rag.retrieve`、工具调三次就多三条 `execute_tool`），判据是「那串 advisor 都在、模型与工具在对应的位置」，不是死认条数。导出是批量的，发完等 5–8 秒再查，早了 trace 还没发出去。
+- **判据**：一轮纯问答 **34 个 span**（RAG 开），带工具的一轮 **45 个**，流式一轮 **29 个**。条数的大头是 embedding——纯问答那轮有 **14 条 `embedding text-embedding-v4`**（语义缓存比候选、记忆索引、工具检索各要算一遍），真正的骨架只有二十来个，别拿总数去对。
+  骨架自上而下：`http post /api/chat → spring_ai chat_client → 13 个 advisor → 每调一次模型一组（interrupt → simple_logger → call → chat <模型>）→ 每次工具一条 execute_tool <工具>（MCP 的下面再挂 mcp <server>）`。
+  13 个 advisor 按 `spring.ai.advisor.order` 从外到内：`safe_guard / session_memory / agent_context / principal_memory / principal_dream / pii_redaction / citation_guard / retrieval_augmentation / semantic_cache / disclosure_tool_calling / interrupt / simple_logger / call`（最后那条 `call` 是 CallAdvisor 的 span 名）。完整清单读 `spring_ai chat_client` 上的 `spring.ai.chat.client.advisors` 数组——那是框架真装的那一串，比按 span 名字数更权威。
+  **advisor 与工具各自有名字**是要点：否则看不出这一轮调了几次模型、谁在什么时候被调。
+- **坑**：条数随开关与工具次数变（关记忆少几条、RAG 关掉少 `retrieval_augmentation` / `claw4j.rag.retrieve` / 两条 `lane.*` / `pg_vector query`、工具调三次就多三条 `execute_tool`、每次模型调用还会多几条 `embedding`），判据是「那串 advisor 都在、模型与工具在对应的位置」，不是死认条数。导出是批量的，发完等 5–8 秒再查，早了 trace 还没发出去。
 
 ### L2 用户原话与这一轮的编号：挂在应用侧最外层 span 上
 
@@ -1165,12 +1167,12 @@ for t in json.load(sys.stdin)["data"]:
 ### L3 完整提示词：`chat <模型>` 上那一条
 
 - **判据**：最内层 `chat <模型名>` 有 `claw4j.prompt`，开头是 `[SYSTEM] # 你是谁…`（人设），末尾能看见工具清单与「需要的工具不在清单里就自己再检索一次」那句。同一条还挂着 `claw4j.prompt.chars`（**截断前的真实字符数**）与 `claw4j.prompt.messages` / `claw4j.prompt.history_messages`（见 L8）。
-- **截断**：超 4000 字符时**留头 1200 + 尾 2600**，中间写「省略 N 字符」，结尾注明全文多长（实测截断后是 3832 字符、真实 7527–8602 字符）。只留头会先切掉提问：RAG 片段与历史都排在它前面，一超上限先没的就是「这次问了什么」。
+- **截断**：超 4000 字符时**留头 1200 + 尾 2600**，中间写「省略 N 字符」，结尾注明全文多长（实测截断后 3832 字符；`claw4j.prompt.chars` 报的是**截断前**的真实值，实测见过 7247 / 7527 / 8602）。**没超 4000 就不截**，那时 `prompt` 是全文——本轮 3179 就是这种，别把"看起来不长"当成被截过。只留头会先切掉提问：RAG 片段与历史都排在它前面，一超上限先没的就是「这次问了什么」。
 - **用处**：「为什么模型没检索工具」到这一步就是二选一：提示词里根本没写，还是写了它没照做。
 
 ### L4 这一轮披露了哪些工具 + token
 
-- **判据**：最内层 `chat <模型名>` 上 `spring.ai.model.request.tool.names`（实测十来个：`toolSearchTool` + 常驻 5 个 + 记忆 6 个）、`gen_ai.usage.input_tokens` / `output_tokens` / `total_tokens`、`gen_ai.request.model`。
+- **判据**：最内层 `chat <模型名>` 上 `spring.ai.model.request.tool.names`（实测 12 个：`toolSearchTool`、`Read` / `Grep` / `Glob`、记忆那组 `MemoryView` / `MemoryInsert` / `MemoryCreate` / `MemoryStrReplace` / `MemoryRename` / `MemoryDelete`、`TodoWrite`、`AskUserQuestionTool`）、`gen_ai.usage.input_tokens` / `output_tokens` / `total_tokens`、`gen_ai.request.model`。同一条还有 `claw4j.tools.digest`（工具清单排序后的 SHA-256 前 16 位）——清单变了它会变，`service.version` 变不了，想回答"两次回答不一样是不是因为给了不同工具"就看它。
 - **与 L3 对着看**：prompt 里的目录是「写给模型看的字」，`tool.names` 是「框架真发出去的函数清单」；两者不一致＝披露层与提示词脱节。
 - **坑**：`tool.names` 不是检索结果。要看「检索命中了谁」去 `claw4j.tool.search.calls` 和 `工具检索 hybrid` 那行（B8），别拿这个数组当候选数。
 
@@ -1191,13 +1193,14 @@ grep -oE "\[[0-9a-f]{32},[0-9a-f]{16}\]" /tmp/claw4j.log | tail -3
 
 ### L7 关掉观测：一个 span 都不发
 
-- **判据**：去掉那两个参数再起，启动日志里没有 `Spring AI 的 observation 已接到 OTel`，所有日志行是 `[,]`，对话照常。
-- **用处**：这条验的是**开关**，不是链路。默认关，所以「trace 里什么都没有」第一件要确认的就是这两个参数给没给。
-- **怎么确认装上没装上**：启动日志里 `Spring AI 的 observation 已接到 OTel（bridge …）` 这一行，**必须出现在 `MCP server 状态：…` 之前**——反了就说明握手那几条 span 已经丢了（装上 handler 的时机在注册表创建时，见 L9 最后一条坑）。
+- **判据**：把 `claw4j.observability.enabled` 显式关掉再起（`local` profile 里它默认是开的，所以要显式关，不是"不加参数"），启动日志里没有 `Spring AI 的 observation 已接到 OTel`，日志行全是 `[,]`，对话照常。
+- **用处**：这条验的是**开关**，不是链路。全局默认关、`local` 默认开，所以「trace 里什么都没有」第一件要确认的是这个开关在当前 profile 下打开没有。
+- **怎么确认装上没装上**：启动日志里 `Spring AI 的 observation 已接到 OTel（bridge 1.5.6）：registry=… handler 3 个，出口 控制台 + 通用 OTLP + Langfuse（内容捕获 开，Langfuse 属性映射 开）` 这一行，**必须出现在 `MCP server 状态：…` 之前**——反了就说明握手那几条 span 已经丢了（装上 handler 的时机在注册表创建时，见 L9 最后一条坑）。这一行的"出口"那段同时回答了建了几条出口、内容捕获是什么值。
+- **坑**：观测正常开着时日志里**一样有一堆 `[,]`**（实测一轮问答有 159 行）。那些是 span 结束之后打的收尾日志，见 L6——别拿"有 `[,]`"当成观测没开，要看有没有 `[traceId,spanId]` 的行。
 
 ### L8 RAG 与 session：注入了什么、带了几条
 
-开 RAG 起实例（`--claw4j.rag.enabled=true --claw4j.rag.directory=examples/knowledge`），一轮问答里：
+`local` profile 里 RAG 已经开着（`claw4j.rag.enabled` + `directory: examples/knowledge`），一轮问答里：
 
 - **RAG 注入的内容**：`claw4j.prompt` 里能看到 `<EXTERNAL_UNTRUSTED_CONTENT id="…">` 包着 `Source: Knowledge`，下面逐条 `[1] refund-process.md 第 1 段`＋正文。文档名、段号、正文都在，**判据就是这几行在不在**。不在时**别急着怪 `min-similarity`**（它只管向量那一路），按下面三个数分开看。
 - **RAG 检索过程**：`retrieval_augmentation` 下面有一条 `claw4j.rag.retrieve`（实测 0.4–1.1 秒），挂着
@@ -1206,10 +1209,18 @@ grep -oE "\[[0-9a-f]{32},[0-9a-f]{16}\]" /tmp/claw4j.log | tail -3
   （前几段分数，看分布不看单点）、`claw4j.rag.docs`（前几段是「谁」：`文件名 第 N 段@分数`）、
   `claw4j.rag.index`（索引是哪一版：`READY/440@时间`）、`claw4j.rag.injected_chars`、
   `claw4j.rag.top_k`、`claw4j.rag.rerank`。三个数的读法见 B6.4。
+  实测一轮的完整样子：`recalled=32` → `candidates=1` → `injected=1`，`docs` 只剩
+  `after-sales.md 第 2 段@0.75`，`top_score=0.7471`，`injected_chars=749`，`rerank=true`。
+  **32 条召回被剔到 1 条**就是 `min-score`（默认 0.5）在起作用——看到 `candidates` 远小于
+  `recalled` 不是漏召回，是分数不够的被扔了。
 - **两路召回**：同一条 trace 里还有 `claw4j.rag.lane.vector` 与 `claw4j.rag.lane.keyword`，
   各带 `hits`（这一路几条）、`top_score`、`failed`。看「向量没召回到」还是「全文把不相关的顶上来」
   就看这两条；没开混合检索时只有 vector 那一条。
-- **向量查询**：再往下一层是 `db.vector.client.operation`（框架产出），记这次向量查询的耗时与条数。
+- **向量查询**：`claw4j.rag.lane.vector` 底下再挂一层 `pg_vector query`（框架产出），属性是
+  `db.system` / `db.namespace`（schema）/ `db.collection.name` / `db.operation.name` /
+  `db.vector.query.top_k` / `db.vector.query.similarity_threshold` / `db.search.similarity_metric` /
+  `db.vector.dimension_count`。**没有一条叫 `db.vector.client.operation` 的 span**——按那个名字去找，
+  会得出"向量检索没接上观测"的错误结论。
 - **坑**：`top_score` 是**重排分**，开了 `rerank.min-score`（默认 0.5）之后它不可能低于 0.5——
   低于 0.5 的段已经被剔掉了。看到 0.3 这种数只有两种可能：重排走了 fallback（那一次没写回分数，
   属性里的数是融合分），或者 min-score 被显式配成了 0。
@@ -1221,7 +1232,7 @@ grep -oE "\[[0-9a-f]{32},[0-9a-f]{16}\]" /tmp/claw4j.log | tail -3
 - **判据（本地工具）**：`execute_tool query-sales` 上除了框架的 `spring.ai.tool.call.id` / `definition.name` / `definition.schema`，还有 `claw4j.tool.arguments`（模型给的那串 JSON，实测 385 字符）、`claw4j.tool.result`（工具返回，实测 60 字符）与 `claw4j.tool.outcome`（`ok` / `error`）。**这几种必须分开记**：模型说"我查了"、工具其实回了空——空返回也是一条证据（属性是空串，不是没有属性）。
 - **判据（工具失败）**：失败必须让 span 变成 `status=ERROR` 且带 `error.type`，否则「按错误过滤」永远空。实测读一个越界路径：`execute_tool -read` 是 `status=ERROR`、`outcome=error`、`error.type=ToolReportedError`。
   **两条失败通道都要认**：① 抛异常——被框架的 `ToolExecutionExceptionProcessor` 吞成一条工具结果，观察本身不出错，靠 `MeteredToolCallback` 往 context 记一笔；② 文本——Spring AI 自带的工具（`Read` 等）不抛异常，直接返回 `Error: …` 字符串。**只看异常会把这类失败记成成功**（早先就是这样）。
-- **判据（MCP 工具）**：`execute_tool weather_forecast` 下面多一条 `mcp <server>` 子 span（实测 `mcp weather`，5.9 秒），挂 `claw4j.mcp.server` / `claw4j.mcp.tool` / `claw4j.mcp.outcome`（`ok` / `error` / `transport_error`）/ `claw4j.mcp.result_chars`。它分的是「慢在模型、慢在传输、还是慢在对端」——外层 `execute_tool` 分不出来。
+- **判据（MCP 工具）**：`execute_tool weather_now` 下面多一条 `mcp <server>` 子 span（实测 `mcp weather`，7171ms），挂 `claw4j.mcp.server` / `claw4j.mcp.tool` / `claw4j.mcp.outcome`（`ok` / `error` / `transport_error`）/ `claw4j.mcp.result_chars`。它分的是「慢在模型、慢在传输、还是慢在对端」——外层 `execute_tool` 分不出来。**调的是哪个工具由模型选**：问"现在天气"它选 `weather_now`，问"周末要不要带伞"可能选 `weather_forecast`，别把某个名字写死进判据。
 - **判据（MCP 握手）**：**启动期就有**。起实例后每个 server 一条 `mcp connect <server>`（`claw4j.mcp.phase=startup`、`claw4j.mcp.outcome=up`、`claw4j.mcp.tools=3`，耗时几十到两百毫秒）；连不上时 `outcome=unreachable` 并把失败挂成 span 的 error，重连时 `phase=retry` 且 `claw4j.mcp.retry` 是第几次。**E1 的 DOWN→UP 现在不看日志也能看**。
 - **坑**：
   - 工具名在 span 名里是**烤串式**（`execute_tool query-sales`），与 `definition.name`（`querySales`）不同——按名字 grep span 时别拿驼峰去找。
@@ -1237,12 +1248,13 @@ curl -s --noproxy '*' 'localhost:9090/actuator/metrics/gen_ai.client.inference.u
 curl -s --noproxy '*' 'localhost:9090/actuator/metrics/gen_ai.client.inference.usage.output_tokens'
 ```
 
-- **token 直方图**：`gen_ai.client.inference.usage.input_tokens` / `output_tokens` 必须有数，标签是
-  `gen_ai.request.model`，**名字按 OTel GenAI 约定**，现成的看板能直接认。自家 `claw4j.model.tokens`
-  仍在（`kind=prompt|completion|cache-read`），两者不替代：一个算钱、一个做熔断。
+- **两个 token 指标，分工不同**：`gen_ai.client.inference.usage.input_tokens` / `output_tokens` 是**累计计数**（只有 COUNT，实测 43303），回答「一共用了多少」；`gen_ai.client.inference.operation.input_tokens` / `output_tokens` 是**分布**（COUNT + TOTAL，实测 5 次共 43303），回答「单次多长」。**别拿前者当直方图找 P95**——它没有桶。
+  两者的标签都是 `gen_ai.request.model` / `gen_ai.token.modality` / `gen_ai.operation.name` / `gen_ai.provider.name`，名字按 OTel GenAI 约定，现成的看板能直接认。
+  自家 `claw4j.model.tokens` 仍在（`kind=prompt|completion|cache-read`，另有 `route` 分主用/备用），两者不替代：一个算钱、一个做熔断。
   **旧名 `gen_ai.client.token.usage` 查不到，返回 404 不是"没采到"**——它已经退役（L13 那张表里的新名）。
-- **resource 三件套**：Jaeger 里点开任一 span 的 Process，应看到 `service.name` + `service.version` + `deployment.environment.name`。实测跑 classes 时 version 是 `dev`，打包后是 pom 版本；`environment` 不配就不写（空串等于告诉后端「这个环境叫空」）。
-- **流式首字延迟**：`/api/chat/stream` 这一轮会多一条 `claw4j.stream` span，挂 `claw4j.stream.first_chunk_ms`。实测一轮 `claw4j.stream` 17920ms、首字 17578ms——**模型那段 `chat` span 只有 800ms**，两者差的这一大截以前在 trace 上是空白。
+- **resource 属性**：Jaeger 里点开任一 span 的 Process，看得到 `service.name`（界面上是单独那个字段）与 `service.version`。实测跑 jar 时 process tags 只有 `service.version=dev` 加三个 `telemetry.sdk.*`——`deployment.environment.name` **不配就没有**（`OTEL_ENVIRONMENT` 为空）。空串写上去等于告诉后端「这个环境叫空」，比缺更糟，所以宁可缺。
+- **流式首字延迟**：`/api/chat/stream` 这一轮会多一条 `claw4j.stream` span，挂 `claw4j.stream.first_chunk_ms`。实测一轮 `claw4j.stream` 21068ms、首字 19734ms——**模型那段 `chat deepseek-flash` 只有 3127ms**，两者差的这一大截以前在 trace 上是空白。
+- **坑**：`time_to_first_chunk`、`claw4j.rag.empty_recall` 这类指标**在没发生过时是 404**（histogram / counter 还没被创建），不是"没采到"。先确认对应场景真的跑过：首字要有流式那一轮，`empty_recall` 要有零命中的一轮。
 - **坑**：`capture-content=false` 时内容属性（prompt / reasoning / tool arguments / result）全部为空，但**结构与统计仍在**（`prompt.chars`、`messages`、`outcome` 都还在）。验收时别把「空的」当成「坏了」，先看配置。
 - **坑**：`gen_ai.client.operation` 是 Spring AI 自己那个 timer 的名字，不是约定名 `gen_ai.client.operation.duration`；按后者去查会 404，别当成「没采到」。
 
@@ -1297,7 +1309,8 @@ npx -y langfuse-lite export --out run.html         # 查看器连数据打成一
 | 首 chunk 等待 | `gen_ai.client.inference.time_to_first_chunk` | `s` |
 | 成本 | 标准里没有；Langfuse 认 `gen_ai.usage.cost` | USD |
 
-- **判据**：`curl 127.0.0.1:9090/actuator/metrics/gen_ai.client.inference.duration` 有 COUNT/TOTAL/MAX、`baseUnit=s`，`.histogram` 的 `le` 是标准桶（0.01 … 60）。
+- **判据**：`curl 127.0.0.1:9090/actuator/metrics/gen_ai.client.inference.duration` 有 COUNT/TOTAL/MAX、`baseUnit=s`。**桶不在这个端点上**——要 `/actuator/prometheus` 看 `gen_ai_client_inference_duration_s_bucket{le="0.01"} …`，注意 Prometheus 会把 `baseUnit` 拼进名字（`duration` + `s`），拿 `gen_ai_client_inference_duration_bucket` 去 grep 是空的。
+- **桶不是到 60 为止**：0.01 / 0.025 / 0.05 / 0.1 / 0.25 / 0.5 / 1 / 2 … 60 是前段，后面还一路涨到 `+Inf`（Micrometer 的默认桶）。按"最后一个 le 是 60"判会判错。
 - **判据（成本）**：generation 上 `total_cost` 有值。价格要自己配（`claw4j.observability.pricing.<模型>.input/output`，单位 `$/1M tokens`）；不配就不写，写 0 会被读成"免费"。
 - **判据（Langfuse 首字）**：流式那一轮 generation 的 `completion_start_time` 有值（ISO 8601），写的是 `langfuse.observation.completion_start_time`。标准里没有这个属性，是 Langfuse 的映射；没收到任何分块就不写，编一个时刻比空着更坏。
 - **坑**：旧名 `gen_ai.client.token.usage` 已不在标准文档里，`gen_ai.client.operation` 是 Spring AI 自己发的定时器名。按这两个名字对，会对不上约定，别当成没采到。
@@ -1347,5 +1360,5 @@ curl -sN --noproxy '*' -X POST localhost:8080/api/chat/stream \
 | 审计（I1–I9） | 跑一轮按 `executionId` 查；三种冲突参数；同一来源键插两次 | 四行倒序、四种 `eventType`、无 `runId`；三个 400；`0 1` → `0 0` | 空字段整格省掉；空页 ≠ 没有审计 |
 | 会话读侧（J1–J3） | 两用户各一句再列；拿别人的 id 查 | 只有自己的；404；同一条 id 不变 | 403 等于确认 id 存在 |
 | 记忆（K1–K6） | 连问两句；说"以后金额一律用人民币"再换 chat id | 接得上；落盘、下次说得出来且没调 `MemoryView` | "只在本轮"也是合格答案；"我记住了"却没落盘才是失败 |
-| 可观测（L1–L13） | 开 `observability` 发一轮查 Jaeger；起 `langfuse-lite` 看同一棵树 | 七个 advisor 各有名字；`claw4j.query` 是原话；`tool.names` 是发出去的清单 | trace 级 input 只读根；`capture-content=false` 只剩结构 |
+| 可观测（L1–L13） | 开 `observability` 发一轮查 Jaeger；起 `langfuse-lite` 看同一棵树 | 13 个 advisor 各有名字（纯问答 34 个 span，14 条是 embedding）；`claw4j.query` 是原话；`tool.names` 是发出去的清单 | trace 级 input 只读根；`capture-content=false` 只剩结构；向量那层叫 `pg_vector query` 不叫 `db.vector.client.operation` |
 | 用量（M1–M2） | 额度压到 200 连问两句；并发压到 1 两路齐发 | 第二句是那句固定文案 + `{reason=quota}`；另一路立刻回忙 + `{reason=concurrency}` | 撞线那轮不写 turn 事件；lane 忙**不涨**这个指标 |
