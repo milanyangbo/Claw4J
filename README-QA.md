@@ -327,10 +327,10 @@ span 只能一条一条看，算不了"今天花了多少"。
 
 ### 怎么接出去，怎么知道导出本身没坏？
 
-trace 与日志走 OTLP 的 HTTP 口（4318）；想再看一份人读的，加 Langfuse：开关加两个 key 三样齐全才建
-出口，缺 key 打一条点名的 WARN——真 Langfuse 会回 401，而导出失败只留一行日志，"以为接上了、其实一条
-没到"是最难查的那种。成本只在配了价目表时出现，写在 span 上（Langfuse 的 `gen_ai.usage.cost`），不在
-指标里。
+trace 与日志走 OTLP 的 HTTP 口（4318）；想再看一份人读的，加 Langfuse（`local` profile 里已经配好，
+起 `npx -y langfuse-lite serve` 就能收；换到别的部署时是开关加两个 key 三样齐全才建出口，缺 key 打
+一条点名的 WARN——真 Langfuse 会回 401，而导出失败只留一行日志，"以为接上了、其实一条没到"是最难查
+的那种）。成本只在配了价目表时出现，写在 span 上（Langfuse 的 `gen_ai.usage.cost`），不在指标里。
 
 确认导出通道本身没坏，看 `otel.sdk.exporter.span.exported` 的 `error.type=rejected`；队列 2048，满了
 会丢并打日志。导出是批量的，发完等 5–8 秒再查——早了 trace 还没出去。

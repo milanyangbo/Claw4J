@@ -28,8 +28,9 @@ Status: resolved
   默认指向 localhost 等于给每个部署埋一个连不上的出口。
 - **不做 collector 探活**：观测不是业务的前置条件。导不出去时 OTel 自己会持续打日志，是可见的失败；
   把它做成启动前置条件，等于让观测后端挂掉时业务也起不来。
-- **不把 Langfuse 塞进 compose**：`langfuse-lite` 是 npm 包（要 node），自托管要 clickhouse + redis
-  + minio 一整套。它停在"配好了、要自己起后端"。
+- **不把 Langfuse 塞进 compose**：`langfuse-lite` 是官方单进程实现，只发 npm / PyPI，
+  README 明写 "No Docker"，没有镜像可用；官方自托管那套是 7 个容器、约 980 MB。它停在
+  "配好了、起一条 `npx`"，用法在 README 的 L11。
 - **不换 Jaeger 版本**：手上那个容器跑的就是 `1.76.0`，换 v2 会让 README 里按 `/api/traces` 解析的
   脚本失效。v1 已 EOL 这条代价由 ADR-0064 明确接受，退场条件是"Jaeger 需要对外可见"。
 - **不顺手开 logs 出口**：实测 Jaeger 的 `/v1/logs` 仍是 404，`logs-endpoint` 继续留空。

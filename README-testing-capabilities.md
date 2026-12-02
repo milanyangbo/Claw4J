@@ -1248,25 +1248,25 @@ curl -s --noproxy '*' 'localhost:9090/actuator/metrics/gen_ai.client.inference.u
 
 ### L11 Langfuse：同一批 span 的第二条出口
 
-Jaeger 看链路形状，Langfuse 看这一轮问了什么、答了什么、花了多少。两个出口并列：配了哪个用哪个，都配就各送一份。
+Jaeger 看链路形状，Langfuse 看这一轮问了什么、答了什么、花了多少。两个出口并列：配了哪个用哪个，都配就各送一份。`local` profile 里这条出口默认开着，key 在仓库根的 `.env`。
+
+起（它没有 docker 镜像，只有一个 npm / PyPI 包，单进程 + 一个 SQLite 文件）：
 
 ```bash
-npx -y langfuse-lite serve        # :3000，数据在 ./.langfuse/lite.db，不校验 key
+npx -y langfuse-lite serve        # :3000，数据在 ./.langfuse/lite.db
+uvx langfuse-lite serve           # 同一件事，走 PyPI，不需要 node
 ```
 
-实例参数追加四项（`endpoint` 是通用出口，可以同时留着）：
+不用加启动参数：`endpoint` 已指向 `http://localhost:3000`，两个 key 从 `LANGFUSE_PUBLIC_KEY` /
+`LANGFUSE_SECRET_KEY` 取（`.env` 里填，随便填能通——它不校验）。UI 在 http://localhost:3000 。
+
+看（四个命令都直接读那个 SQLite 文件，服务开着或关着都能跑）：
 
 ```bash
-  --claw4j.observability.langfuse.enabled=true \
-  --claw4j.observability.langfuse.endpoint=http://localhost:3000 \
-  --claw4j.observability.langfuse.public-key=pk-lf-local \
-  --claw4j.observability.langfuse.secret-key=sk-lf-local
-```
-
-```bash
-npx -y langfuse-lite observations                      # 最近一批，看 input/output/token
-npx -y langfuse-lite tree <trace_id>                   # 这一条的树
+npx -y langfuse-lite observations                  # 最近一批，看 input/output/token
+npx -y langfuse-lite tree <trace_id>               # 这一条的树
 npx -y langfuse-lite sql "SELECT name,type,input,output FROM observations"
+npx -y langfuse-lite export --out run.html         # 查看器连数据打成一个 HTML，可以发人
 ```
 
 - **判据（树）**：顶上根 span 的标题行带 `user` 与 `session`；下面 `GENERATION` 带模型名与输入→输出 token，工具是 `TOOL`，RAG 检索是 `RETRIEVER`。类型不对时它们会退化成普通 span，看不出这一条是模型调用还是检索。
@@ -1274,7 +1274,10 @@ npx -y langfuse-lite sql "SELECT name,type,input,output FROM observations"
 - **判据（内容）**：根 observation 的 `input` 是用户原话、`output` 是最终答案；generation 的 `input` 是拼完的提示词，`output` 是回答正文。`session.id` / `user.id` 每一层 span 都带（ChatClient 放进 baggage，新 span 开始时拷成属性），`remoteFields` 留空，所以不随出站请求发给 MCP server。
 - **坑**：trace 列表里 input/output 空着、generation 下面却有内容，是写错了层级——这两个字段只读根 observation，而根是 Boot 的 `http post /api/chat`，不带业务语义。
 - **坑**：摄取路径是 `/api/public/otel/v1/traces`，不是 `/v1/traces`；不带 `x-langfuse-ingestion-version: 4` 时数据最多延迟 10 分钟才可见。两处都表现为"看起来没导进去"。
-- **边界**：`langfuse-lite` 不校验 key，也没有 prompt 管理、评估、看板与指标 API；那些要自托管真 Langfuse（7 个容器、约 980MB 镜像）。
+- **坑**：`GET /api/public/traces` 在它上面是 501——那是 legacy 接口。读 observation 用 `/api/public/v2/observations`。
+- **边界**：不校验 key、单租户，**谁连上这个端口谁就能读写全部数据**，所以它只听 `127.0.0.1`（`--host` 能开，只在可信网络这么做）。能力上只有 tracing、scores、datasets、experiments：没有 prompt 管理、评估器、看板、指标 API、访问控制、媒体、标注队列。一次请求一个，body 上限 64 MB；成本只按 Langfuse 默认价目表算。
+- **要这些能力**：自托管真 Langfuse，官方 compose 是 7 个服务（`web` / `worker` / `AI Gateway` / `ClickHouse` / `MinIO` / `Redis` / `Postgres`）、约 980 MB 镜像、本地试用按 2 核 8 GiB 起；数据要迁过去用 `langfuse-lite push --to <url> --public-key … --secret-key …`，只发增量。
+- **数据文件**：`./.langfuse/lite.db`（已在 `.gitignore` 里）。换位置用 `--db <path>` 或 `LANGFUSE_LITE_DB`；遥测默认开，`TELEMETRY_ENABLED=false` 关掉。
 
 ### L12 reactor 链上的上下文传播
 

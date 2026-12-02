@@ -79,9 +79,18 @@
 - **local 下没起后端时会有持续导出失败日志**（每 5 秒一批），两路各一份。这是"默认指向本地"的
   必然代价，也是它比"配了但没生效"好的地方：失败在日志里说话。`docker compose up -d` 之后
   Jaeger 那一路就通了，实际只有 Langfuse 那一路需要额外 `npx`。
-- **Langfuse 不在 compose 里**：`langfuse-lite` 是 npm 包（要 node），自托管 Langfuse 要
-  clickhouse + redis + minio 一整套，都不适合塞进这个只起三个容器的 compose。所以 Langfuse 那一路
-  是"配好了、后端自己起"，而不是"自动起来"。
+- **Langfuse 不进 compose，因为它没有 docker 镜像。** `langfuse-lite` 是 Langfuse 官方的单进程
+  实现（`langfuse/langfuse-lite`）：一个进程、一个 SQLite 文件、零运行时依赖，只发布到 npm 与
+  PyPI，README 开头写的就是 "No Docker, no account, no databases to run"。要它进 compose 只剩两条
+  路，都比现在差：用 `node:22-alpine` 自己包一层（得加 `--host 0.0.0.0`、挂 npm 缓存卷，等于
+  自己维护一个镜像），或者上官方自托管那 7 个服务（web / worker / AI Gateway / ClickHouse /
+  MinIO / Redis / Postgres，约 980 MB 镜像，本地试用按 2 核 8 GiB 起，要生成 7 个密钥，而且
+  MinIO 占 9090 与应用的管理端口直接冲突）。所以它停在"配好了、起一条 `npx`"，用法在 README 的 L11。
+- **Langfuse 这一端是 beta。** `langfuse-lite` 自述 "beta, an experiment"，仓库 2026-11-20 建、
+  3 stars，能力只覆盖 tracing / scores / datasets / experiments（没有 prompt 管理、评估器、看板、
+  指标 API），且不校验 key——谁连上端口谁就能读写全部数据，所以它只听 `127.0.0.1`。
+  当"本地看 data 的窗口"够用，当"团队共享的 Langfuse"不行：那个要换 Cloud 或自托管，
+  数据用 `langfuse-lite push` 迁过去。
 - **Langfuse 的 key 要在 `.env` 里自己填**：不填时这一路不导、启动时一条点名 WARN。想立刻收到就
   `npx -y langfuse-lite serve` 并把两个 key 随便填上。
 - **两处配置要同步**：`application-local.yml.example`（入库、给别人抄）与本地实配各一份，改了模板

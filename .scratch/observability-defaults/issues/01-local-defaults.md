@@ -114,9 +114,12 @@
 ## 缺口
 
 - **`logs-endpoint` 继续留空**：实测 Jaeger 的 `/v1/logs` 是 404，本票不碰，等真要用事件时再看。
-- **Langfuse 不进 compose**：`langfuse-lite` 是 npm 包（要 node），自托管要 clickhouse + redis +
-  minio 一整套。所以 Langfuse 是"配好了、要自己起后端"，与 Jaeger 的"自动起来"不一样，
-  这个不对称是 ADR-0064 明确接受的代价。
+- **Langfuse 不进 compose**：`langfuse-lite` 是官方单进程实现（一个进程 + 一个 SQLite 文件，
+  零运行时依赖），只发 npm / PyPI，README 明写 "No Docker"，没有镜像可写进 compose；
+  官方自托管那套是 7 个容器、约 980 MB、本地试用 2 核 8 GiB。它还有 beta 属性（2026-11-20 建、
+  3 stars、能力只到 tracing / scores / datasets / experiments）。所以 Langfuse 是"配好了、
+  起一条 npx"，与 Jaeger 的"compose 起来"不一样，这个不对称是 ADR-0064 明确接受的代价，
+  用法写在 README 的 L11。
 - **`application-local.yml` 不入库**：改模板不会改本地那份，两边要手动同步。这条不改（那个文件里
   有真实的人与 key）。
 - **镜像停在 EOL 的 v1.76.0**：ADR-0064 接受的代价，退场条件是"Jaeger 需要对外可见"。
