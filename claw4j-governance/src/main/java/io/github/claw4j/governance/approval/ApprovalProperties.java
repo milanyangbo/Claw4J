@@ -1,5 +1,6 @@
 package io.github.claw4j.governance.approval;
 
+import jakarta.annotation.PostConstruct;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
@@ -102,6 +103,27 @@ public class ApprovalProperties {
      */
     public void setRequiredTools(List<String> requiredTools) {
         this.requiredTools = requiredTools == null ? new ArrayList<>() : new ArrayList<>(requiredTools);
+    }
+
+    /**
+     * 启动期自洽校验（ADR-0066 票 01）：有人要用审批，就必须有人能批。
+     *
+     * <p>判据取窄，只看「{@code required-tools} 非空而 {@code approvers} 为空」：那种部署里每个标了
+     * 审批的工具都会挂到 {@code ttl} 过期，再按「没批」拒——用不了，而且日志里只有一条 WARN。
+     * 默认部署（没人要用审批）照常启动。
+     *
+     * @throws IllegalStateException 有人要用审批而没人能批
+     */
+    @PostConstruct
+    public void validate() {
+        if (requiredTools.isEmpty() || !approvers.isEmpty()) {
+            return;
+        }
+        throw new IllegalStateException("claw4j.approval.required-tools 里写的是 " + requiredTools
+                + "，要求这些工具执行前先经人批准；而 claw4j.approval.approvers 一个人都没有，"
+                + "没有人能点这个头——每一条申请都会挂到 " + ttl.toMinutes() + " 分钟后过期再被拒。"
+                + "二选一：把审批人填进去（飞书填 open_id，HTTP 填用户名），"
+                + "或把 required-tools 清空（不要审批）。");
     }
 
     /**

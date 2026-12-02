@@ -6,7 +6,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -89,7 +91,28 @@ public class SlackProperties {
 
     /** 两样齐了才算配好。半配（只给了 signing-secret）等同于没配：装配条件不成立。 */
     public boolean configured() {
-        return !isBlank(signingSecret) && !isBlank(botToken);
+        return missing().isEmpty();
+    }
+
+    /** 这个通道的必填凭据（短键名），顺序即报错时的顺序。 */
+    public static final List<String> CREDENTIAL_KEYS = List.of("signing-secret", "bot-token");
+
+    /**
+     * 缺哪几样必填凭据（ADR-0066 票 02）。
+     *
+     * <p>两样管的是两件事（验签与发送），半配在这里是启动失败，而不是「整块不装配」。
+     *
+     * @return 缺的短键名；齐了返回空
+     */
+    public List<String> missing() {
+        List<String> missing = new ArrayList<>();
+        if (isBlank(signingSecret)) {
+            missing.add("signing-secret");
+        }
+        if (isBlank(botToken)) {
+            missing.add("bot-token");
+        }
+        return missing;
     }
 
     /**

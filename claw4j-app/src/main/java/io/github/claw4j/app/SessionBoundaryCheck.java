@@ -1,6 +1,8 @@
 package io.github.claw4j.app;
 
 import io.github.claw4j.agent.session.SessionScopeProperties;
+import io.github.claw4j.agent.session.SessionVisibility;
+import io.github.claw4j.agent.session.SessionVisibilityProperties;
 import io.github.claw4j.channel.dingtalk.client.DingtalkProperties;
 import io.github.claw4j.channel.feishu.sdk.FeishuChannelProperties;
 import io.github.claw4j.channel.http.HttpChannelProperties;
@@ -39,12 +41,15 @@ class SessionBoundaryCheck implements InitializingBean {
 
     private final SessionScopeProperties scopes;
 
+    private final SessionVisibility visibility;
+
     SessionBoundaryCheck(ObjectProvider<HttpChannelProperties> http,
                          ObjectProvider<FeishuChannelProperties> feishu,
                          ObjectProvider<WecomProperties> wecom,
                          ObjectProvider<DingtalkProperties> dingtalk,
                          ObjectProvider<SlackProperties> slack,
-                         SessionScopeProperties scopes) {
+                         SessionScopeProperties scopes,
+                         SessionVisibilityProperties visibilityProperties) {
         Set<String> union = new LinkedHashSet<>();
         HttpChannelProperties httpProps = http.getIfAvailable();
         if (httpProps != null) {
@@ -68,6 +73,7 @@ class SessionBoundaryCheck implements InitializingBean {
         }
         this.admittedUsers = Set.copyOf(union);
         this.scopes = scopes;
+        this.visibility = visibilityProperties.scope();
     }
 
     /**
@@ -78,6 +84,7 @@ class SessionBoundaryCheck implements InitializingBean {
     @Override
     public void afterPropertiesSet() {
         verify(admittedUsers, scopes.dmScope());
+        SessionVisibilityGuard.verify(visibility, admittedUsers);
     }
 
     /**

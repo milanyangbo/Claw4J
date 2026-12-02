@@ -6,7 +6,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -61,7 +63,29 @@ public class FeishuChannelProperties {
 
     /** 凭据是否齐全。半配（只给了 app-id）等同于没配：装配条件不成立。 */
     public boolean configured() {
-        return !isBlank(appId) && !isBlank(appSecret);
+        return missing().isEmpty();
+    }
+
+    /** 这个通道的必填凭据（短键名），顺序即报错时的顺序。 */
+    public static final List<String> CREDENTIAL_KEYS = List.of("app-id", "app-secret");
+
+    /**
+     * 缺哪几样必填凭据（ADR-0066 票 02）。
+     *
+     * <p>半配是启动失败而不是「等于没配」：只填 app-id 的部署以前整块不装配、一句日志都没有，
+     * 看起来像接上了。判据仍留在这里，装配条件与启动校验读同一个方法。
+     *
+     * @return 缺的短键名；齐了返回空
+     */
+    public List<String> missing() {
+        List<String> missing = new ArrayList<>();
+        if (isBlank(appId)) {
+            missing.add("app-id");
+        }
+        if (isBlank(appSecret)) {
+            missing.add("app-secret");
+        }
+        return missing;
     }
 
     /**

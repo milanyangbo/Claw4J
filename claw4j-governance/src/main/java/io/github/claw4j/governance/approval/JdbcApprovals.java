@@ -183,10 +183,6 @@ public class JdbcApprovals implements Approvals {
         this.cards = cards == null ? List.of() : List.copyOf(cards);
         this.ttlMillis = ttlMillis;
         this.runner = Objects.requireNonNull(runner, "runner");
-        if (roster.nobody()) {
-            log.warn("claw4j.approval.approvers 一个人都没有：待批请求会一直挂着，直到过期。"
-                    + "要么把审批人填进去（飞书填 open_id，HTTP 填用户名），要么别把任何动作标成“要审批”。");
-        }
     }
 
     /**

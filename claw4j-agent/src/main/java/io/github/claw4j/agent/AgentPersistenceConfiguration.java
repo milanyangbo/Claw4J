@@ -72,8 +72,9 @@ import java.util.Map;
  * {@code @ConditionalOnSingleCandidate(DataSource.class)} 不再成立，一整套 JDBC 自动配置会安静地
  * 不装配。
  *
- * <p>默认开着，可用 {@code claw4j.persistence.enabled=false} 关掉。迁移默认是关闭的（「没起数据库
- * 也能启动」是硬承诺），那种环境下每句提问都会去撞一张不存在的表。
+ * <p>默认开着，可用 {@code claw4j.persistence.enabled=false} 关掉。迁移仍是关闭的（是否由应用
+ * 建表交给部署），但这一层现在会在启动时探一次表（{@link SchemaPresence}）：开着却没有表就起不来，
+ * 而不是等第一句提问去撞一张不存在的表。无库的部署要显式关掉这一层。
  *
  * <p>关掉这一层时的退化都是往紧的一侧走：没有审批账本就没人能批准，标了要审批的动作一律被拦；
  * 扫描器与三个调度工具一起不装配，能建任务却没有东西会跑它，等于对用户说「已经定好了」；
@@ -505,6 +506,20 @@ public class AgentPersistenceConfiguration {
             havingValue = "true", matchIfMissing = true)
     public ToolTierRegistry scheduleTierRegistry() {
         return ToolTierRegistry.sameFor(ScheduleTools.toolNames(), ToolTier.CODING);
+    }
+
+    /**
+     * 启动期探一次表（ADR-0066 票 03）：要落库却落不进去，就别启动。
+     *
+     * <p>挂在 {@code persistence.enabled=true} 之下（本类已经带那个条件）：关掉这一层的部署
+     * 本来就不落库，也就不该因为没表起不来。
+     *
+     * @param jdbc 主连接池
+     * @return 探表器，装配即探
+     */
+    @Bean
+    SchemaPresence schemaPresence(JdbcTemplate jdbc) {
+        return new SchemaPresence(jdbc);
     }
 
 }

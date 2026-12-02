@@ -5,7 +5,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -81,7 +83,31 @@ public class DingtalkProperties {
 
     /** 三样齐了才算配好。半配（只给了 client-id）等同于没配：装配条件不成立。 */
     public boolean configured() {
-        return !isBlank(clientId) && !isBlank(clientSecret) && !isBlank(robotCode);
+        return missing().isEmpty();
+    }
+
+    /** 这个通道的必填凭据（短键名），顺序即报错时的顺序。 */
+    public static final List<String> CREDENTIAL_KEYS = List.of("client-id", "client-secret", "robot-code");
+
+    /**
+     * 缺哪几样必填凭据（ADR-0066 票 02）。
+     *
+     * <p>三样缺一不可，半配在这里是启动失败，而不是「整块不装配」。
+     *
+     * @return 缺的短键名；齐了返回空
+     */
+    public List<String> missing() {
+        List<String> missing = new ArrayList<>();
+        if (isBlank(clientId)) {
+            missing.add("client-id");
+        }
+        if (isBlank(clientSecret)) {
+            missing.add("client-secret");
+        }
+        if (isBlank(robotCode)) {
+            missing.add("robot-code");
+        }
+        return missing;
     }
 
     /**
