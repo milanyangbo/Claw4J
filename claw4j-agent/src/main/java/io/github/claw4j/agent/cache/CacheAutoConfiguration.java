@@ -3,11 +3,13 @@ package io.github.claw4j.agent.cache;
 import io.github.claw4j.agent.advisor.AdvisorOrder;
 import io.github.claw4j.model.config.EmbeddingAutoConfiguration;
 import io.github.claw4j.model.config.QwenModelCondition;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.ai.chat.cache.semantic.SemanticCache;
 import org.springframework.ai.chat.cache.semantic.SemanticCacheAdvisor;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.redis.RedisVectorStore;
 import org.springframework.ai.vectorstore.redis.cache.semantic.DefaultSemanticCache;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -55,28 +57,32 @@ public class CacheAutoConfiguration {
     }
 
     /**
-     * 框架的 Redis 实现。
+     * 框架的 Redis 实现，外面包一层只数命中与写入的壳（ADR-0071）。
      *
      * <p>{@code afterPropertiesSet} 必须手动调：{@code DefaultSemanticCache} 内部是
      * {@code new RedisVectorStore(...)}，而索引创建写在 {@code RedisVectorStore#afterPropertiesSet}
      * 里，Spring 生命周期管不到那个对象。不调就是"索引不存在"，第一次读写直接报错。
      *
+     * <p>包在返回处而不是包成另一个 bean：命中判定仍由框架的 {@code get} 决定，这里只数它的返回；
+     * 两个 bean 并存会让注入方拿到未计数的那一个。
+     *
      * @param cacheRedisClient Redis 客户端
      * @param embeddings       向量模型，判断"问过没有"
      * @param properties       缓存配置，取相似度阈值
-     * @return 语义缓存
+     * @param meters           指标注册表；没开观测时拿不到，那时返回原对象
+     * @return 语义缓存（计数版）
      */
     @Bean
     @ConditionalOnMissingBean(SemanticCache.class)
     public SemanticCache semanticCache(RedisClient cacheRedisClient, EmbeddingModel embeddings,
-                                       CacheProperties properties) {
+                                       CacheProperties properties, ObjectProvider<MeterRegistry> meters) {
         DefaultSemanticCache cache = DefaultSemanticCache.builder()
                 .embeddingModel(embeddings)
                 .jedisClient(cacheRedisClient)
                 .similarityThreshold(properties.similarityThreshold())
                 .build();
         ((RedisVectorStore) cache.getStore()).afterPropertiesSet();
-        return cache;
+        return MeasuredSemanticCache.wrap(cache, meters.getIfAvailable());
     }
 
     /**

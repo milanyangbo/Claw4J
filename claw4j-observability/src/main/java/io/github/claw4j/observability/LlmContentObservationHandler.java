@@ -26,6 +26,9 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.observation.ChatModelObservationContext;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.embedding.EmbeddingResponse;
+import org.springframework.ai.embedding.EmbeddingResponseMetadata;
+import org.springframework.ai.embedding.observation.EmbeddingModelObservationContext;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.observation.ToolCallingObservationContext;
 
@@ -196,6 +199,34 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     /** 推理时长：标准 Histogram，单位 {@code s}。Spring AI 的 {@code gen_ai.client.operation} 不是标准名。 */
     private static final String METRIC_INFERENCE_DURATION = "gen_ai.client.inference.duration";
 
+    /**
+     * 这一轮花了多少钱：Counter，单位 {@code USD}。
+     *
+     * <p><b>这不是 OTel 标准</b>：标准把成本划在应用层，GenAI 语义约定里没有 cost 这一条。名字借的是
+     * Langfuse 的 span 属性（同名同值），这样 trace 与 metrics 一个词通吃，不必解释"这两个是同一件事"。
+     * 写成 {@code gen_ai.client.inference.usage.cost} 才是错的——那个前缀是标准的命名空间，编一条
+     * 进去会被当成"标准里有这么一条"。
+     *
+     * <p>单位写 {@code USD} 而不写 {@code {USD}}：Prometheus 侧实测 {@code {token}} 会渲染成
+     * {@code __token__}（{@code gen_ai_client_inference_usage_input_tokens__token__total}），
+     * Micrometer 不认 UCUM 的注解单位，写方括号只会得到一串下划线。
+     */
+    private static final String METRIC_COST = "gen_ai.usage.cost";
+
+    /**
+     * 嵌入的时长与输入 token：标准各给了专属名（ADR-0071）。
+     *
+     * <p>标准明确把 {@code gen_ai.client.operation.duration} 划出 embeddings 之外，不能复用 chat 那两条
+     * 指标名——复用会让人以为"embedding 也走 inference"，而两边的量级、单价、调用频率完全不同。
+     *
+     * <p>这两条**都只有 Histogram，没有 Counter**：标准只定义了 operation 直方图。总量靠 {@code _sum}，
+     * 不另造一个 Counter 再自称标准。
+     */
+    private static final String METRIC_EMBEDDING_DURATION = "gen_ai.client.embeddings.duration";
+
+    private static final String METRIC_EMBEDDING_INPUT_TOKENS =
+            "gen_ai.client.embeddings.operation.input_tokens";
+
     /** 标准给的 token 分布桶。 */
     private static final double[] TOKEN_BUCKETS = {
             1, 4, 16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864
@@ -207,8 +238,15 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
             0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60
     };
 
-    /** 标准要求必填的 operation 名。这一层处理的是 chat。 */
-    private static final String OPERATION_NAME = "chat";
+    /**
+     * 标准要求必填的 operation 名。这一层处理两种：chat 与嵌入。
+     *
+     * <p>它是标签、不是指标名的前缀——两者的指标名各自独立，见 {@link #METRIC_EMBEDDING_DURATION}。
+     */
+    private static final String OPERATION_CHAT = "chat";
+
+    /** 嵌入操作的 operation 名。标准枚举里的值，不是我们编的。 */
+    private static final String OPERATION_EMBEDDINGS = "embeddings";
 
     /** 这一轮开始的纳秒时间。{@code Observation.Context} 自己没有 start/stop，只能自己记。 */
     private static final String START_NANOS_KEY = LlmContentObservationHandler.class.getName() + ".startNanos";
@@ -327,6 +365,10 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     @Override
     public void onStart(Observation.Context context) {
         // 标准指标 gen_ai.client.inference.duration 要用真实耗时，而 Context 自己不带起止时间。
+        if (context instanceof EmbeddingModelObservationContext) {
+            // 嵌入那边只借这一格：时长同样要真实值，其余（内容、执行编号）与它无关。
+            context.put(START_NANOS_KEY, System.nanoTime());
+        }
         if (context instanceof ChatModelObservationContext) {
             context.put(START_NANOS_KEY, System.nanoTime());
             // 这一层是 generation，首块时间要写到它身上；而首块只有 ChatClientAgentPort 看得见。
@@ -554,6 +596,9 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
             tagCompletionStart(context, span);
             rememberGeneration(context, span);
         }
+        if (context instanceof EmbeddingModelObservationContext embedding) {
+            recordEmbedding(embedding, context);
+        }
         if (context instanceof ChatClientObservationContext client) {
             if (langfuse && captureContent) {
                 // 根 span 上的 output 是**最终答案**（也可能是工具收口后的那句话），不是原始模型返回：
@@ -617,6 +662,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     public boolean supportsContext(Observation.Context context) {
         if (context instanceof ChatClientObservationContext
                 || context instanceof ChatModelObservationContext
+                || context instanceof EmbeddingModelObservationContext
                 || context instanceof ToolCallingObservationContext) {
             return true;
         }
@@ -769,6 +815,51 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     }
 
     /**
+     * 嵌入的用量与时长：标准给的两条专属 Histogram（ADR-0071）。
+     *
+     * <p>只发这两条，不发 Counter、不发成本：标准只定义了 operation 直方图，总量靠 {@code _sum}；
+     * 而嵌入的单价还没进价格表——错峰窗口不区分模型，配上去夜里会按 DeepSeek 的半价算，那是错的数。
+     *
+     * <p>取的是**这一次调用**的数：一次检索被 {@code BatchingEmbeddingModel} 拆成几次请求时，
+     * 这里就有几条，加起来才是这次检索的总量。合并后的那个数这里看不到，是已知缺口。
+     *
+     * @param context 嵌入的观察上下文（响应里有 usage）
+     * @param raw     同一份上下文的基类型（起止时间存在它身上）
+     */
+    private void recordEmbedding(EmbeddingModelObservationContext context, Observation.Context raw) {
+        if (meters == null) {
+            return;
+        }
+        EmbeddingResponse response = context.getResponse();
+        if (response == null || response.getMetadata() == null) {
+            return;
+        }
+        EmbeddingResponseMetadata metadata = response.getMetadata();
+        String model = metadata.getModel() == null || metadata.getModel().isBlank()
+                ? "unknown" : metadata.getModel();
+        Usage usage = metadata.getUsage();
+        Integer tokens = usage == null ? null : usage.getPromptTokens();
+        if (tokens != null && tokens > 0) {
+            // 与 chat 同一套桶：跨模型比"单次调用多大"时，两边的桶边界必须一样。
+            DistributionSummary.builder(METRIC_EMBEDDING_INPUT_TOKENS)
+                    .baseUnit("{token}")
+                    .serviceLevelObjectives(TOKEN_BUCKETS)
+                    .tags(tags(OPERATION_EMBEDDINGS, model, true))
+                    .register(meters)
+                    .record(tokens);
+        }
+        if (raw.get(START_NANOS_KEY) instanceof Long startNanos) {
+            double seconds = (System.nanoTime() - startNanos) / 1_000_000_000.0;
+            DistributionSummary.builder(METRIC_EMBEDDING_DURATION)
+                    .baseUnit("s")
+                    .serviceLevelObjectives(DURATION_BUCKETS)
+                    .tags(tags(OPERATION_EMBEDDINGS, model, false))
+                    .register(meters)
+                    .record(seconds);
+        }
+    }
+
+    /**
      * 顺着父链找到 ChatClient 那一层的请求上下文，取出 executionId。
      *
      * <p>为什么不能直接用 {@code tracer.currentSpan()}：流式时 ChatClient 的 scope 在它返回 Flux 时
@@ -832,10 +923,14 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     }
 
     /**
-     * 这一轮花了多少钱：写 Langfuse 的 {@code gen_ai.usage.cost}。
+     * 这一轮花了多少钱：写 Langfuse 的 {@code gen_ai.usage.cost}，同时递增同名 Counter。
      *
      * <p><b>这不是 OTel 标准</b>（标准里没有 cost，价格不是技术事实），是 Langfuse 的映射。
      * 没配价的模型不写：0 会被读成「免费」，比空着更坏。
+     *
+     * <p>两个出口并排：span 属性回答「这一轮花了多少」，Counter 回答「一共花了多少」。只有 span 时，
+     * 采样率一调低、或者只想看 Grafana，成本就整片消失——而同一份 token 走的是 Counter，
+     * 那种场景下还在。
      *
      * @param model 模型调用上下文
      * @param span  这一段 span
@@ -850,9 +945,19 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
         // 命中那部分是输入的子集（标准原话 "including cached tokens"），单拎出来按命中价算。
         Long cached = CacheUsage.readInputTokens(usage);
         // 时刻取这一轮**结束**的时刻：供应商按请求完成时间计费（ADR-0047）。
-        OptionalDouble cost = properties.costOf(modelNameOf(model), input,
+        String modelName = modelNameOf(model);
+        OptionalDouble cost = properties.costOf(modelName, input,
                 cached == null ? 0L : cached, output, Instant.now());
-        cost.ifPresent(value -> span.tag(LF_COST, value));
+        if (cost.isEmpty()) {
+            return;
+        }
+        double amount = cost.getAsDouble();
+        span.tag(LF_COST, amount);
+        if (meters != null) {
+            // 不带 modality：成本是总额，按模态拆只会把同一个数分成两行。
+            Counter.builder(METRIC_COST).baseUnit("USD").tags(tags(modelName, false))
+                    .register(meters).increment(amount);
+        }
     }
 
     private static Usage usageOf(ChatModelObservationContext model) {
@@ -877,9 +982,21 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      * @return 成对的 key/value
      */
     private String[] tags(String model, boolean withModality) {
+        return tags(OPERATION_CHAT, model, withModality);
+    }
+
+    /**
+     * 同 {@link #tags(String, boolean)}，但 operation 名由调用方给：嵌入那两条指标要写 {@code embeddings}。
+     *
+     * @param operation    标准要求必填的 operation 名（{@code chat} / {@code embeddings}）
+     * @param model        模型名
+     * @param withModality 是否带 {@code gen_ai.token.modality}
+     * @return 成对的 key/value
+     */
+    private String[] tags(String operation, String model, boolean withModality) {
         List<String> tags = new ArrayList<>(8);
         tags.add("gen_ai.operation.name");
-        tags.add(OPERATION_NAME);
+        tags.add(operation);
         tags.add("gen_ai.provider.name");
         tags.add(properties.providerName());
         tags.add("gen_ai.request.model");

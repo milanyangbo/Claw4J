@@ -3,6 +3,7 @@ package io.github.claw4j.observability;
 import io.github.claw4j.domain.ContextKeys;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.DistributionSummary;
+import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
@@ -34,6 +35,12 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.observation.ChatModelObservationContext;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.embedding.Embedding;
+import org.springframework.ai.embedding.EmbeddingOptions;
+import org.springframework.ai.embedding.EmbeddingRequest;
+import org.springframework.ai.embedding.EmbeddingResponse;
+import org.springframework.ai.embedding.EmbeddingResponseMetadata;
+import org.springframework.ai.embedding.observation.EmbeddingModelObservationContext;
 
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -192,6 +199,86 @@ class GenAiMetricsTest {
         assertThat(run.spanAttribute("gen_ai.usage.cost"))
                 .as("没有价格就空着；写 0 会被读成「这一轮免费」")
                 .isNull();
+    }
+
+    @Test
+    @DisplayName("成本同时进 Counter：金额与 span 属性是同一个数（ADR-0071）")
+    void costIsAlsoACounter() {
+        Run run = new Run(priced("deepseek-chat", 0.28, 0.42));
+        run.execute(10, 5);
+
+        double expected = (10 * 0.28 + 5 * 0.42) / 1_000_000.0;
+        Counter cost = run.counter("gen_ai.usage.cost");
+        assertThat(cost).as("只有 span 属性时，采样率一调低、或者只看 Grafana，成本就整片消失").isNotNull();
+        assertThat(cost.count()).isCloseTo(expected, within(1e-15));
+        assertThat(run.spanAttribute("gen_ai.usage.cost"))
+                .as("两个出口必须是同一个数：各算一遍迟早对不上")
+                .isCloseTo(cost.count(), within(1e-15));
+    }
+
+    @Test
+    @DisplayName("成本计数器的单位是 USD，且不按模态拆（ADR-0071）")
+    void costCounterIsPlainUsd() {
+        Run run = new Run(priced("deepseek-chat", 0.28, 0.42));
+        run.execute(10, 5);
+
+        Counter cost = run.counter("gen_ai.usage.cost");
+        assertThat(cost.getId().getBaseUnit()).as("写 {USD} 只会得到一串下划线，Micrometer 不认注解单位")
+                .isEqualTo("USD");
+        assertThat(cost.getId().getTag("gen_ai.token.modality"))
+                .as("成本是总额：带 multimodal 标签只会把同一个数分成两行").isNull();
+        assertThat(cost.getId().getTag("gen_ai.request.model")).isEqualTo("deepseek-chat");
+    }
+
+    @Test
+    @DisplayName("未配价格时也不发计数器：不拿 0 冒充「免费」（ADR-0071）")
+    void noPricingMeansNoCostCounter() {
+        Run run = new Run(ObservabilityProperties.defaults());
+        run.execute(10, 5);
+
+        assertThat(run.counter("gen_ai.usage.cost"))
+                .as("口径要与 span 属性一致：那边不写，这边也不该冒出一条 0")
+                .isNull();
+    }
+
+    @Test
+    @DisplayName("嵌入 token 走自己的标准名，operation 标签是 embeddings（ADR-0071）")
+    void embeddingTokensUseTheirOwnMetric() {
+        Run run = new Run(priced("text-embedding-v4", 0.07, 0.0));
+        run.executeEmbedding(640);
+
+        DistributionSummary tokens = run.summary("gen_ai.client.embeddings.operation.input_tokens");
+        assertThat(tokens).as("标准给嵌入的专属名；复用 inference 那两条会被当成「嵌入也走推理」").isNotNull();
+        assertThat(tokens.getId().getBaseUnit()).isEqualTo("{token}");
+        assertThat(tokens.totalAmount()).isEqualTo(640.0);
+        assertThat(tokens.getId().getTag("gen_ai.operation.name")).isEqualTo("embeddings");
+    }
+
+    @Test
+    @DisplayName("嵌入时长走 gen_ai.client.embeddings.duration，单位 s（ADR-0071）")
+    void embeddingDurationUsesItsOwnName() {
+        Run run = new Run(priced("text-embedding-v4", 0.07, 0.0));
+        run.executeEmbedding(640);
+
+        DistributionSummary duration = run.summary("gen_ai.client.embeddings.duration");
+        assertThat(duration).as("与 chat 的 inference.duration 是两个指标：量级差一个数量级")
+                .isNotNull();
+        assertThat(duration.count()).isEqualTo(1);
+        assertThat(duration.getId().getBaseUnit()).isEqualTo("s");
+        assertThat(duration.getId().getTag("gen_ai.operation.name")).isEqualTo("embeddings");
+        assertThat(duration.getId().getTag("gen_ai.token.modality"))
+                .as("时长不按模态拆：跨模态的百分位不可加").isNull();
+    }
+
+    @Test
+    @DisplayName("嵌入不发 Counter：标准的 embeddings 只定义了直方图（ADR-0071）")
+    void embeddingHasNoUsageCounter() {
+        Run run = new Run(priced("text-embedding-v4", 0.07, 0.0));
+        run.executeEmbedding(640);
+
+        assertThat(run.countersWithPrefix("gen_ai.client.embeddings."))
+                .as("总量靠直方图的 _sum；自己补一个 Counter 再挂标准前缀，会被读成标准里有这么一条")
+                .isEmpty();
     }
 
     @Test
@@ -649,6 +736,44 @@ class GenAiMetricsTest {
 
         Counter counter(String name) {
             return meters.find(name).counter();
+        }
+
+        /** 某个前缀下所有 Counter：用来断言「一类指标一个都不该有」。 */
+        List<Meter> countersWithPrefix(String prefix) {
+            return meters.getMeters().stream()
+                    .filter(meter -> meter.getId().getName().startsWith(prefix))
+                    .filter(meter -> meter instanceof Counter)
+                    .map(meter -> (Meter) meter)
+                    .toList();
+        }
+
+        /**
+         * 跑一次嵌入：入参与生产一致（一次 {@code embed} 一组文本），只关心 onStop 那一半。
+         *
+         * @param inputTokens 这一次调用报回来的输入 token 数
+         */
+        void executeEmbedding(int inputTokens) {
+            EmbeddingModelObservationContext context = EmbeddingModelObservationContext.builder()
+                    .embeddingRequest(new EmbeddingRequest(List.of("退款多久到账"),
+                            EmbeddingOptions.builder().build()))
+                    .provider("qwen")
+                    .build();
+            context.setResponse(new EmbeddingResponse(
+                    List.of(new Embedding(new float[]{0.1f, 0.2f}, 0)),
+                    new EmbeddingResponseMetadata("text-embedding-v4",
+                            new DefaultUsage(inputTokens, 0, inputTokens))));
+
+            Observation observation = Observation.createNotStarted("embeddings text-embedding-v4",
+                    (Supplier<EmbeddingModelObservationContext>) () -> context, registry);
+            observation.start();
+            try (Observation.Scope ignored = observation.openScope()) {
+                // span 要到 onScopeOpened 才挂得上（handler 在那里存引用），只 start 不 openScope
+                // 会让 onStop 提前 return——症状是指标一条不出现，不报错。
+            }
+            finally {
+                observation.stop();
+            }
+            provider.forceFlush().join(5, TimeUnit.SECONDS);
         }
 
         DistributionSummary summary(String name) {
