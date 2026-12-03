@@ -339,6 +339,8 @@ public class AgentPersistenceConfiguration {
                 exec.getIfAvailable(),
                 cards.orderedStream().toList(),
                 properties.getTtl().toMillis(),
+                properties.getRetention(),
+                properties.getMaxRows(),
                 // 清单在调用那一刻才取：catalog 的解析函数里捕获了 ObjectProvider<Approvals>，
                 // 构造期求值会把两边的创建顺序绑死。
                 new CatalogPlanRunner(context -> catalog.getObject().toolsFor(context),

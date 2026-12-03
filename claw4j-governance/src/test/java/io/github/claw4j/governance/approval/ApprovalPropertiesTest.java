@@ -3,8 +3,10 @@ package io.github.claw4j.governance.approval;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -46,5 +48,34 @@ class ApprovalPropertiesTest {
         properties.setApprovers(List.of("alice"));
 
         assertThatCode(properties::validate).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("留存默认值与审计同一口径：30 天、10 万行")
+    void retentionDefaultsMatchTheAuditLedger() {
+        ApprovalProperties defaults = new ApprovalProperties();
+
+        assertThat(defaults.getRetention())
+                .as("这张表以前只进不出；审计是 30 天，审批行没有理由留得更久")
+                .isEqualTo(Duration.ofDays(30));
+        assertThat(defaults.getMaxRows()).isEqualTo(100_000);
+    }
+
+    @Test
+    @DisplayName("留存配成 0 或负：拒绝启动，不是「永远不清」")
+    void refusesNonPositiveRetention() {
+        ApprovalProperties forever = new ApprovalProperties();
+        forever.setRetention(Duration.ZERO);
+
+        assertThatThrownBy(forever::validate)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("claw4j.approval.retention");
+
+        ApprovalProperties noRows = new ApprovalProperties();
+        noRows.setMaxRows(0);
+
+        assertThatThrownBy(noRows::validate)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("claw4j.approval.max-rows");
     }
 }

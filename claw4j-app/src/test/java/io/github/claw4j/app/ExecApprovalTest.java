@@ -359,7 +359,8 @@ class ExecApprovalTest {
      */
     private Approvals approvals(AgentPort agent, ExecProperties exec) {
         return new JdbcApprovals(jdbc, new ApproverRoster(Set.of(APPROVER)), agent,
-                new JdbcExecAllowlist(jdbc), exec, List.of(), TTL.toMillis(), plan -> "");
+                new JdbcExecAllowlist(jdbc), exec, List.of(), TTL.toMillis(),
+                JdbcApprovals.DEFAULT_RETENTION, JdbcApprovals.DEFAULT_MAX_ROWS, plan -> "");
     }
 
     private Approvals.Result decideAsApprover(String approvalId, ApprovalChoice choice, String reason) {

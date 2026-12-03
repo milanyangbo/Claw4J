@@ -52,6 +52,17 @@ public class ApprovalProperties {
     private Duration sweepInterval = Duration.ofMinutes(1);
 
     /**
+     * 审批行留多久。默认 30 天，与 {@code AuditLedger} 同一口径。
+     *
+     * <p>这张表存的是 {@code frozen_plan} 与 {@code principal_snapshot}——被批准的那份参数与当时的
+     * 身份快照。不清理它就是一份没人管的参数档案（ADR-0069）。
+     */
+    private Duration retention = JdbcApprovals.DEFAULT_RETENTION;
+
+    /** 行数上限。默认 10 万，与审计同一口径。 */
+    private int maxRows = JdbcApprovals.DEFAULT_MAX_ROWS;
+
+    /**
      * 一条请求等多长，默认十分钟。
      *
      * @return 有效期
@@ -116,6 +127,17 @@ public class ApprovalProperties {
      */
     @PostConstruct
     public void validate() {
+        if (retention == null || retention.isZero() || retention.isNegative()) {
+            throw new IllegalStateException(
+                    "claw4j.approval.retention 是 " + retention + "：留存期必须为正。"
+                            + "0 或负数不是「永远不清」，是让每次清理都变成一条删全表的语句——"
+                            + "这张表存的是冻结参数与身份快照，没有理由永远留着。");
+        }
+        if (maxRows <= 0) {
+            throw new IllegalStateException(
+                    "claw4j.approval.max-rows 是 " + maxRows + "：行数上限必须为正。"
+                            + "写 0 等于每次清理删光所有审批行，正在等的那条也会被删掉。");
+        }
         if (requiredTools.isEmpty() || !approvers.isEmpty()) {
             return;
         }
@@ -124,6 +146,42 @@ public class ApprovalProperties {
                 + "没有人能点这个头——每一条申请都会挂到 " + ttl.toMinutes() + " 分钟后过期再被拒。"
                 + "二选一：把审批人填进去（飞书填 open_id，HTTP 填用户名），"
                 + "或把 required-tools 清空（不要审批）。");
+    }
+
+    /**
+     * 审批行留多久。
+     *
+     * @return 留存期
+     */
+    public Duration getRetention() {
+        return retention;
+    }
+
+    /**
+     * 设置留存期。
+     *
+     * @param retention 留存期，必须为正
+     */
+    public void setRetention(Duration retention) {
+        this.retention = retention;
+    }
+
+    /**
+     * 行数上限。
+     *
+     * @return 最多留几行
+     */
+    public int getMaxRows() {
+        return maxRows;
+    }
+
+    /**
+     * 设置行数上限。
+     *
+     * @param maxRows 最多留几行，必须为正
+     */
+    public void setMaxRows(int maxRows) {
+        this.maxRows = maxRows;
     }
 
     /**

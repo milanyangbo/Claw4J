@@ -289,7 +289,8 @@ class PersistenceSchemaTest {
     /** 审批装配：这一层验的是 SQL 与约束，名单与卡片都不参与。 */
     private static JdbcApprovals ledger(Duration ttl) {
         return new JdbcApprovals(jdbc, new ApproverRoster(java.util.Set.of("approver-1")),
-                null, null, null, java.util.List.of(), ttl.toMillis(), plan -> "");
+                null, null, null, java.util.List.of(), ttl.toMillis(),
+                JdbcApprovals.DEFAULT_RETENTION, JdbcApprovals.DEFAULT_MAX_ROWS, plan -> "");
     }
 
     /**

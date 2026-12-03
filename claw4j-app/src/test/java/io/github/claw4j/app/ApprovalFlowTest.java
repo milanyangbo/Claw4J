@@ -791,7 +791,8 @@ class ApprovalFlowTest {
         /** 审批（请求 + 记录）：只登记，不续跑。每次现造，它只装着几份引用与几条 SQL。 */
         private Approvals gate() {
             return new JdbcApprovals(jdbc, new ApproverRoster(APPROVERS), null, null, null,
-                    List.of(), TTL.toMillis(), plan -> "");
+                    List.of(), TTL.toMillis(),
+                    JdbcApprovals.DEFAULT_RETENTION, JdbcApprovals.DEFAULT_MAX_ROWS, plan -> "");
         }
 
         /** 每次现造：它只装着几份引用和两条 SQL，没有需要留住的状态。 */
@@ -805,7 +806,8 @@ class ApprovalFlowTest {
          */
         private Approvals decider(Set<String> approvers) {
             return new JdbcApprovals(jdbc, new ApproverRoster(approvers), port(), null, null,
-                    List.of(), TTL.toMillis(), plan -> "");
+                    List.of(), TTL.toMillis(),
+                    JdbcApprovals.DEFAULT_RETENTION, JdbcApprovals.DEFAULT_MAX_ROWS, plan -> "");
         }
 
         /**
@@ -828,7 +830,8 @@ class ApprovalFlowTest {
          */
         private Approvals deciderThatExecutes(Set<String> approvers) {
             return new JdbcApprovals(jdbc, new ApproverRoster(approvers), port(), null, null,
-                    List.of(), TTL.toMillis(), runner());
+                    List.of(), TTL.toMillis(),
+                    JdbcApprovals.DEFAULT_RETENTION, JdbcApprovals.DEFAULT_MAX_ROWS, runner());
         }
 
         /**

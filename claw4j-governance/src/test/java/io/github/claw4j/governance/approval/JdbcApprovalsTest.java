@@ -19,6 +19,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -83,8 +84,7 @@ class JdbcApprovalsTest {
         woken.clear();
         ranLatch = new CountDownLatch(1);
         wakeLatch = new CountDownLatch(1);
-        approvals = new JdbcApprovals(jdbc, new ApproverRoster(Set.of("boss")), agent(),
-                allowlist, EXEC, List.of(), TTL_MILLIS, runner());
+        approvals = approvalGate(Duration.ofDays(30), 100_000);
     }
 
     @Test
@@ -263,7 +263,8 @@ class JdbcApprovalsTest {
     @DisplayName("部署里没有 Agent：结论落得下来，但话得说清没人可告知")
     void withoutAnAgentTheConclusionIsStillStored() {
         JdbcApprovals headless = new JdbcApprovals(jdbc, new ApproverRoster(Set.of("boss")), null,
-                allowlist, EXEC, List.of(), TTL_MILLIS, runner());
+                allowlist, EXEC, List.of(), TTL_MILLIS,
+                JdbcApprovals.DEFAULT_RETENTION, JdbcApprovals.DEFAULT_MAX_ROWS, runner());
         String id = headless.ask(ask()).orElseThrow();
 
         Approvals.Result result = headless.decide(id, "boss", ApprovalChoice.DENY, null);
@@ -289,7 +290,8 @@ class JdbcApprovalsTest {
     @DisplayName("批准之后执行失败：结论已经用掉，叫醒文案说清没成、别再自己重试")
     void failedExecutionIsReportedNotSwallowed() throws Exception {
         approvals = new JdbcApprovals(jdbc, new ApproverRoster(Set.of("boss")), agent(),
-                allowlist, EXEC, List.of(), TTL_MILLIS, plan -> {
+                allowlist, EXEC, List.of(), TTL_MILLIS,
+                JdbcApprovals.DEFAULT_RETENTION, JdbcApprovals.DEFAULT_MAX_ROWS, plan -> {
                     throw new IllegalStateException("沙箱拒绝");
                 });
         String id = askOn("session-a");
@@ -302,6 +304,45 @@ class JdbcApprovalsTest {
                 assertThat(message.text()).contains("执行失败").contains("重试要重新发起审批"));
         assertThat(row(id).get("status"))
                 .as("失败也只进审计，不改终态").isEqualTo("allowed");
+    }
+
+    @Test
+    @DisplayName("按保留期删：这张表以前只进不出")
+    void purgesRowsOlderThanRetention() {
+        String stale = approvals.ask(ask("session-old")).orElseThrow();
+        // 判定用的是库的时钟，所以把时间改到过去，不等 JVM 睡三天。
+        jdbc.update("update claw4j_run.approval_request set requested_at = now() - interval '3 days'"
+                + " where id = ?", stale);
+        approvals.ask(ask("session-new")).orElseThrow();
+
+        approvalGate(Duration.ofDays(1), 100_000).prune();
+
+        assertThat(rowsWithId(stale)).as("3 天前那条配 1 天保留期，该没了").isZero();
+        assertThat(count()).as("新的那条留着").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("超过行数上限按 seq 删最旧的：上限是一个确定的位置，不是 count(*)")
+    void capsRowsAtConfiguredMaximum() {
+        String oldest = approvals.ask(ask("session-1")).orElseThrow();
+        approvals.ask(ask("session-2")).orElseThrow();
+        approvals.ask(ask("session-3")).orElseThrow();
+
+        approvalGate(Duration.ofDays(30), 2).prune();
+
+        assertThat(count()).isEqualTo(2);
+        assertThat(rowsWithId(oldest)).as("删的是最旧那条，不是最新的").isZero();
+    }
+
+    private JdbcApprovals approvalGate(Duration retention, int maxRows) {
+        return new JdbcApprovals(jdbc, new ApproverRoster(Set.of("boss")), agent(),
+                allowlist, EXEC, List.of(), TTL_MILLIS, retention, maxRows, runner());
+    }
+
+    private int rowsWithId(String id) {
+        Integer rows = jdbc.queryForObject(
+                "select count(*) from claw4j_run.approval_request where id = ?", Integer.class, id);
+        return rows == null ? 0 : rows;
     }
 
     private String askOn(String sessionKey) {

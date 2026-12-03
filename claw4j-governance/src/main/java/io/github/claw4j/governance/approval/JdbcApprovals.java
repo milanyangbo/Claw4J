@@ -23,6 +23,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -30,6 +31,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 审批的唯一实现：请求落在 {@code claw4j_run.approval_request}，裁决落终态并回那段对话，
@@ -128,6 +130,36 @@ public class JdbcApprovals implements Approvals {
                     + " expires_at <= now() as expired, expires_at"
                     + " from claw4j_run.approval_request where id = ?";
 
+    /**
+     * 按保留期删。
+     *
+     * <p>用 {@code requested_at} 而不是 {@code resolved_at}：一条永远没人批的请求也该到期消失，
+     * 而它的 {@code resolved_at} 是空的。
+     */
+    private static final String PURGE_AGE =
+            "delete from claw4j_run.approval_request"
+                    + " where requested_at < now() - (? * interval '1 millisecond')";
+
+    /**
+     * 按行数上限删最旧的。
+     *
+     * <p><b>不能照抄审计那条</b>：审计用 {@code seq}（bigserial 主键），这张表的主键是 {@code id}
+     * varchar，没有 seq 列。这里按 {@code (requested_at, id)} 定位——同一毫秒登记的两条靠 id 定序，
+     * 否则"删掉比第 N 新更旧的"在并列时不稳定。
+     *
+     * <p>写成行值比较而不是 {@code not in (select … limit N)}：后者在大表上要物化十万个 id，
+     * 而这里只取一个定位点。行数不足时子查询返回空，整个比较为 null，一条都不删。
+     *
+     * <p>比较是 {@code <=} 不是 {@code <}：子查询 {@code offset N limit 1} 取到的是<b>边界那条</b>
+     * （第 N+1 新），它自己也要删。写成 {@code <} 会只删第 N+2 条起，于是每次清理都删不掉东西，
+     * 而症状是"上限没生效"，不报错。
+     */
+    private static final String PURGE_OVER_LIMIT =
+            "delete from claw4j_run.approval_request"
+                    + " where (requested_at, id) <= ("
+                    + "select requested_at, id from claw4j_run.approval_request"
+                    + " order by requested_at desc, id desc offset ? limit 1)";
+
     private static final ObjectMapper MAPPER = JsonMapper.builder().build();
 
     private final JdbcTemplate jdbc;
@@ -150,6 +182,34 @@ public class JdbcApprovals implements Approvals {
     /** 一条请求等多久。 */
     private final long ttlMillis;
 
+    /** 审批行留多久（ADR-0069）。取毫秒是为了直接进 SQL 的参数。 */
+    private final long retentionMillis;
+
+    /** 保留期的原值，只用于日志。 */
+    private final Duration retention;
+
+    /** 行数上限。 */
+    private final int maxRows;
+
+    /** 登记计数，用来决定什么时候清一次。 */
+    private final AtomicInteger writes = new AtomicInteger();
+
+    /**
+     * 每登记这么多条清一次。
+     *
+     * <p>取 500 与 {@code AuditLedger} 同一口径：够小以至于上限看起来是硬的，又够大以至于清理不是
+     * 热路径。上限仍然成立——最多多留这么多行，不影响任何查询的答案。
+     */
+    static final int PRUNE_EVERY = 500;
+
+    /**
+     * 保留期与行数上限的默认值。配置类与这里共用同一对常量，免得"配置说 30 天、代码按 7 天清"。
+     */
+    public static final Duration DEFAULT_RETENTION = Duration.ofDays(30);
+
+    /** 行数上限的默认值，与 {@code AuditLedger.MAX_ROWS} 同量级。 */
+    public static final int DEFAULT_MAX_ROWS = 100_000;
+
     /** 批准之后替模型执行那一趟（ADR-0053 裁决 2）。必填：没有它，批准之后什么都不会跑。 */
     private final ApprovedPlanRunner runner;
 
@@ -170,11 +230,14 @@ public class JdbcApprovals implements Approvals {
      * @param exec exec 配置，可为 null
      * @param cards 卡片能力，可为 null
      * @param ttlMillis 一条请求等多久，毫秒
+     * @param retention 审批行留多久，必须为正
+     * @param maxRows 审批行最多留几行，必须为正
      * @param runner 批准之后替模型执行的那一趟，必填
      */
     public JdbcApprovals(JdbcTemplate jdbc, ApproverRoster roster, AgentPort agent,
                          JdbcExecAllowlist allowlist, ExecProperties exec,
-                         List<ApprovalCards> cards, long ttlMillis, ApprovedPlanRunner runner) {
+                         List<ApprovalCards> cards, long ttlMillis, Duration retention, int maxRows,
+                         ApprovedPlanRunner runner) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.roster = Objects.requireNonNull(roster, "roster");
         this.agent = agent;
@@ -182,6 +245,17 @@ public class JdbcApprovals implements Approvals {
         this.exec = exec;
         this.cards = cards == null ? List.of() : List.copyOf(cards);
         this.ttlMillis = ttlMillis;
+        // 这两个是构造参数不是配置：配置在 ApprovalProperties 里校验过，这里只挡住直接 new 的误用。
+        // retention 配 0 的后果不是"永远不清"，是每次清理删光全表（含正在等的那条）。
+        if (retention == null || retention.isZero() || retention.isNegative()) {
+            throw new IllegalArgumentException("retention 必须为正，收到 " + retention);
+        }
+        if (maxRows <= 0) {
+            throw new IllegalArgumentException("maxRows 必须为正，收到 " + maxRows);
+        }
+        this.retention = retention;
+        this.retentionMillis = retention.toMillis();
+        this.maxRows = maxRows;
         this.runner = Objects.requireNonNull(runner, "runner");
     }
 
@@ -210,6 +284,7 @@ public class JdbcApprovals implements Approvals {
                     ask.frozenPlan(),
                     ttlMillis);
             announce(ask, id);
+            pruneIfDue();
             return Optional.of(id);
         }
         catch (RuntimeException failure) {
@@ -676,5 +751,40 @@ public class JdbcApprovals implements Approvals {
     private record Row(String status, boolean expired, String owner, String toolName,
                        String sessionKey, String channel, String chatRef, String principalSnapshot,
                        String frozenPlan) {
+    }
+
+    /** 登记计数到点就清一次。失败不影响这一条登记——{@link #prune()} 自己吃掉异常。 */
+    private void pruneIfDue() {
+        if (writes.incrementAndGet() % PRUNE_EVERY == 0) {
+            prune();
+        }
+    }
+
+    /**
+     * 清一次：先按保留期，再按行数上限（ADR-0069）。
+     *
+     * <p>与审计同一套调度：每 {@value #PRUNE_EVERY} 次登记一次。这里没有另起定时器——审批的清扫
+     * （过期）已经有一分钟的节拍，再挂一个只为了删行的任务，两个节拍以后会被调成不一样。
+     *
+     * <p>清理失败只是表在长，不该让一次工具调用失败：记 debug，下一轮再说。
+     *
+     * @return 这一次清掉多少行
+     */
+    int prune() {
+        int expired = 0;
+        int overLimit = 0;
+        try {
+            expired = jdbc.update(PURGE_AGE, retentionMillis);
+            overLimit = jdbc.update(PURGE_OVER_LIMIT, maxRows);
+        } catch (RuntimeException failure) {
+            log.debug("审批表的清理这一轮没跑成", failure);
+        }
+        if (expired > 0) {
+            log.info("审批表按 {} 天保留期清掉 {} 条", retention.toDays(), expired);
+        }
+        if (overLimit > 0) {
+            log.info("审批表超过 {} 行上限，清掉最旧的 {} 条", maxRows, overLimit);
+        }
+        return expired + overLimit;
     }
 }

@@ -585,6 +585,7 @@ class ChatPipelineTest {
         JdbcApprovals approvals = new JdbcApprovals(jdbc,
                 new ApproverRoster(Set.of("approver-1")), null, null, null,
                 List.of(cards, new BrokenCards("feishu")), Duration.ofMinutes(10).toMillis(),
+                JdbcApprovals.DEFAULT_RETENTION, JdbcApprovals.DEFAULT_MAX_ROWS,
                 plan -> "");
         String digest = "a".repeat(64);
         Approvals.Origin origin = new Approvals.Origin("claw4j:u-1@fp:feishu:oc_1",
