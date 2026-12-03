@@ -464,9 +464,12 @@ class BuildContractTest {
         //
         // **2026-12-02 第四份**：V10 是提示词存档（ADR-0063），同属 governance。同样是新表：
         // 它只在显式打开存档的部署里被写，但表结构必须在迁移里——否则打开开关的那一刻才报错。
+        //
+        // **2026-12-03 第五份**：V11 是审计的 elevated 词表与 detail 列（ADR-0068 裁决二）。
+        // 不并回 V5：那份早就在各处执行过，改它会让已部署库的校验和对不上。
         assertThat(flyway.info().applied())
                 .extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
 
         var jdbc = new JdbcTemplate(dataSource());
 
@@ -849,7 +852,7 @@ class BuildContractTest {
                 // 终态而不是 started：停在 started 的老行会被孤儿扫尾补成 unknown，
                 // 那会把这条用例变成"顺便验了扫尾"，而它要验的只有事件时刻。
                 AuditAction.AGENT_RUN_FINISHED, AuditStatus.SUCCEEDED, null, null, null, null, null,
-                "exec:run-qmoment", 2, null, twoHoursAgo));
+                "exec:run-qmoment", 2, null, twoHoursAgo, null));
         Instant stored = query.query(new AuditQuery.Filter("run-qmoment", null, null, null, null,
                 null, null, null, null, null, 10)).rows().getFirst().at();
         assertThat(Duration.between(stored, twoHoursAgo).abs())

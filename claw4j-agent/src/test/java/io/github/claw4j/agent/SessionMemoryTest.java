@@ -804,11 +804,12 @@ class SessionMemoryTest {
     void elevatedRefusedWhenDeploymentIsClosed() {
         Elevations elevations = new Elevations(ElevatedProperties.defaults(), null);
 
-        String answer = ElevatedCommand.execute(new ElevatedCommand.Invocation(
+        ElevatedCommand.Result answer = ElevatedCommand.execute(new ElevatedCommand.Invocation(
                         io.github.claw4j.domain.principal.Elevation.FULL, "full"),
                 elevations, new io.github.claw4j.domain.principal.Principal("admin"), "conversation-1");
 
-        assertThat(answer).contains("enabled=false").contains("这个部署没有开提权");
+        assertThat(answer.message()).contains("enabled=false").contains("这个部署没有开提权");
+        assertThat(answer.changed()).as("没改就没得记：审计的判据就是它").isFalse();
         assertThat(elevations.level("conversation-1"))
                 .as("拒了就不能顺手记上")
                 .isEqualTo(io.github.claw4j.domain.principal.Elevation.OFF);
@@ -820,11 +821,11 @@ class SessionMemoryTest {
         Elevations openButNobody = new Elevations(
                 new ElevatedProperties(true, java.util.List.of("alice"), null), null);
 
-        String answer = ElevatedCommand.execute(new ElevatedCommand.Invocation(
+        ElevatedCommand.Result answer = ElevatedCommand.execute(new ElevatedCommand.Invocation(
                         io.github.claw4j.domain.principal.Elevation.FULL, "full"),
                 openButNobody, new io.github.claw4j.domain.principal.Principal("bob"), "conversation-2");
 
-        assertThat(answer).contains("allow-from").contains("不在提权名单");
+        assertThat(answer.message()).contains("allow-from").contains("不在提权名单");
         assertThat(openButNobody.level("conversation-2"))
                 .isEqualTo(io.github.claw4j.domain.principal.Elevation.OFF);
     }
@@ -854,11 +855,11 @@ class SessionMemoryTest {
         Elevations elevations = new Elevations(
                 new ElevatedProperties(true, java.util.List.of("alice"), null), moving);
 
-        String answer = ElevatedCommand.execute(new ElevatedCommand.Invocation(
+        ElevatedCommand.Result answer = ElevatedCommand.execute(new ElevatedCommand.Invocation(
                         io.github.claw4j.domain.principal.Elevation.FULL, "full"),
                 elevations, new io.github.claw4j.domain.principal.Principal("alice"), "conversation-3");
 
-        assertThat(answer)
+        assertThat(answer.message())
                 .as("回执要说清三件事：生效了、跳过审批、什么时候失效")
                 .contains("跳过审批")
                 .contains("自动失效");

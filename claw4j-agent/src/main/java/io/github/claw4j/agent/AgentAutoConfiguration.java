@@ -794,7 +794,8 @@ public class AgentAutoConfiguration {
                                ObjectProvider<io.micrometer.core.instrument.MeterRegistry> meters,
                                ObjectProvider<io.github.claw4j.observability.quality.QualityEvaluation> quality,
                                io.github.claw4j.governance.quota.QuotaProperties quotaProperties,
-                               ObjectProvider<io.github.claw4j.domain.port.TokenBudget> tokenBudget) {
+                               ObjectProvider<io.github.claw4j.domain.port.TokenBudget> tokenBudget,
+                               ObjectProvider<io.github.claw4j.governance.audit.AuditLedger> auditLedger) {
         // 投递走 ObjectProvider 而不是直接注入：没配推送实现时它是缺席而不是失败，
         // 门照常住着，只是结果只从请求里回去（ADR-0027：没有一个可推的地址就不推）。
         //
@@ -826,6 +827,12 @@ public class AgentAutoConfiguration {
                 .catalog(catalog)
                 .providerKey(model.getPrimary())
                 .elevations(elevations)
+                // 提权切换要留痕（ADR-0068）：账本不在场（没装库）时退成 NONE——切换照常生效，
+                // 只是没地方记。这一条不该让 /elevated 在那样的部署里不可用。
+                .elevationAudit(auditLedger.getIfAvailable() == null
+                        ? io.github.claw4j.governance.approval.ElevationAudit.NONE
+                        : new io.github.claw4j.governance.approval.ElevatedAuditSink(
+                                auditLedger.getIfAvailable()))
                 // 墙钟：次数管不住的那一种（单次工具卡住）由它兜底。
                 // 0 = 不设，见 AgentProperties#turnTimeout 的那段论证。
                 .turnTimeout(properties.turnTimeout())

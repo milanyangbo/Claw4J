@@ -2,6 +2,7 @@ package io.github.claw4j.governance.audit;
 
 import io.github.claw4j.domain.audit.MessageDirection;
 import io.github.claw4j.domain.audit.MessageOutcome;
+import io.github.claw4j.domain.principal.Elevation;
 import io.github.claw4j.domain.principal.Principal;
 
 import java.nio.charset.StandardCharsets;
@@ -9,6 +10,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.UUID;
 
 /**
  * 一条审计事件（ADR-0027 决定二）。
@@ -43,11 +45,14 @@ import java.util.HexFormat;
  *     OpenClaw 的 {@code occurred_at} 同一个语义——绑的是事件自己的时钟，
  *     {@code audit-event-store.ts:89} 直接拿 {@code input.occurredAt} 落库。写成"落库时刻"的话，
  *     一条处理了八秒的消息会显示成"八秒之后才发生"，而 30 天保留期也按落库时刻算
+ * @param detail 这次变更说了什么（ADR-0068）：目前只有 {@code elevated.changed} 用它，
+ *     格式 {@code <from>-><to> until <ISO-8601>}。其余动作一律空——详情不该挤进
+ *     {@code reason_code}（那是消息行的闭集）或 {@code args_digest}（那是参数指纹）
  */
 public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
                          AuditErrorCode errorCode, String toolCallId, String toolName,
                          String argsDigest, String approvalId, String sourceId,
-                         int sourceSequence, Message message, Instant occurredAt) {
+                         int sourceSequence, Message message, Instant occurredAt, String detail) {
 
     /**
      * 这一轮是谁、在哪段会话、从哪个通道来。
@@ -140,7 +145,7 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
      */
     public static AuditEvent runStarted(Scope scope) {
         return new AuditEvent(scope, AuditAction.AGENT_RUN_STARTED, AuditStatus.STARTED,
-                null, null, null, null, null, executionSource(scope), 1, null, Instant.now());
+                null, null, null, null, null, executionSource(scope), 1, null, Instant.now(), null);
     }
 
     /**
@@ -153,7 +158,7 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
      */
     public static AuditEvent runFinished(Scope scope, AuditStatus status, AuditErrorCode errorCode) {
         return new AuditEvent(scope, AuditAction.AGENT_RUN_FINISHED, status,
-                errorCode, null, null, null, null, executionSource(scope), 2, null, Instant.now());
+                errorCode, null, null, null, null, executionSource(scope), 2, null, Instant.now(), null);
     }
 
     /**
@@ -169,7 +174,7 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
                                          String argsDigest) {
         return new AuditEvent(scope, AuditAction.TOOL_ACTION_STARTED, AuditStatus.STARTED,
                 null, hashedToolCallId(toolCallId), toolName, argsDigest, null,
-                toolSource(scope, toolName, argsDigest, toolCallId), 1, null, Instant.now());
+                toolSource(scope, toolName, argsDigest, toolCallId), 1, null, Instant.now(), null);
     }
 
     /**
@@ -189,7 +194,7 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
                                           AuditErrorCode errorCode, String approvalId) {
         return new AuditEvent(scope, AuditAction.TOOL_ACTION_FINISHED, status,
                 errorCode, hashedToolCallId(toolCallId), toolName, argsDigest, approvalId,
-                toolSource(scope, toolName, argsDigest, toolCallId), 2, null, Instant.now());
+                toolSource(scope, toolName, argsDigest, toolCallId), 2, null, Instant.now(), null);
     }
 
     /**
@@ -303,7 +308,7 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
         // 到达时刻 = 处理完那一刻往前退它自己量到的耗时：这个字段本来就是"从进来到出去"的毫秒数。
         // 写成落库时刻的话，一条处理了八秒的消息在账本上会晚八秒，而保留期也按那个时刻算。
         return new AuditEvent(scope, AuditAction.MESSAGE_INBOUND_PROCESSED, status, errorCode,
-                null, null, null, null, sourceId, 1, message, arrivalOf(message));
+                null, null, null, null, sourceId, 1, message, arrivalOf(message), null);
     }
 
     /**
@@ -330,6 +335,26 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
     public static AuditEvent outboundMessage(Scope scope, AuditStatus status, AuditErrorCode errorCode,
                                              Message message, String sourceId) {
         return new AuditEvent(scope, AuditAction.MESSAGE_OUTBOUND_FINISHED, status, errorCode,
-                null, null, null, null, sourceId, 1, message, Instant.now());
+                null, null, null, null, sourceId, 1, message, Instant.now(), null);
+    }
+
+    /**
+     * 提权档被改过（ADR-0068 裁决二）。
+     *
+     * <p>没有执行编号可挂，所以这里自己生成一个 {@code elevated:<uuid>}：账本见到 {@code executionId}
+     * 为空会直接跳过（那条不变式是有意的——没有轮次的事件按轮次永远查不到）。用自己生成的编号，
+     * 这条行既能落下去，也不会污染任何一次真实运行的查询。
+     *
+     * @param scope 这次变更发生在哪段会话、谁改的
+     * @param from 改之前的档
+     * @param to 改之后的档
+     * @param until 到什么时候自动失效；为 null 表示这段配置没有到期（{@code ttl} 被关掉）
+     * @return 一条变更事件
+     */
+    public static AuditEvent elevatedChanged(Scope scope, Elevation from, Elevation to, Instant until) {
+        String detail = from.id() + "->" + to.id() + (until == null ? "" : " until " + until);
+        return new AuditEvent(scope, AuditAction.ELEVATED_CHANGED, AuditStatus.SUCCEEDED,
+                null, null, null, null, null, "elevated:" + UUID.randomUUID(), 1, null,
+                Instant.now(), detail);
     }
 }

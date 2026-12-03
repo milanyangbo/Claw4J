@@ -100,11 +100,21 @@ class ConfigDefaultsTest {
     }
 
     @Test
-    @DisplayName("提权默认开，名单是显式通配")
-    void elevatedOnWithWildcardByDefault() {
+    @DisplayName("提权：默认开着，但谁都不许——full 的语义就是「这一段不再问人」")
+    void elevatedAdmitsNobodyByDefault() {
         assertThat(property("claw4j.tools.elevated.enabled")).isEqualTo("true");
         assertThat(list("claw4j.tools.elevated.allow-from"))
-                .as("空名单 = 谁都不许提权，那样「打开」只是字面打开")
+                .as("空名单 = 谁都不许。写成 * 等于审批这一层可以被使用者自己关掉")
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("local 模板把名单写成 *：演示要能撞见提权这一档")
+    void localTemplateAllowsWildcardElevation() {
+        assertThat(Binder.get(LOCAL).bind("claw4j.tools.elevated.allow-from",
+                        Bindable.listOf(String.class))
+                .orElse(List.of()))
+                .as("全局默认收成空名单之后，本地那份必须显式写回来，否则 /elevated 一律被拒")
                 .containsExactly("*");
     }
 

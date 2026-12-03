@@ -1,6 +1,7 @@
 package io.github.claw4j.agent.turn;
 
 import io.github.claw4j.governance.approval.ElevatedCommand;
+import io.github.claw4j.governance.approval.ElevationAudit;
 import io.github.claw4j.governance.approval.Elevations;
 import io.github.claw4j.domain.port.InboundMessage;
 import io.github.claw4j.domain.principal.Principal;
@@ -35,11 +36,16 @@ final class SlashCommands {
     /** 提权档（票 06）；没有时为 {@code null}，等同于"这一族命令没开"。 */
     private final Elevations elevations;
 
+    /** 切换的落点（ADR-0068）；没接时为 {@link ElevationAudit#NONE}，什么都不记。 */
+    private final ElevationAudit audit;
+
     /**
      * @param elevations 提权状态，可以为 null
+     * @param audit 切换的落点，可以为 null（纯单测里没人接账本）
      */
-    SlashCommands(Elevations elevations) {
+    SlashCommands(Elevations elevations, ElevationAudit audit) {
         this.elevations = elevations;
+        this.audit = audit == null ? ElevationAudit.NONE : audit;
     }
 
     /**
@@ -62,6 +68,9 @@ final class SlashCommands {
     /**
      * 处理 {@code /elevated}。
      *
+     * <p>审计只记成功切换：{@link ElevatedCommand.Result#changed()} 为假时（被拒、看当前档、
+     * 用法提示）一行都不写。被拒是别人的探测，不该污染账本。
+     *
      * @param invocation 已解析出的调用
      * @param principal 发起人
      * @param conversationKey 这一条对话的键
@@ -72,6 +81,11 @@ final class SlashCommands {
         if (elevations == null) {
             return "这个部署没有开提权（claw4j.tools.elevated.enabled=false），命令只能跑在配置好的位置。";
         }
-        return ElevatedCommand.execute(invocation, elevations, principal, conversationKey);
+        ElevatedCommand.Result result =
+                ElevatedCommand.execute(invocation, elevations, principal, conversationKey);
+        if (result.changed()) {
+            audit.changed(principal, conversationKey, result.from(), result.to(), result.until());
+        }
+        return result.message();
     }
 }

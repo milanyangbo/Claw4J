@@ -77,44 +77,65 @@ public final class ElevatedCommand {
     }
 
     /**
+     * 一条命令的结果：回给用户的话，以及这次到底改没改。
+     *
+     * @param message 回给用户的那句话
+     * @param from 改之前的档；没改时是当前档
+     * @param to 改之后的档；**为 {@code null} 表示什么都没改**（被拒、看当前档、用法提示）
+     * @param until 到什么时候失效；没改时为 {@code null}
+     */
+    public record Result(String message, Elevation from, Elevation to, Instant until) {
+
+        /** 这一条真的把档改了吗。调它决定要不要写审计。 */
+        public boolean changed() {
+            return to != null;
+        }
+    }
+
+    /**
      * 执行一条命令，回一句话。
      *
      * <p>所有"不"都在这里说清楚：不认识这个词、部署没开、人不在名单里。三种回答不一样，
      * 因为要改的地方不一样——改词、改部署、找管理员。
      *
+     * <p>返回 {@link Result} 而不是 {@code String}：调用方要判断"改了没有"才决定写不写审计，
+     * 而"没改"与"改成了 off"在字符串上分不开。
+     *
      * @param invocation      命令
      * @param elevations      状态
      * @param principal       发起人
      * @param conversationKey 这一段会话的键
-     * @return 回给用户的一句话
+     * @return 结果；{@code changed()} 为真才是一次切换
      */
-    public static String execute(Invocation invocation, Elevations elevations, Principal principal,
+    public static Result execute(Invocation invocation, Elevations elevations, Principal principal,
                                  String conversationKey) {
+        Elevation before = elevations.level(conversationKey);
         if (!elevations.allows(principal)) {
-            return elevations.enabled()
+            String message = elevations.enabled()
                     ? "你不在提权名单里（claw4j.tools.elevated.allow-from）。这一步要找人开，不能自己批自己。"
                     : "这个部署没有开提权（claw4j.tools.elevated.enabled=false），命令只能跑在配置好的位置。";
+            return new Result(message, before, null, null);
         }
         if (invocation.level() == null) {
             // 裸命令是"看当前档"，写了认不出的词才是用法提示。
-            return invocation.unknownWord() ? usage() : current(elevations, conversationKey);
+            return new Result(invocation.unknownWord() ? usage() : current(before), before, null, null);
         }
         Instant until = elevations.set(conversationKey, invocation.level());
-        return switch (invocation.level()) {
+        String message = switch (invocation.level()) {
             case OFF -> "好，这一段回到不提权：命令按部署配置跑，审批照常问。";
             case ON -> "好，这一段跑到沙箱外，但审批照旧"
                     + (until == null ? "。" : "（到 " + UNTIL.format(until) + " 自动失效）。");
             case FULL -> "好，这一段跳过审批" + (until == null ? "。" : "（到 " + UNTIL.format(until) + " 自动失效）。")
                     + "只对这一条对话有效。";
         };
+        return new Result(message, before, invocation.level(), until);
     }
 
     private static String usage() {
         return "认不出这个词。用法：/elevated on|off|ask|full（不带参数看当前档）。";
     }
 
-    private static String current(Elevations elevations, String conversationKey) {
-        Elevation level = elevations.level(conversationKey);
+    private static String current(Elevation level) {
         return "这一段现在是 " + level.id() + "。";
     }
 }

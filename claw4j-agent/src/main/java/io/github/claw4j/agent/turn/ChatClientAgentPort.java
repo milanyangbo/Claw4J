@@ -7,6 +7,7 @@ import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.observation.Observation;
+import io.github.claw4j.governance.approval.ElevationAudit;
 import io.github.claw4j.governance.approval.Elevations;
 import io.github.claw4j.governance.audit.AuditErrorCode;
 import io.github.claw4j.governance.audit.AuditEvent;
@@ -172,7 +173,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     private ChatClientAgentPort(Builder builder) {
         ChatClient chatClient = Objects.requireNonNull(builder.chatClient, "chatClient");
         this.address = new SessionAddress(builder.scopes);
-        this.commands = new SlashCommands(builder.elevations);
+        this.commands = new SlashCommands(builder.elevations, builder.elevationAudit);
         this.composer = new PromptComposer(chatClient, builder.catalog, builder.providerKey,
                 builder.elevations, builder.progressCards, builder.intents,
                 builder.turnTimeout, builder.clock, builder.agentId);
@@ -217,6 +218,9 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         private ToolCatalog catalog;
         private String providerKey;
         private Elevations elevations;
+
+        /** 提权切换的落点（ADR-0068）；为空时只打日志不记账——那是单测里的形态。 */
+        private ElevationAudit elevationAudit;
         private Duration turnTimeout = AgentProperties.DEFAULT_TURN_TIMEOUT;
 
         private String agentId = AuditEvent.Scope.UNKNOWN_AGENT;
@@ -347,6 +351,15 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
          */
         public Builder elevations(Elevations value) {
             this.elevations = value;
+            return this;
+        }
+
+        /**
+         * @param value 提权切换的落点，可以为 null（不记：纯单测或没有账本的部署）
+         * @return this
+         */
+        public Builder elevationAudit(ElevationAudit value) {
+            this.elevationAudit = value;
             return this;
         }
 

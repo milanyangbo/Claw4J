@@ -33,7 +33,18 @@ public enum AuditAction {
      * <p>同样只有终态：{@code queued} / {@code platform-started} 那种进度行在 OpenClaw 里也不进
      * {@code audit.activity.list}（{@code docs/gateway/protocol/ledgers.md:132-136}）。
      */
-    MESSAGE_OUTBOUND_FINISHED("message", "message.outbound.finished");
+    MESSAGE_OUTBOUND_FINISHED("message", "message.outbound.finished"),
+
+    /**
+     * 提权档被改过（ADR-0068 裁决二）。
+     *
+     * <p>它不是"一次执行"，而是一次状态变更：没有 started 那一半，也没有执行编号可挂——
+     * 写入方自己生成一个（{@code elevated:<uuid>}），因为账本见到没有执行编号的行会直接跳过。
+     *
+     * <p>为什么这一条必须进账本而不是只打日志：要回答"谁在什么时候把审批关过"，
+     * 答案得和被拦、被批的记录在同一个地方。
+     */
+    ELEVATED_CHANGED("elevated", "elevated.changed");
 
     private final String kind;
 
