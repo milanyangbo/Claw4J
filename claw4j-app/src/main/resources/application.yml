@@ -141,6 +141,12 @@ claw4j:
       # 网关认证后会写 X-Claw4j-User，这里再筛一遍。本机 curl 演示先把自己填进来；
       # 写 ["*"] 表示不设准入。
       users: []
+      # 入口签名（ADR-0068）：打开之后每条 /api 请求都要带 (timestamp, signature)，
+      # 网关必须同步改，否则全部 401。关着时启动会打一行 WARN 说清后果。
+      signature:
+        enabled: ${CLAW4J_HTTP_SIGNATURE_ENABLED:false}
+        secret: ${CLAW4J_HTTP_SIGNATURE_SECRET:}
+        max-skew: ${CLAW4J_HTTP_SIGNATURE_MAX_SKEW:5m}
     # 飞书：长连接收消息，凭据是 app-id + app-secret。
     feishu:
       enabled: ${CLAW4J_FEISHU_ENABLED:true}
@@ -395,6 +401,9 @@ claw4j:
     required-tools: []
     # 过期清扫多久跑一次。清扫把超时的 pending 落成 expired，审计里才看得清"最后怎么了"。
     sweep-interval: PT1M
+    # 这张表以前只进不出。表里存的是冻结参数与身份快照，留 30 天与审计同口径。
+    retention: ${CLAW4J_APPROVAL_RETENTION:30d}
+    max-rows: ${CLAW4J_APPROVAL_MAX_ROWS:100000}
 
   # ---- 定时任务：到点创建一个 run ----
   schedule:
@@ -504,7 +513,9 @@ claw4j:
     # 名单里的 `*` 是显式通配（谁都行），与空名单（谁都不许）严格区分。
     elevated:
       enabled: ${CLAW4J_ELEVATED_ENABLED:true}
-      allow-from: ["*"]
+      # 空 = 谁都不许。full 的语义是"这一段不再问人"，名单里写 * 等于审批能被使用者自己关掉。
+      # 演示要撞见这一档，local 模板里显式写了 ["*"]。
+      allow-from: []
       # 一次提权多久失效。到点自动回到 off，忘了关也不会变成永久。
       ttl: 30m
 
