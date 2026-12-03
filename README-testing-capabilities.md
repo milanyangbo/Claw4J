@@ -1451,7 +1451,12 @@ npx -y langfuse-lite export --out run.html         # 查看器连数据打成一
 | 单次 token 分布 | `gen_ai.client.inference.operation.input_tokens` / `output_tokens` | `{token}` |
 | 推理时长 | `gen_ai.client.inference.duration` | `s` |
 | 首 chunk 等待 | `gen_ai.client.inference.time_to_first_chunk` | `s` |
-| 成本 | 标准里没有；Langfuse 认 `gen_ai.usage.cost` | USD |
+| 嵌入时长 | `gen_ai.client.embeddings.duration` | `s` |
+| 嵌入输入 token | `gen_ai.client.embeddings.operation.input_tokens` | `{token}` |
+| 成本 | `gen_ai.usage.cost`（**标准里没有**，与 Langfuse 的 span 属性同名） | `USD` |
+
+语义缓存不在 GenAI 标准里（它不是模型操作），两个计数器用 `claw4j.` 前缀、不带单位：
+`claw4j.semantic_cache.lookups{outcome=hit|miss}`、`claw4j.semantic_cache.stores`。
 
 - **判据**：`curl 127.0.0.1:9090/actuator/metrics/gen_ai.client.inference.duration` 有 COUNT/TOTAL/MAX、`baseUnit=s`。**桶不在这个端点上**——要 `/actuator/prometheus` 看 `gen_ai_client_inference_duration_s_bucket{le="0.01"} …`，注意 Prometheus 会把 `baseUnit` 拼进名字（`duration` + `s`），拿 `gen_ai_client_inference_duration_bucket` 去 grep 是空的。
 - **桶就 13 条**：`0.01 / 0.025 / 0.05 / 0.1 / 0.25 / 0.5 / 1 / 2.5 / 5 / 10 / 30 / 60`，最后一条 `+Inf`；
@@ -1464,9 +1469,25 @@ npx -y langfuse-lite export --out run.html         # 查看器连数据打成一
 - **标准里的第 7 个 token 指标还没有**：`gen_ai.client.inference.usage.reasoning.output_tokens`。
   DeepSeek 的响应里带着这个数，但 Spring AI 的 DeepSeek 客户端不往外给（`Usage` 上没有对应字段）。
   `completion_tokens` 已含 reasoning，所以"花了多少"是准的，缺的是"其中多少花在思考上"。
-- **判据（成本）**：generation 上 `total_cost` 有值。价格要自己配（`claw4j.observability.pricing.<模型>.input/output`，单位 `$/1M tokens`）；不配就不写，写 0 会被读成"免费"。
+- **判据（成本）**：`curl -s 127.0.0.1:9090/actuator/prometheus | grep gen_ai_usage_cost_usd_total`
+  有值，涨幅与这一轮的 `output_tokens` 对得上。价格要自己配（`claw4j.observability.pricing.<模型>.input/output`，
+  单位 `$/1M tokens`）；不配就不写，写 0 会被读成"免费"。**`_usd` 是 `baseUnit` 拼进名字的结果**，
+  拿 `gen_ai_usage_cost_total` 去 grep 是空的。
+- **判据（嵌入）**：跑一次带检索的问句，`grep 'gen_ai_client_embeddings_duration_s_bucket{'` 有条目，
+  标签里 `gen_ai_operation_name="embeddings"`。**一次检索可能出好几条**：`BatchingEmbeddingModel`
+  按供应商的单请求上限（通义 10 条）拆成多次调用，每条一次——加起来才是这次检索的总量。
+- **坑（嵌入）**：它**没有 Counter**，标准只给了两条直方图。要总量看 `_sum`
+  （`gen_ai_client_embeddings_operation_input_tokens__token__sum`），别去找 `_total`。
+- **判据（语义缓存）**：同一个问题问两遍，`claw4j_semantic_cache_lookups_total{outcome="hit"}` 与
+  `{outcome="miss"}` 各涨 1（第一遍 miss、第二遍 hit）；命中率就是 hit ÷ (hit + miss)。
+  命中那一轮**没有任何模型调用**，所以 token 指标不涨——别把它当成"这一轮没记账"。
+- **坑（缓存）**：`stores` 比 `lookups` 的 miss 少，说明有写入失败了。框架的 `adviseCall` 没有
+  try/catch，写失败会让那一轮直接报错。
 - **判据（Langfuse 首字）**：流式那一轮 generation 的 `completion_start_time` 有值（ISO 8601），写的是 `langfuse.observation.completion_start_time`。标准里没有这个属性，是 Langfuse 的映射；没收到任何分块就不写，编一个时刻比空着更坏。
 - **坑**：旧名 `gen_ai.client.token.usage` 已不在标准文档里，`gen_ai.client.operation` 是 Spring AI 自己发的定时器名。按这两个名字对，会对不上约定，别当成没采到。
+- **坑**：`baseUnit` 里的花括号在 Prometheus 侧会变成下划线——token 计数器的真实名字是
+  `gen_ai_client_inference_usage_input_tokens__token__total`（两个下划线）。Micrometer 不认 UCUM 的
+  注解单位，不是我们写错了；成本那边因此特意写 `USD` 而不是 `{USD}`。
 - **坑**：Micrometer 的 `Timer` 单位固定为秒且改不了，所以两条时长指标用 `DistributionSummary` + `baseUnit("s")`；用 `Timer` 名字对、单位不对。
 
 ## M. 用量与容量（额度与并发）
