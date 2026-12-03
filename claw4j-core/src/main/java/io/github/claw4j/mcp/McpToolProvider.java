@@ -1,6 +1,8 @@
 package io.github.claw4j.mcp;
 
 import io.github.claw4j.tool.untrusted.UntrustedDescriptionCallback;
+import io.github.claw4j.tool.untrusted.UntrustedToolCallback;
+import io.github.claw4j.domain.untrusted.ExternalContent;
 import io.github.claw4j.domain.principal.ToolFilter;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
@@ -132,9 +134,11 @@ public final class McpToolProvider implements ToolCallbackProvider, AutoCloseabl
         List<ToolCallback> collected = new ArrayList<>();
         for (Server server : servers) {
             for (ToolCallback callback : server.callbacks) {
-                // 只改描述，不改返回值：MCP 的结果按设计不包装（对齐 OpenClaw），
-                // 但"输出是外部的"这件事要写在工具契约里，否则模型没有任何线索。
-                collected.add(UntrustedDescriptionCallback.marking(callback));
+                // 描述与返回值都要标：描述里说"输出是外部的"给模型线索，返回值真的包上边界
+                // 才有东西可指。第三方 server 的正文与网页同级（ADR-0069）。
+                collected.add(UntrustedToolCallback.wrapping(
+                        UntrustedDescriptionCallback.marking(callback), ExternalContent.Source.MCP,
+                        true, null));
             }
         }
         return collected.toArray(new ToolCallback[0]);

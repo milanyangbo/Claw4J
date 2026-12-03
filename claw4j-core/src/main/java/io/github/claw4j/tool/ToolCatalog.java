@@ -130,8 +130,8 @@ public final class ToolCatalog implements ToolCallbackProvider {
         if (tools == null || tools.isEmpty()) {
             return List.of();
         }
-        // 所有工具的返回值都过一遍特殊 token 净化。未包装的路径（Read / Grep / Bash / MCP）
-        // 同样能带回 <|im_start|> 这类伪造"角色边界"的串，而它们按设计不包装（票 01）。
+        // 所有工具的返回值都过一遍特殊 token 净化。未包装的路径（Read / Grep / Bash / exec）
+        // 同样能带回 <|im_start|> 这类伪造"角色边界"的串——它们读的是自己的工作区，不包边界。
         // 已经包过的内容由净化器自己跳过：否则它会把人家的边界当伪造标记清掉。
         return tools.stream().map(UntrustedToolCallback::sanitizing).toList();
     }
