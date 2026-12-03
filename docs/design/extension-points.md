@@ -277,9 +277,15 @@ skills/
 ```text
 agents/
   assistant.md          # 通用企业助理（full 档）
+  shared/
+    working-style.md    # 怎么接活、怎么用工具、数字怎么报
+    house-rules.md      # 记忆、边界、回答的样子
   glossary/
     metrics.md          # 口径，被几份人设共同引用
 ```
+
+`shared/` 下是与岗位无关的规矩，几份人设按 `sections` 引用同一份；加第二个 agent 时只需要写
+"你是谁"，其余照旧引用。`glossary/` 与 `shared/` 的区别只在拼法：口径带一行出处，共享段不带。
 
 示例目录刻意只放一份：多份人设的价值在"同一个 jar 按部署换身份"，不在示例里凑数。
 真要拆专职助手（只做销售、只做运维），加一份 md 即可，`default` 指向它就行。
@@ -289,12 +295,19 @@ agents/
 name: sales
 description: 销售助手：成交额、区域对比、订单明细。只读，不跑脚本
 tier: messaging
+sections:
+  - shared/working-style.md
+  - shared/house-rules.md
 glossary:
   - glossary/metrics.md
 ---
 
 你是销售侧的助手。别人问你卖得怎么样，你查库回答，不评价好坏，也不跑脚本。
 ```
+
+`sections` 指向的共享段按声明顺序接在正文之后、外部内容声明之前，拼装顺序固定：正文 → 共享段 →
+外部内容声明 → 口径 → 现在的时间。三个引用（`sections` / `glossary` / 人设文件本身）都按内容算进
+人设指纹，改任一处指纹都会变。
 
 ```yaml
 claw4j:
