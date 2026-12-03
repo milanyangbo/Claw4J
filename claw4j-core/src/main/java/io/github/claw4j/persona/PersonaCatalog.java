@@ -27,6 +27,7 @@ import java.util.stream.Stream;
  *
  * <p>口径引用可以指向目录外（{@code ../common/glossary.md} 或者绝对路径）：几个 agent 共用
  * 一份口径是常态，强行圈在目录里只会让人把同一段话抄两遍，而这里要解决的正是"抄两遍"。
+ * {@code sections} 走同一条规则、同一套失败姿势：读不到就启动失败，不降级成空段。
  */
 public final class PersonaCatalog {
 
@@ -38,17 +39,21 @@ public final class PersonaCatalog {
      *
      * @param personas 全部人设，按文件名顺序
      * @param selected 这次生效的那一个
+     * @param sections 选中那个人设的共享段，按它声明的顺序
      * @param glossary 选中那个人设的口径，按它声明的顺序
      */
-    public record Catalog(Map<String, Persona> personas, Persona selected, List<GlossarySection> glossary) {
+    public record Catalog(Map<String, Persona> personas, Persona selected,
+                          List<PromptSection> sections, List<GlossarySection> glossary) {
 
         public Catalog {
             Objects.requireNonNull(personas, "personas");
             Objects.requireNonNull(selected, "selected");
+            Objects.requireNonNull(sections, "sections");
             Objects.requireNonNull(glossary, "glossary");
             // 用 LinkedHashMap 包一层而不是 Map.copyOf：后者不保证顺序，
             // 而"有哪几个人设"要按文件名顺序读——乱序的候选列表在排查时等于没有。
             personas = Collections.unmodifiableMap(new LinkedHashMap<>(personas));
+            sections = List.copyOf(sections);
             glossary = List.copyOf(glossary);
         }
 
@@ -90,8 +95,9 @@ public final class PersonaCatalog {
                     + "。空目录与“没配”不是一回事：配了却空着，说明人设没被部署到这个位置。");
         }
 
-        Catalog partial = new Catalog(personas, select(personas, defaultName, root), List.of());
-        return new Catalog(personas, partial.selected(), glossaryOf(root, partial.selected()));
+        Catalog partial = new Catalog(personas, select(personas, defaultName, root), List.of(), List.of());
+        return new Catalog(personas, partial.selected(),
+                sectionsOf(root, partial.selected()), glossaryOf(root, partial.selected()));
     }
 
     /**
@@ -101,12 +107,13 @@ public final class PersonaCatalog {
      * 拼装，早晚会有一条漏掉时间上下文。
      *
      * @param persona  现成的人设
+     * @param sections 它的共享段，按声明顺序
      * @param glossary 它的口径，按声明顺序
      * @return 只含这一份人设的目录内容
      */
-    public static Catalog single(Persona persona, List<GlossarySection> glossary) {
+    public static Catalog single(Persona persona, List<PromptSection> sections, List<GlossarySection> glossary) {
         Objects.requireNonNull(persona, "persona");
-        return new Catalog(Map.of(persona.name(), persona), persona, glossary);
+        return new Catalog(Map.of(persona.name(), persona), persona, sections, glossary);
     }
 
     private static List<Path> markdownFiles(Path root) {
@@ -140,6 +147,25 @@ public final class PersonaCatalog {
 
     private static String available(Map<String, Persona> personas) {
         return String.join("\n", personas.values().stream().map(Persona::registration).toList());
+    }
+
+    private static List<PromptSection> sectionsOf(Path root, Persona persona) {
+        List<PromptSection> sections = new ArrayList<>();
+        for (String reference : persona.sections()) {
+            Path file = root.resolve(reference).normalize();
+            if (!Files.isRegularFile(file)) {
+                throw new IllegalStateException("人设 " + persona.name() + " 引用的共享段读不到：" + file
+                        + "。它是引用而不是抄写——引用断了，这个人设就少掉那几条规矩，"
+                        + "而它会照旧回答，只是不再守那几条。");
+            }
+            try {
+                sections.add(new PromptSection(reference, Files.readString(file).strip()));
+            }
+            catch (IOException failure) {
+                throw new IllegalStateException("读不了共享段文件：" + file, failure);
+            }
+        }
+        return List.copyOf(sections);
     }
 
     private static List<GlossarySection> glossaryOf(Path root, Persona persona) {

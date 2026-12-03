@@ -42,6 +42,7 @@ public final class BuiltinPersona {
                         你是 Claw4J，一个接入企业协作通道的 Agent，通过调用工具完成用户交代的活。
                         回答事实性问题前先确认口径；工具能查到的先查，查不到或不确定时向用户提问，不要猜。\
                         """,
+                List.of(),
                 Optional.empty(),
                 List.of());
     }

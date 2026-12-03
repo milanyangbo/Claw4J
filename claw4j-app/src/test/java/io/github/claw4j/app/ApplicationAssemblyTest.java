@@ -836,9 +836,9 @@ class ApplicationAssemblyTest {
         assertThat(ops.selected().tier()).contains(ToolTier.FULL);
 
         ZonedDateTime now = ZonedDateTime.parse("2026-11-03T20:28:00+08:00");
-        assertThat(PromptComposition.compose(sales.selected(), sales.glossary(), now))
+        assertThat(PromptComposition.compose(sales.selected(), sales.sections(), sales.glossary(), now))
                 .as("人设不同，拼出来的提示词当然不同")
-                .isNotEqualTo(PromptComposition.compose(ops.selected(), ops.glossary(), now));
+                .isNotEqualTo(PromptComposition.compose(ops.selected(), ops.sections(), ops.glossary(), now));
     }
 
     @Test

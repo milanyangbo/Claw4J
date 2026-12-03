@@ -56,6 +56,18 @@ public final class ContextKeys {
     public static final String AGENT_ID = "claw4j.agentId";
 
     /**
+     * 这个部署的人设指纹（稳定段的 SHA-256 前 8 位），在 Advisor 上下文里的键名（ADR-0070）。
+     *
+     * <p>为什么不在启动时算完就完事，还要每轮带一遍：span 是每轮一条，而启动日志只有一份。
+     * 出问题时手里通常是一条 trace 与一段"这几天的回答好像变差了"，先要回答的是"当时跑的是哪一版
+     * 人设"——没有这一格，只能翻发布记录。
+     *
+     * <p>它与 {@code claw4j.prompt.sha256}（整份提示词）分工不同：那个答"这一轮输入是不是同一份"，
+     * 带历史与检索结果，每轮都变；这个答"人设是不是同一版"，跨天不变。
+     */
+    public static final String PERSONA_HASH = "claw4j.persona.hash";
+
+    /**
      * 这一次工具调用在框架里的编号，在工具上下文里的键名（票 06）。
      *
      * <p>谁写进来：包装在工具回调外面的 {@code MeteredToolCallback}。它不从模型、也不从参数里取，

@@ -1,8 +1,12 @@
 package io.github.claw4j.persona;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -77,34 +81,64 @@ public final class PromptComposition {
      * 本身表达（看不见的工具就是没有），不需要第二份声明。
      *
      * @param persona  人设（正文就是它的 {@code systemPrompt}）
+     * @param sections 共享段，按人设声明的顺序接在正文后面
      * @param glossary 口径；空表示这个人设没有额外口径
      * @param now      这一轮的时间，必须带时区
      * @return 拼好的系统提示词
      */
-    public static String compose(Persona persona, List<GlossarySection> glossary, ZonedDateTime now) {
-        PromptParts parts = composeParts(persona, glossary, now);
+    public static String compose(Persona persona, List<PromptSection> sections,
+                                 List<GlossarySection> glossary, ZonedDateTime now) {
+        PromptParts parts = composeParts(persona, sections, glossary, now);
         PromptBudget.Result fitted = PromptBudget.defaults().fit(parts);
         return fitted.parts().stable() + fitted.parts().variable();
     }
 
     /**
-     * 拼成两段：稳定段（人设 + 口径）与每轮段（现在的时间）。
+     * 拼成两段：稳定段（人设 + 共享段 + 口径）与每轮段（现在的时间）。
      *
      * <p>分开是为了前缀缓存：稳定段的字节跨天不变，变的只有后面那一小段。合成一整段的话，
      * 日切之后缓存键全换，一整天的命中率归零。
      *
+     * <p>共享段排在正文之后、外部内容声明之前：它是这个人设本来就有的规矩，读起来该接着"你是谁"
+     * 往下说；而外部内容声明是给整段提示词的注解，放在规矩之后比插在正文与规矩之间更顺。
+     *
      * @param persona  人设
+     * @param sections 共享段，空表示全写在正文里
      * @param glossary 口径；空表示没有额外口径
      * @param now      这一轮的时间，必须带时区
      * @return 两段
      */
-    public static PromptParts composeParts(Persona persona, List<GlossarySection> glossary,
-                                           ZonedDateTime now) {
-        Objects.requireNonNull(persona, "persona");
-        Objects.requireNonNull(glossary, "glossary");
+    public static PromptParts composeParts(Persona persona, List<PromptSection> sections,
+                                           List<GlossarySection> glossary, ZonedDateTime now) {
         Objects.requireNonNull(now, "now");
+        String variable = "\n\n## 现在的时间\n\n"
+                + "此刻是 " + format(now) + "。\n"
+                + "涉及“今天 / 昨天 / 上周 / 本月”这类相对时间时按这个算，"
+                + "不要用你记忆里的日期——那是训练时的，不是现在的。\n";
+        return new PromptParts(stableOf(persona, sections, glossary), variable);
+    }
+
+    /**
+     * 稳定段：正文、共享段、外部内容声明、口径。不含时间。
+     *
+     * <p>单独拿出来是因为指纹要按它算：指纹回答"这个部署跑的是哪一版人设"，而时间每轮都变，
+     * 混进去的话指纹每小时都在动，等于没有指纹。
+     *
+     * @param persona  人设
+     * @param sections 共享段
+     * @param glossary 口径
+     * @return 稳定段全文
+     */
+    private static String stableOf(Persona persona, List<PromptSection> sections,
+                                   List<GlossarySection> glossary) {
+        Objects.requireNonNull(persona, "persona");
+        Objects.requireNonNull(sections, "sections");
+        Objects.requireNonNull(glossary, "glossary");
 
         StringBuilder stable = new StringBuilder(persona.systemPrompt().strip());
+        for (PromptSection section : sections) {
+            stable.append("\n\n").append(section.text().strip());
+        }
         stable.append(UNTRUSTED_SECTION);
         if (!glossary.isEmpty()) {
             stable.append("\n\n## 部门口径\n\n")
@@ -116,12 +150,40 @@ public final class PromptComposition {
                         .append('\n');
             }
         }
+        return stable.toString();
+    }
 
-        String variable = "\n\n## 现在的时间\n\n"
-                + "此刻是 " + format(now) + "。\n"
-                + "涉及“今天 / 昨天 / 上周 / 本月”这类相对时间时按这个算，"
-                + "不要用你记忆里的日期——那是训练时的，不是现在的。\n";
-        return new PromptParts(stable.toString(), variable);
+    /**
+     * 这个部署的人设指纹：稳定段的 SHA-256 前 8 位。
+     *
+     * <p>它回答的是"两次部署跑的是不是同一版人设"，不是"这一轮输入是不是同一份"——后者由整份
+     * 提示词的摘要回答（{@code claw4j.prompt.sha256}，带历史与检索结果，每轮都变）。两个问题
+     * 分开，是因为混成一个数之后，谁也说不清答案变差是换了人设还是这一轮的资料不同。
+     *
+     * <p>按内容算而不是让人写 {@code version: 1.2.0}：自报的版本会漂移，改了正文忘改版本时
+     * 它不报错、只骗人；而摘要改一个字就会变。取 8 位是给人念的长度——16 位在日志里没人会逐字比。
+     *
+     * <p>覆盖范围是稳定段：正文、共享段、口径、外部内容声明。前四样里任何一样改了，这个人设说的话
+     * 都可能变，指纹不变就是漏。
+     *
+     * @param persona  人设
+     * @param sections 共享段
+     * @param glossary 口径
+     * @return 8 位十六进制
+     */
+    public static String fingerprint(Persona persona, List<PromptSection> sections,
+                                     List<GlossarySection> glossary) {
+        String stable = stableOf(persona, sections, glossary);
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(stable.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest).substring(0, 8);
+        }
+        catch (NoSuchAlgorithmException impossible) {
+            // SHA-256 是 JDK 必须实现的算法。真缺了，说明这个 JRE 不是能跑本项目的那个，
+            // 此时返回一个常量摘要比抛出去更坏：日志会显示"所有部署指纹相同"。
+            throw new IllegalStateException("这个 JRE 没有 SHA-256：无法计算人设指纹", impossible);
+        }
     }
 
     /**

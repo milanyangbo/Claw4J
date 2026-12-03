@@ -1,11 +1,13 @@
 package io.github.claw4j.agent.advisor;
 
 import io.github.claw4j.agent.advisor.AdvisorOrder;
+import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.persona.GlossarySection;
 import io.github.claw4j.persona.PromptBudget;
 import io.github.claw4j.persona.Persona;
 import io.github.claw4j.persona.PromptComposition;
 import io.github.claw4j.persona.PromptParts;
+import io.github.claw4j.persona.PromptSection;
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
@@ -55,22 +57,30 @@ public class AgentContextAdvisor implements CallAdvisor, StreamAdvisor {
             new java.util.concurrent.atomic.AtomicBoolean();
 
     private final Persona persona;
+    private final List<PromptSection> sections;
     private final List<GlossarySection> glossary;
     private final Clock clock;
+
+    /** 人设指纹，构造时算一次：它只由文件内容决定，跨天不变。 */
+    private final String fingerprint;
 
     /**
      * 构造。
      *
      * @param persona 这份部署的人设
+     * @param sections 要接在正文后面的共享段，按人设声明的顺序
      * @param glossary 要拼进提示词的口径段落
      * @param clock 必须带时区（{@code Clock.system(zone)}）。传 {@code Clock.systemUTC()} 也
      *     能用，但那正是这里要防的事：容器里的默认时区通常是 UTC，晚上八点之后今天在模型
      *     那里已经是明天
      */
-    public AgentContextAdvisor(Persona persona, List<GlossarySection> glossary, Clock clock) {
+    public AgentContextAdvisor(Persona persona, List<PromptSection> sections,
+                              List<GlossarySection> glossary, Clock clock) {
         this.persona = Objects.requireNonNull(persona, "persona");
+        this.sections = List.copyOf(Objects.requireNonNull(sections, "sections"));
         this.glossary = List.copyOf(Objects.requireNonNull(glossary, "glossary"));
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.fingerprint = PromptComposition.fingerprint(persona, this.sections, this.glossary);
     }
 
     /**
@@ -80,6 +90,18 @@ public class AgentContextAdvisor implements CallAdvisor, StreamAdvisor {
      */
     public Persona persona() {
         return persona;
+    }
+
+    /**
+     * 这一份人设的指纹。
+     *
+     * <p>启动日志打它，每轮再放进请求上下文（见 {@link #withContext}），于是"日志里那一版"
+     * 与"trace 里那一版"是同一个值，不需要靠时间戳去对。
+     *
+     * @return 8 位十六进制
+     */
+    public String fingerprint() {
+        return fingerprint;
     }
 
     @Override
@@ -104,7 +126,8 @@ public class AgentContextAdvisor implements CallAdvisor, StreamAdvisor {
      * @return 加上提示词的请求
      */
     private ChatClientRequest withContext(ChatClientRequest request) {
-        PromptParts parts = PromptComposition.composeParts(persona, glossary, ZonedDateTime.now(clock));
+        PromptParts parts = PromptComposition.composeParts(persona, sections, glossary,
+                ZonedDateTime.now(clock));
         PromptBudget.Result fitted = PromptBudget.defaults().fit(parts);
         if (fitted.truncated() && budgetWarned.compareAndSet(false, true)) {
             log.warn("提示词超预算已截断：{} → {} 字符（上限 {}），稳定段 {} 字符",
@@ -122,7 +145,10 @@ public class AgentContextAdvisor implements CallAdvisor, StreamAdvisor {
                 replaced.add(message);
             }
         }
-        return request.mutate().prompt(new Prompt(replaced, prompt.getOptions())).build();
+        return request.mutate()
+                .context(ContextKeys.PERSONA_HASH, fingerprint)
+                .prompt(new Prompt(replaced, prompt.getOptions()))
+                .build();
     }
 
 

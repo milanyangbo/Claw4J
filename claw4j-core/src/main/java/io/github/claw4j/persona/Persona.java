@@ -32,25 +32,32 @@ import java.util.Set;
  * 抄进去的后果可预见：两份 agent 的口径各写一遍，改一处必漏一处，而漏掉的那处会让两个助手对
  * 同一个数字给出两种说法。
  *
+ * <p>同一条理由也落在 {@code sections} 上：怎么接活、怎么用工具、边界在哪，这些与岗位无关的规矩
+ * 只该写一遍。它与 {@code glossary} 的区别只有落点——口径拼成独立的一节带「出处」，共享段直接接在
+ * 正文后面，不标出处（它是这个人设本来就有的规矩，不是外来的资料）。
+ *
  * @param name         配置里点名它用的名字（{@code claw4j.agent.default}）
  * @param description  一句话说明它是干什么的。选不到 agent 时要靠它列候选，所以不能空
- * @param systemPrompt 正文。它做事的方式全写在这里
+ * @param systemPrompt 正文。这个 agent 与别人不一样的那部分全写在这里
+ * @param sections     通用段落的引用（相对人设目录或绝对路径），按声明顺序接在正文之后；空表示全写在正文里
  * @param tier         覆盖全局 {@code claw4j.tools.profile}；空表示用全局那份
  * @param glossary     口径文件的引用（相对人设目录或绝对路径）；空表示这个 agent 没有额外口径
  */
 public record Persona(String name,
                       String description,
                       String systemPrompt,
+                      List<String> sections,
                       Optional<ToolTier> tier,
                       List<String> glossary) {
 
     /** front matter 里允许逐行写列表项的键；其余键只认同行值。 */
-    private static final Set<String> LIST_KEYS = Set.of("glossary");
+    private static final Set<String> LIST_KEYS = Set.of("sections", "glossary");
 
     public Persona {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(description, "description");
         Objects.requireNonNull(systemPrompt, "systemPrompt");
+        Objects.requireNonNull(sections, "sections");
         Objects.requireNonNull(tier, "tier");
         Objects.requireNonNull(glossary, "glossary");
 
@@ -66,6 +73,14 @@ public record Persona(String name,
                     "人设 " + name + " 的正文（系统提示词）不能为空：它是什么样的人全写在这里。"
                             + "正文留空的后果不是“没有风格”，而是模型拿到一段空白指令后按自己的默认脾气来。");
         }
+        for (String section : sections) {
+            if (section == null || section.isBlank()) {
+                throw new IllegalStateException("人设 " + name + " 的 sections 里有一项是空的："
+                        + "空引用写出来是一段空白，模型读到的是“这里本来应该有规矩”，"
+                        + "而它不会报错，只会少遵守一条。");
+            }
+        }
+        sections = List.copyOf(sections);
         glossary = List.copyOf(glossary);
     }
 
@@ -91,6 +106,7 @@ public record Persona(String name,
                 name,
                 text(frontMatter, "description", file),
                 frontMatter.body(),
+                frontMatter.items("sections"),
                 tier(frontMatter, file),
                 frontMatter.items("glossary"));
     }

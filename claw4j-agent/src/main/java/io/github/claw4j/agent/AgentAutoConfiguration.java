@@ -40,6 +40,7 @@ import io.github.claw4j.domain.principal.ToolTier;
 import io.github.claw4j.domain.principal.ToolTierRegistry;
 import io.github.claw4j.persona.Persona;
 import io.github.claw4j.persona.PersonaCatalog;
+import io.github.claw4j.persona.PromptComposition;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
@@ -106,7 +107,7 @@ public class AgentAutoConfiguration {
     @Bean
     public PersonaCatalog.Catalog personaCatalog(AgentProperties agent) {
         if (!agent.hasDirectory()) {
-            return PersonaCatalog.single(BuiltinPersona.get(), List.of());
+            return PersonaCatalog.single(BuiltinPersona.get(), List.of(), List.of());
         }
         return PersonaCatalog.load(Path.of(agent.directory()), agent.defaultName());
     }
@@ -124,7 +125,8 @@ public class AgentAutoConfiguration {
     @Bean
     public AgentContextAdvisor agentContextAdvisor(PersonaCatalog.Catalog personas, AgentProperties agent) {
         // Clock 必须带时区：容器里默认通常是 UTC，晚上八点之后"今天"在模型那里是明天。
-        return new AgentContextAdvisor(personas.selected(), personas.glossary(), Clock.system(agent.zone()));
+        return new AgentContextAdvisor(personas.selected(), personas.sections(), personas.glossary(),
+                Clock.system(agent.zone()));
     }
 
     /**
@@ -177,12 +179,14 @@ public class AgentAutoConfiguration {
         // "这次用的是哪份人设、画像来自哪一层"必须能从日志里读出来。内置默认尤其要说：
         // 一份谁也没注意到的默认人设，比一份写错的配置更难查——前者没有任何报错，
         // 只是说话的方式不对。
-        log.info("这个部署的 agent 是 {}（{}），人设来自 {}；时区 {}；工具画像 {}（来自 {}）",
+        // 末尾那个指纹回答"是不是同一版"：光有人设名的话，改完正文重启，这一行逐字不变。
+        log.info("这个部署的 agent 是 {}（{}），人设来自 {}；时区 {}；工具画像 {}（来自 {}）；人设指纹 {}",
                 personas.selected().name(), personas.selected().description(),
                 agentProperties.hasDirectory() ? agentProperties.directory()
                         : "内置默认（未配 claw4j.agent.directory）",
                 agentProperties.zone(), profile.profile(),
-                personas.selected().tier().isPresent() ? "人设文件的 tier" : "claw4j.tools.profile");
+                personas.selected().tier().isPresent() ? "人设文件的 tier" : "claw4j.tools.profile",
+                PromptComposition.fingerprint(personas.selected(), personas.sections(), personas.glossary()));
         // 结论变了才打日志（见 signatureOf）：清单每轮解析，每轮都打一行"挡掉 0 个"会把真正的
         // 告警淹掉，而"清单变了"本身是值得留一行的事件。
         AtomicReference<String> reported = new AtomicReference<>();

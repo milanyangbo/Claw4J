@@ -134,6 +134,15 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     static final String ATTR_USER = "claw4j.user";
 
     /**
+     * 这个部署的人设指纹（8 位）。答"当时跑的是哪一版人设"，跨天不变。
+     *
+     * <p>与 {@link #ATTR_PROMPT_SHA256} 分工：那个是整份提示词（带历史与检索结果），每轮都变；
+     * 这个只由人设、共享段与口径决定。答案变差时先看这一格有没有变——变了，先怀疑提示词，
+     * 而不是模型或参数。
+     */
+    static final String ATTR_PERSONA_HASH = ContextKeys.PERSONA_HASH;
+
+    /**
      * 这一轮的编号。它原来是自建 {@code execution} span 上的属性（那层 span 删掉了），
      * 现在挂在最外层的应用 span（{@code spring_ai chat_client}）上——按它去 {@code audit_event}
      * 表里查，一次运行的每条事件都在。trace 与审计之间只有这一个键。
@@ -358,6 +367,12 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
             Object principal = client.getRequest().context().get(ContextKeys.PRINCIPAL);
             if (principal instanceof Principal who && who.userId() != null && !who.userId().isBlank()) {
                 span.tag(ATTR_USER, who.userId());
+            }
+            // 人设指纹由 AgentContextAdvisor 拼装时放进上下文（ADR-0070）。取不到就不写这一格：
+            // 空串在 Jaeger 里看起来像"这一版没有指纹"，比缺这一格更像一个结论。
+            Object personaHash = client.getRequest().context().get(ContextKeys.PERSONA_HASH);
+            if (personaHash instanceof String hash && !hash.isBlank()) {
+                span.tag(ATTR_PERSONA_HASH, hash);
             }
             // 标准名，且要落到这一轮之后创建的每一条 span 上（见 SessionBaggageSpanProcessor）。
             tagSession(context, span, client);

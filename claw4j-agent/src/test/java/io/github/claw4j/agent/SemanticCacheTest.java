@@ -253,7 +253,7 @@ class SemanticCacheTest {
     private static AgentContextAdvisor contextAdvisor() {
         PersonaCatalog.Catalog catalog = new AgentAutoConfiguration()
                 .personaCatalog(AgentProperties.defaults());
-        return new AgentContextAdvisor(catalog.selected(), List.of(),
+        return new AgentContextAdvisor(catalog.selected(), catalog.sections(), catalog.glossary(),
                 Clock.system(ZoneId.of("Asia/Shanghai")));
     }
 

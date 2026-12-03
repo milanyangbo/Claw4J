@@ -209,4 +209,44 @@ class PersonaCatalogTest {
 
         assertThrows(IllegalStateException.class, () -> PersonaCatalog.load(directory, null));
     }
+
+    @Test
+    @DisplayName("共享段按声明顺序读进来，顺序就是文件里写的顺序")
+    void sectionsAreReadInDeclaredOrder() throws IOException {
+        write("shared/working-style.md", "## 怎么接活\n\n先问清楚。\n");
+        write("shared/house-rules.md", "## 记忆\n\n说记住就要写下来。\n");
+        write("sales.md", "---\nname: sales\ndescription: 销售助手\nsections:\n"
+                + "  - shared/working-style.md\n  - shared/house-rules.md\n---\n\n你是销售助手。\n");
+
+        PersonaCatalog.Catalog catalog = PersonaCatalog.load(directory, null);
+
+        assertEquals(List.of("shared/working-style.md", "shared/house-rules.md"),
+                catalog.selected().sections());
+        assertEquals(2, catalog.sections().size());
+        assertEquals("shared/working-style.md", catalog.sections().get(0).source());
+        assertTrue(catalog.sections().get(1).text().contains("说记住就要写下来"),
+                catalog.sections().get(1).text());
+    }
+
+    @Test
+    @DisplayName("共享段引用读不到：启动失败，消息点名文件与后果，不降级成空段")
+    void missingSectionFailsAtStartup() throws IOException {
+        write("sales.md", "---\nname: sales\ndescription: 销售助手\n"
+                + "sections:\n  - shared/nope.md\n---\n\n你是销售助手。\n");
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> PersonaCatalog.load(directory, null));
+
+        assertTrue(failure.getMessage().contains("shared/nope.md"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("sales"), "要说清是哪个人设：" + failure.getMessage());
+        assertTrue(failure.getMessage().contains("少"), "要说清后果：" + failure.getMessage());
+    }
+
+    @Test
+    @DisplayName("共享段写成空的：直接失败，而不是拼出一段空白")
+    void blankSectionReferenceFails() {
+        assertThrows(IllegalStateException.class,
+                () -> new Persona("sales", "销售助手", "你是销售助手。", List.of("  "),
+                        Optional.empty(), List.of()));
+    }
 }
