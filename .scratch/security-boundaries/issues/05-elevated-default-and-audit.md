@@ -7,7 +7,7 @@
 
 **Blocked by:** —
 
-**Status:** open
+**Status:** resolved
 
 ## 做什么
 
