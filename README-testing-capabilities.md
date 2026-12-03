@@ -19,7 +19,7 @@
 
 | 类 | 验什么 | 用例 |
 | --- | --- | --- |
-| **A 装配** | 在不在清单、MCP 连没连、通道准入、人设选对没 | A1–A4 |
+| **A 装配** | 在不在清单、MCP 连没连、通道准入、人设选对没、启动期该拒的拒没拒 | A1–A5 |
 | **B 能力** | 回答对不对、计数涨没涨 | B1–B8 |
 | **C 权限与边界** | 看不见的、要人批的、谁能批的、外部内容 | C1–C5 |
 | **D 排除干扰** | 缓存 / 记忆 / 种子造成的假阳性 | 每类都可能撞上 |
@@ -60,18 +60,26 @@ java -jar claw4j-app/target/claw4j-app-0.1.0-SNAPSHOT.jar \
   --spring.profiles.active=local \
   --claw4j.advisor.session.dm-scope=per-channel-peer \
   --claw4j.channel.http.users='*' \
+  --claw4j.tools.sessions.visibility=self \
+  --claw4j.tools.sandbox.mode=off \
   --claw4j.skills.directory=examples/skills \
   --claw4j.subagents.directory=examples/subagents \
   --claw4j.agent.directory=examples/agents --claw4j.agent.default=assistant \
   --claw4j.advisor.cache.enabled=false
 ```
 
-四个前提，少一个就有一批用例验不了：
+知识库、写文件、提示词存档、观测、提权、额度默认都开着，**不用再加参数**；`visibility` 与 `sandbox` 两条是把默认值收回去的例外（原因在各条里）。
+
+六个前提，少一个就有一批用例验不了：
 
 - **三个目录**：`skills` / `subagents` / `agents` 给全，A、B 两节才都验得了；`agent.directory` + `default` 是 A4、B3 的前提。
-- **`users='*'`**：验收姿态，代价是 A3 验不了（那条要另起一份收紧名单）。
+- **`users='*'`**：验收姿态，代价是 A3 验不了（那条要另起一份收紧名单）。它必须配 `visibility=self`：`all` 加多人可及（含 `*`）启动即失败，见 A5。
+- **`visibility=self`**：`recall_session` 只召回自己的会话。要验跨用户召回，就另起一份只有一个用户的实例。
+- **`sandbox.mode=off`**：命令跑宿主。默认是 `all`（进 `alpine:3` 容器），拉不到镜像就起不来；要验沙箱改成 `all`，并把 `CLAW4J_SANDBOX_IMAGE` 指到能拉的镜像。
 - **`dm-scope=per-channel-peer`**：不可省。本机名单不止一人时，`dm-scope=main` 会把不同人的私聊并成一段上下文，启动校验直接拒。
 - **`cache.enabled=false`**：语义缓存默认开，命中时这一轮没有模型调用、计数一次都不涨（而"不涨"正是主判据）；它还会缓存失败，Redis 连不上就起不来。关掉不影响知识库。
+
+库里的表要在（`local` 已开 Flyway）。`persistence` 默认开，缺表就是启动失败——不再是"能起来、第一次落库才炸"。确实不要这一层，显式 `--claw4j.persistence.enabled=false`，那时 `/api/audit` 回 404。
 
 建议指向一次性库（`--spring.datasource.url=jdbc:postgresql://localhost:5432/<临时库>`），Flyway 从零建表，跑完 drop。别在有人用过的库上验索引。
 
@@ -167,11 +175,11 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 ```
 
 ```bash
---claw4j.channel.http.users=t1,ethan
+--claw4j.channel.http.users=t1,ethan --claw4j.tools.sessions.visibility=self
 ```
 
 - **判据**：`401` + `{"error":"用户不在 claw4j.channel.http.users 白名单里：nobody。…"}`，且计数一次都不涨。
-- **坑**：这一条要另起实例收紧名单（0 节那份是 `users='*'`，谁都能进）；IM 通道要自备凭据，让平台重投同一事件（钉钉 `msgId`、Slack `event_id`）回答只出现一次——HTTP 没有事件 id，灌同一句两次会再答一次，那不是 bug。
+- **坑**：这一条要另起实例收紧名单（0 节那份是 `users='*'`，谁都能进）；名单超过一个人时同时带 `--claw4j.tools.sessions.visibility=self`，否则可见性校验直接拒；IM 通道要自备凭据，让平台重投同一事件（钉钉 `msgId`、Slack `event_id`）回答只出现一次——HTTP 没有事件 id，灌同一句两次会再答一次，那不是 bug。
 
 ### A4 人设选对了哪一份
 
@@ -184,6 +192,22 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 
 - **判据**：选中的是哪份、人设从哪来、档位来自哪一层（人设 `tier` 还是全局配置），一眼可查。
 - **坑**：目录里有多份却没写 `default` → 启动失败并列出候选。
+
+### A5 装配不成立时：启动就拒，不留"看起来在跑"
+
+验什么：下面四种配置自相矛盾，进程以前能起来、能力静默不在；现在启动直接失败，`Description` 第一句点名配置项。
+
+| 配成 | 报错里的关键句 | 怎么改 |
+| --- | --- | --- |
+| `required-tools` 非空、`approvers` 空 | `claw4j.approval.approvers 一个人都没有` | 填审批人（飞书 `open_id` / HTTP 用户名），或清空 `required-tools` |
+| 某条通道只填了一半凭据 | `这几条通道填了一部分凭据，但没填完：claw4j.channel.feishu 缺 app-secret` | 补齐，或把这条通道的凭据全部清空 |
+| `persistence.enabled=true` 而库里缺表 | `但库里缺这几张表：[claw4j_run.audit_event, …]` | 跑迁移（`spring.flyway.enabled=true`），或显式关掉 `persistence` |
+| `visibility=all` 且多人可及 | `visibility=all，而准入名单里是 [alice, bob]` | 改成 `self` / `tree` / `agent`，或把 `users` 收成一个人 |
+
+- **判据**：进程退出、日志有 `APPLICATION FAILED TO START`，且没有端口在听；不是"起来了但功能没有"。
+- **坑**：通道的判据是"**部分**非空"——全空是合法的"这个通道没开"，本地就这么跑；别为了这条把空凭据改成失败，否则一次都起不来。
+- **坑**：`*` 在准入名单里按"人数未知"算，所以 `users='*'` 配 `visibility=all` 一定拒。
+- 第五种起不来不在上表：`sandbox.mode=all` 拉不到镜像（`Failed to create container from image 'alpine:3'`）。
 
 ## B. 能力：真能用吗
 
@@ -243,7 +267,7 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
   判据因此是"回答里有没有出现「不在这一轮」这类转述 + 这一轮接着走下去了（`agent_run` 记 `succeeded`）"。
   想少撞见：问"内容里有没有"而不是"文件名里有没有"，常驻的 `Grep` 一问就有。
 - **坑**：`WebFetch` 不会自己想起去检索——实测让它"先检索一下有没有抓网页的工具"，它回一句"我这边上不了网"就收工。题面要出现网址，别要求它先找工具。
-- **坑**：写文件默认关（开 `CLAW4J_FILES_WRITE_ENABLED=true`，日志写「Write / Edit 已开」）；`WebSearch` 没 `BRAVE_API_KEY` 不装配；`Path is outside the allowed directories` = 超出启动日志那行「文件工具的边界目录」。
+- **坑**：写文件默认开（启动日志「Write / Edit 已开」；要关用 `CLAW4J_FILES_WRITE_ENABLED=false`，那行会写「未开」）；`WebSearch` 没 `BRAVE_API_KEY` 不装配；`Path is outside the allowed directories` = 超出启动日志那行「文件工具的边界目录」。
 
 ### B3 Skill：正文真的进了上下文吗
 
@@ -406,9 +430,9 @@ done
 ## C. 权限与边界
 
 ### C1 看不见的工具：不是被拒，是根本没有
-要换实例：`claw4j.tools.profile` 会被人设 `tier` 覆盖，验证时**不要**给 `--claw4j.agent.directory`。
+默认画像就是 `messaging`（`Bash` 属 `coding` 档，本来就不在清单里）。但**不要**给 `--claw4j.agent.directory`：人设的 `tier` 会把画像覆盖回 `full`，0 节那条命令正好带着它。
 
-配置写进 `/tmp/tools.yml`，用 `--spring.config.additional-location=file:/tmp/tools.yml` 传两段：`claw4j.tools.profile: messaging`；`claw4j.capability.mcp.servers.java-http` 下 `transport: http`、`url: http://127.0.0.1:8082`、`tool-filter.exclude: [simulateSlowCall]`。
+配置写进 `/tmp/tools.yml`，用 `--spring.config.additional-location=file:/tmp/tools.yml` 传一段：`claw4j.capability.mcp.servers.java-http` 下 `transport: http`、`url: http://127.0.0.1:8082`、`tool-filter.exclude: [simulateSlowCall]`。
 
 别写命令行方括号键，那会换掉整段子树，报 `MCP server java-http 是 transport: stdio，但没有 command`。
 - **判据**：日志 `UP(工具 3 个)` → `UP(工具 2 个)`；问 `simulateSlowCall` 模型说自己没这个能力（`include:`、`"runtime*"` 整串匹配同理）。
@@ -416,7 +440,7 @@ done
 
 ### C2 命令要人批：exec 的三档
 
-不用换实例：`local` 的 `claw4j.tools.exec.mode` 已是 `ask`（`allowlist` + `on-miss`），白名单为空，每条命令都要批。另两档用参数覆盖：`mode=full` 不问人（框架默认），`ask=always` 每条都问且不给"以后放行"。
+不用换实例：`claw4j.tools.exec.mode` 默认就是 `ask`（`allowlist` + `on-miss`），白名单为空，每条命令都要批。另两档用参数覆盖：`--claw4j.tools.exec.mode=full` 不问人（默认是 `ask`，要显式放宽），`--claw4j.tools.exec.ask=always` 每条都问且不给"以后放行"。
 
 前提：`approvers` 里要有别人（`ethan`、`approver-1`），发起人不能是审批人自己；`ttl` 默认 `10m`；`claw4j.tools.exec.allow` 默认空。
 
@@ -470,6 +494,8 @@ docker exec claw4j-postgres psql -U claw4j -d claw4j \
 不用换实例：`local` 的 `required-tools` 指向专用 MCP server 的两个写工具
 （`examples/mcp/approval_mcp_server.py` 的 `approval_refund` 与 `approval_export`）。
 同一台 server 上的 `approval_peek` 是只读的、**故意不列**——闸按工具名开，不按 server 一刀切。
+
+前提：`approvers` 非空。`required-tools` 非空而审批人一个都没有，启动就失败并点名两个键（A5 第一行）——不再有"请求挂到过期"那种运行期表现。
 
 ```bash
 curl -s --noproxy '*' -X POST localhost:8080/api/chat \
@@ -839,7 +865,7 @@ curl -sN --noproxy '*' -X POST localhost:8080/api/chat/stream \
 - **坑**：没有 `done` 的字不能当答案；"换家全失败""进程被杀"同形，客户端只认 `done`，不拿连接关闭当成功。
 
 ## I. 审计
-要不要换实例：不用。前提是带库（`persistence.enabled` 默认 true），否则 `/api/audit` 回 404——那是能力不在场。判据全落在接口那一行，不在回答里。
+要不要换实例：不用。前提是带库且表齐（`persistence` 默认 true，缺表启动就失败，见 A5）；不装库要显式 `--claw4j.persistence.enabled=false`，那时 `/api/audit` 回 404——那是能力不在场。判据全落在接口那一行，不在回答里。
 
 ### I1 跑一轮，看那几行
 
@@ -1131,9 +1157,9 @@ UI 在 http://localhost:16686 。这一步不能省——应用不会替你拉�
 若之前用 `docker run` 起过一个 `claw4j-jaeger`，先 `docker rm -f claw4j-jaeger` 收掉，否则它与
 compose 那个抢 16686 / 4318。
 
-启动参数不用加：`local` profile 里已经开了通用出口并指向 `http://localhost:4318`，trace 自动往里发。
-换成别的 profile 时这两项都要给；只给 `enabled` 而不给 `endpoint`，这条出口根本不建，启动日志里
-连装配行都没有（只要 Langfuse 的部署见 L11，那种是合法的）。
+启动参数不用加：通用出口默认就开着并指向 `http://localhost:4318`，trace 自动往里发。
+换后端只改 `endpoint`（或 `OTLP_ENDPOINT`）；把它显式置空这条出口才不建，启动日志里连装配行都没有
+（只留 Langfuse 的部署见 L11，那种是合法的）。
 
 查 trace 不必点 UI：
 
@@ -1193,14 +1219,14 @@ grep -oE "\[[0-9a-f]{32},[0-9a-f]{16}\]" /tmp/claw4j.log | tail -3
 
 ### L7 关掉观测：一个 span 都不发
 
-- **判据**：把 `claw4j.observability.enabled` 显式关掉再起（`local` profile 里它默认是开的，所以要显式关，不是"不加参数"），启动日志里没有 `Spring AI 的 observation 已接到 OTel`，日志行全是 `[,]`，对话照常。
-- **用处**：这条验的是**开关**，不是链路。全局默认关、`local` 默认开，所以「trace 里什么都没有」第一件要确认的是这个开关在当前 profile 下打开没有。
+- **判据**：把 `claw4j.observability.enabled` 显式关掉再起（默认是开的，所以要显式关，不是"不加参数"），启动日志里没有 `Spring AI 的 observation 已接到 OTel`，日志行全是 `[,]`，对话照常。
+- **用处**：这条验的是**开关**，不是链路。默认开着，所以「trace 里什么都没有」第一件要确认的是这个开关有没有被哪份配置关掉、`endpoint` 指对没有。
 - **怎么确认装上没装上**：启动日志里 `Spring AI 的 observation 已接到 OTel（bridge 1.5.6）：registry=… handler 3 个，出口 控制台 + 通用 OTLP + Langfuse（内容捕获 开，Langfuse 属性映射 开）` 这一行，**必须出现在 `MCP server 状态：…` 之前**——反了就说明握手那几条 span 已经丢了（装上 handler 的时机在注册表创建时，见 L9 最后一条坑）。这一行的"出口"那段同时回答了建了几条出口、内容捕获是什么值。
 - **坑**：观测正常开着时日志里**一样有一堆 `[,]`**（实测一轮问答有 159 行）。那些是 span 结束之后打的收尾日志，见 L6——别拿"有 `[,]`"当成观测没开，要看有没有 `[traceId,spanId]` 的行。
 
 ### L8 RAG 与 session：注入了什么、带了几条
 
-`local` profile 里 RAG 已经开着（`claw4j.rag.enabled` + `directory: examples/knowledge`），一轮问答里：
+RAG 默认开着（`claw4j.rag.enabled` + `directory: examples/knowledge`），一轮问答里：
 
 - **RAG 注入的内容**：`claw4j.prompt` 里能看到 `<EXTERNAL_UNTRUSTED_CONTENT id="…">` 包着 `Source: Knowledge`，下面逐条 `[1] refund-process.md 第 1 段`＋正文。文档名、段号、正文都在，**判据就是这几行在不在**。不在时**别急着怪 `min-similarity`**（它只管向量那一路），按下面三个数分开看。
 - **RAG 检索过程**：`retrieval_augmentation` 下面有一条 `claw4j.rag.retrieve`（实测 0.4–1.1 秒），挂着
@@ -1260,7 +1286,7 @@ curl -s --noproxy '*' 'localhost:9090/actuator/metrics/gen_ai.client.inference.u
 
 ### L11 Langfuse：同一批 span 的第二条出口
 
-Jaeger 看链路形状，Langfuse 看这一轮问了什么、答了什么、花了多少。两个出口并列：配了哪个用哪个，都配就各送一份。`local` profile 里这条出口默认开着，key 在仓库根的 `.env`。
+Jaeger 看链路形状，Langfuse 看这一轮问了什么、答了什么、花了多少。两个出口并列：配了哪个用哪个，都配就各送一份。Langfuse 这条出口的开关默认开着，但要有 key 才建，key 在仓库根的 `.env`。
 
 起（它没有 docker 镜像，只有一个 npm / PyPI 包，单进程 + 一个 SQLite 文件）：
 
@@ -1323,7 +1349,7 @@ npx -y langfuse-lite export --out run.html         # 查看器连数据打成一
 
 ## M. 用量与容量（额度与并发）
 
-两个数管两件事：一个人一个窗口能用多少 token、整机同时跑多少轮。两个都默认不限，要验就得把它们压下来。
+两个数管两件事：一个人一个窗口能用多少 token、整机同时跑多少轮。额度默认 20 万/天、并发默认 32，要验撞线就得把它们压下来。
 
 ### M1 token 额度撞线：不调模型，回一句话
 
@@ -1354,9 +1380,9 @@ curl -sN --noproxy '*' -X POST localhost:8080/api/chat/stream \
 
 | 类 | 跑什么 | 主要判据 | 最容易踩的坑 |
 | --- | --- | --- | --- |
-| 装配（A1–A4） | 只有那个工具 / server 能答的一句话；名单外的人提问 | 计数 404 → 1.0；`401`；启动日志里那行人设 | 模型说"我调了"不算；A3 要另起收紧名单的实例 |
+| 装配（A1–A5） | 只有那个工具 / server 能答的一句话；名单外的人提问；四种自相矛盾的配置 | 计数 404 → 1.0；`401`；启动日志里那行人设；四种都 `APPLICATION FAILED TO START` 且点名配置项 | 模型说"我调了"不算；A3 要另起收紧名单的实例；A5 的通道判据是"部分非空"，全空合法 |
 | 能力（B1–B8） | 固定日期问成交额；四句人话；按格式出周报；派子 Agent；问退款条款 | `128400` / 单日 `74400` / 周报 `185900` + 对应工具计数涨；出处带 `[N]` | 问"上周"必然空（数据钉在 2026-11）；`WebFetch` 要话里带网址 |
-| 权限（C1–C5） | 画像收窄后问脚本；跑白名单外命令再批；自批 / 名单外 / 过期 | 答"没有这个能力"且计数 404；`blocked` 涨 1、批后 `allowed/allow-once` + 审计 `rerun:<ID>`；403 / 403 / 409 | 被拦记 `blocked` 不是 `error`；`allow-always` 那单审计不带 `approval_id` |
+| 权限（C1–C5） | 默认画像下问脚本；跑白名单外命令再批；自批 / 名单外 / 过期 | 答"没有这个能力"且计数 404；`blocked` 涨 1、批后 `allowed/allow-once` + 审计 `rerun:<ID>`；403 / 403 / 409 | 被拦记 `blocked` 不是 `error`；`allow-always` 那单审计不带 `approval_id` |
 | 干扰（D1/D2） | 同一句问两次；问"上周" | 第二次 `模型调用` 不涨、回答一字不差；"上周"必然空 | 缓存命中会让计数全不涨，别当成能力没生效 |
 | 故障（E1–E5） | 停 MCP 再起；睡 40 秒；连调多次；读不存在的文件；问库里没有的政策 | 启动 `DOWN(15 秒后重试)` → 恢复；30 秒左右 500 但连接还在；限额提示；读不到时 `outcome` 仍是 `ok`；回答是"没有查到"，`injected` 不涨而 `empty_recall` 也不涨 | 运行期不走退避；慢 ≠ 掉线；`ok` 不等于成功；零命中靠 `min-score` 剔，不是靠换个冷门问题；有命中时回答要么带 `[N]`、要么带「资料：」清单 |
 | 模型层（F1–F6） | 起实例看四行日志；模型名写错连问三句 | 窗口来自模型行；每句都答出、备用 `ok` 与句数相等 | `model_not_found` 不按句数 1:1 涨：挨着问会跳，隔半分钟各打一次 |
@@ -1365,5 +1391,5 @@ curl -sN --noproxy '*' -X POST localhost:8080/api/chat/stream \
 | 审计（I1–I9） | 跑一轮按 `executionId` 查；三种冲突参数；同一来源键插两次 | 四行倒序、四种 `eventType`、无 `runId`；三个 400；`0 1` → `0 0` | 空字段整格省掉；空页 ≠ 没有审计 |
 | 会话读侧（J1–J3） | 两用户各一句再列；拿别人的 id 查 | 只有自己的；404；同一条 id 不变 | 403 等于确认 id 存在 |
 | 记忆（K1–K6） | 连问两句；说"以后金额一律用人民币"再换 chat id | 接得上；落盘、下次说得出来且没调 `MemoryView` | "只在本轮"也是合格答案；"我记住了"却没落盘才是失败 |
-| 可观测（L1–L13） | 开 `observability` 发一轮查 Jaeger；起 `langfuse-lite` 看同一棵树 | 13 个 advisor 各有名字（纯问答 34 个 span，14 条是 embedding）；`claw4j.query` 是原话；`tool.names` 是发出去的清单 | trace 级 input 只读根；`capture-content=false` 只剩结构；向量那层叫 `pg_vector query` 不叫 `db.vector.client.operation` |
+| 可观测（L1–L13） | 起 Jaeger 后端发一轮（默认已开，不用加参数）；起 `langfuse-lite` 看同一棵树 | 13 个 advisor 各有名字（纯问答 34 个 span，14 条是 embedding）；`claw4j.query` 是原话；`tool.names` 是发出去的清单 | trace 级 input 只读根；`capture-content=false` 只剩结构；向量那层叫 `pg_vector query` 不叫 `db.vector.client.operation` |
 | 用量（M1–M2） | 额度压到 200 连问两句；并发压到 1 两路齐发 | 第二句是那句固定文案 + `{reason=quota}`；另一路立刻回忙 + `{reason=concurrency}` | 撞线那轮不写 turn 事件；lane 忙**不涨**这个指标 |
