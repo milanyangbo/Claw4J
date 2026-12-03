@@ -25,9 +25,9 @@ Status: open
 
 | 票 | 事 | 依赖 | 状态 |
 | --- | --- | --- | --- |
-| 01 | `/api/**` 上 HMAC-SHA256 签名，`USER` 进串，时间窗 5 分钟；缺密钥且开着 → 启动失败 | — | open |
-| 02 | MCP 结果按 `Source.MCP` 包成外部内容（新增枚举常量） | — | open |
-| 03 | `approval_request` 加 30 天 / 10 万行留存；冻结件不脱敏（ADR 说明理由） | — | open |
+| 01 | `/api/**` 上 HMAC-SHA256 签名，`USER` 进串，时间窗 5 分钟；缺密钥且开着 → 启动失败 | — | resolved |
+| 02 | MCP 结果按 `Source.MCP` 包成外部内容（新增枚举常量） | — | resolved |
+| 03 | `approval_request` 加 30 天 / 10 万行留存；冻结件不脱敏（ADR 说明理由） | — | resolved |
 | 04 | 三条红队用例：MCP 注入不解锁隐藏工具 / 批准后改参数被拒 / 伪造边界不提前闭合 | 01、02、03 | open |
 | 05 | `elevated` 默认空名单（`local` 模板保留 `*`）＋切换写审计（需迁移扩词表） | — | open |
 

@@ -7,7 +7,7 @@
 
 **Blocked by:** —
 
-**Status:** open
+**Status:** resolved
 
 ## 做什么
 
@@ -31,11 +31,16 @@
 
 | 判什么 | 用例 | 先红的样子 | 状态 |
 | --- | --- | --- | --- |
-| 过期的审批行被删掉 | `ApprovalRetentionTest#purgesRowsOlderThanRetention` | 没有清理逻辑，插两条再删零条 | ❌ |
-| 超过行数上限按 seq 删最旧的 | `ApprovalRetentionTest#capsRowsAtConfiguredMaximum` | 同上 | ❌ |
-| 默认保留期是 30 天、上限 10 万 | `ApprovalPropertiesTest#retentionDefaultsMatchTheAuditLedger` | 现在没有这两个属性 | ❌ |
+| 过期的审批行被删掉 | `JdbcApprovalsTest#purgesRowsOlderThanRetention` | 没有清理逻辑，插两条再删零条 | ✅ |
+| 超过行数上限删最旧的 | `JdbcApprovalsTest#capsRowsAtConfiguredMaximum` | 同上 | ✅ |
+| 默认保留期是 30 天、上限 10 万 | `ApprovalPropertiesTest#retentionDefaultsMatchTheAuditLedger` | 现在没有这两个属性 | ✅ |
+| 留存配成 0 或负 → 拒绝启动 | `ApprovalPropertiesTest#refusesNonPositiveRetention` | 同上 | ✅ |
 
-复核：待跑
+复核：2026-12-03 `./mvnw -o -pl claw4j-governance -am test -Dtest='ApprovalPropertiesTest,JdbcApprovalsTest'`
+5/5 与 15/15 绿（真库 + 真迁移）。
+
+**用例没放独立文件**（原计划 `ApprovalRetentionTest`）：清理与登记是同一个类的两半，拆两个文件等于两套
+建库夹具。文件数上限现在是 30，不是被限额逼的。
 
 ## 缺口
 
@@ -44,3 +49,13 @@
   但它是 PII 的一个潜在来源，需要单独看一次。
 - **表里可能有比 30 天更该留的行**：被拒（`denied`）的单子在追责时比过期的更有价值，本票一视同仁地删。
   要区别对待就按 `status` 分档，那是下一步。
+
+## 真库抓出来的两个坑（都不是想出来的）
+
+**1. 这张表没有 `seq`。** 照抄 `AuditLedger` 那条 `where seq <= (select seq … offset N limit 1)` 会报
+`column "seq" does not exist`——`seq` 是 `audit_event` 的 bigserial 主键，`approval_request` 的主键是
+`id varchar(64)`。而清理逻辑**自己吞异常**（记 debug、不让登记失败），所以症状是「一条都没删、不报错」，
+单测第一条就红在"期望 2 实际 3"。改成按 `(requested_at, id)` 行值比较：同一毫秒登记的两条靠 id 定序。
+
+**2. `offset N limit 1` 取到的是边界那条，比较得用 `<=` 不是 `<`。** 写成 `<` 等于"删第 N+2 条起"，
+于是每次清理都删不掉东西——同样不报错。先在真库上单独跑那条 SQL 才看出来（`DELETE 0`）。

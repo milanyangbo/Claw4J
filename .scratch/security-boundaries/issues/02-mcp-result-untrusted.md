@@ -7,7 +7,7 @@
 
 **Blocked by:** —
 
-**Status:** open
+**Status:** resolved
 
 ## 做什么
 
@@ -31,14 +31,32 @@
    `.map(UntrustedToolCallback::sanitizing)`。`Sanitizing` 见到已包的内容原样放行（`ExternalContent`
    的类注释写明了这一点），所以顺序是"先包、后净化"，不用改 `ToolCatalog`。
 
+4. **清单与注释同步**（ADR-0049 裁决 2：声明不许超出实现，反过来也一样——多了出口就得点名）：
+   - `PromptComposition.UNTRUSTED_SECTION` 的第一条里加 MCP：现在只写"网页、搜索结果、知识库段落"，
+     而包里写的是 `Source: MCP`，模型看不到解释。javadoc 里那句「`Bash` / `exec` / `Read` / MCP
+     不包装，于是不许出现在清单里」改成只列前三个。
+   - `ExternalContent.Source` 的枚举注释（"MCP 不在里面：它的结果按设计不包装"）、
+     `McpToolProvider:135`、`ToolCatalog:134` 三处注释同步改掉——它们都在陈述一条已经不成立的裁决。
+   - `docs/design/capability-layers.md:322`、`docs/agents/guardrails.md:51` 两张表里 MCP 从"不包装"
+     移到"包装"那一栏。这两处是文档不是代码，但不改就会在下一轮评审里被当成不一致。
+
 ## TDD 用例清单
 
 | 判什么 | 用例 | 先红的样子 | 状态 |
 | --- | --- | --- | --- |
-| MCP 结果带边界与来源行 | `McpToolTest#wrapsResultAsExternalContent` | 结果原样返回，没有 `<<<EXTERNAL_UNTRUSTED_CONTENT`，也没有 `Source: MCP` | ❌ |
-| 结果里伪造的结束标记不会提前闭合 | `McpToolTest#keepsForgedBoundaryOutOfWrappedResult` | 现行只剥标记、不加边界；断言"正文在边界内、伪造标记已消失"必红 | ❌ |
+| MCP 结果带边界与来源行 | `McpToolTest#wrapsResultAsExternalContent` | 结果原样返回，没有 `<<<EXTERNAL_UNTRUSTED_CONTENT`，也没有 `Source: MCP` | ✅ |
+| 结果里伪造的结束标记不会提前闭合 | `McpToolTest#keepsForgedBoundaryOutOfWrappedResult` | 现行只剥标记、不加边界；断言"正文在边界内、伪造标记已消失"必红 | ✅ |
+| 提示词里点名了 MCP 这个来源 | `McpToolTest#promptSectionNamesMcpAmongExternalSources` | `UNTRUSTED_SECTION` 里只有网页/搜索/知识库三个，`Source: MCP` 无人解释 | ✅ |
 
-复核：待跑
+复核：2026-12-03 `./mvnw -o -pl claw4j-core -am test -Dtest=McpToolTest` 18/18 绿。
+
+## 连带改了两条既有用例的断言口径（不是回归，是包装层带来的）
+
+`argumentsReachTheRemoteToolUnchanged` 与 `blankInputBecomesEmptyArguments` 原来断言返回值**精确等于**
+`ECHO:…` / `tick`；包了边界之后它们必红。改成 `contains(…)`，并在注释里写明"结果现在被包成外部内容"。
+两条验的东西没变：参数（含空格与分号）仍然原样到达远端、空输入仍然不报解析错。
+
+**不要**为了保住精确相等去关掉包装——那是拿掉被测行为来换绿。
 
 ## 缺口
 

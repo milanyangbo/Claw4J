@@ -27,6 +27,22 @@
 被否掉的替代：只靠 `sanitizing`。剥掉伪造标记只防"冒充边界"，不防"这段内容本身就是指令"——
 模型仍然不知道它是外来的，仍然会照着做。
 
+#### 这一条改掉了 ADR-0049 的一半，得说清楚
+
+ADR-0049 裁决 2 写的是「`Bash` / `exec` / `Read` / MCP 不包装，就不许出现在清单里」，
+`ExternalContent.Source` 的枚举注释也写着"MCP 不在里面：它的结果按设计不包装"。本 ADR 推翻其中
+**MCP 那一半**，`Bash` / `exec` / `Read` 仍然不包装。
+
+当时归到"不包装"的理由是照 OpenClaw 的分类：本地文件与命令输出是"自己的工作区"，MCP 与它们并列。
+**那个前提变了**：本仓现在接的是第三方 server（`capability.mcp.servers` 里可以填任何人的地址），
+它的正文不在控制之内，与 `WebFetch` 同级，而不是与 `Read` 同级。
+
+按 ADR-0049 裁决 1/2 的同一逻辑（"一个标记一段话，一个都不能落空"），多了一个出口就必须在
+`UNTRUSTED_SECTION` 里点名它——否则模型看到 `Source: MCP`，而提示词里没人解释这个标记。所以这一条
+不是"只改一行代码"，连带要改：清单加一句、`Source` 枚举注释、`McpToolProvider` 与 `ToolCatalog`
+的注释、`docs/design/capability-layers.md` 与 `docs/agents/guardrails.md` 两张表。
+漏掉任何一处，症状都是"代码包了、说明没跟上"，下一轮评审会当成不一致。
+
 ### 二、审批表照审计口径留存
 
 `claw4j_run.approval_request` 加保留期 30 天 + 行数上限 10 万，写法照 `AuditLedger`

@@ -209,6 +209,30 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
 - **坑**：`*` 在准入名单里按"人数未知"算，所以 `users='*'` 配 `visibility=all` 一定拒。
 - 第五种起不来不在上表：`sandbox.mode=all` 拉不到镜像（`Failed to create container from image 'alpine:3'`）。
 
+### A6 入口签名：没签名就 401
+
+验什么：打开 `claw4j.channel.http.signature.enabled` 之后，`/api/**` 每条请求都要带
+`X-Claw4j-Timestamp` 与 `X-Claw4j-Signature`。签名串是 `METHOD \n PATH \n TIMESTAMP \n USER \n sha256hex(BODY)`，
+HMAC-SHA256 后 Base64；`USER` 在串里，所以换个人就签不过。
+
+```bash
+export CLAW4J_HTTP_SIGNATURE_SECRET=...        # 密钥只从环境变量来
+--claw4j.channel.http.signature.enabled=true
+```
+
+| 情形 | 结果 |
+| --- | --- |
+| 签名对得上 | 200，照常回答 |
+| 报文改一个字符 | 401 `签名对不上` |
+| 签给甲、报成乙 | 401 `签名对不上` |
+| 时间戳超出 5 分钟 | 401 `时间戳超出窗口（5 分钟），检查两端时钟` |
+| 两个头都不带 | 401 `缺少签名头 X-Claw4j-Timestamp / X-Claw4j-Signature` |
+
+- **判据**：401 + `{"error": …}`，消息里不出现期望值。
+- **坑**：打开之后网关必须同步改，否则全部 401；`GET` 也要签——会话与审计读的也是别人的数据。
+- **坑**：时间戳按毫秒给，10 位及以下按秒认。两端时钟差超过窗口就全拒。
+- 关着时启动打一行 WARN：`这个进程信任任何能到达端口的人`。
+
 ## B. 能力：真能用吗
 
 ### B1 业务工具（以自带的 `querySales` 为例）
@@ -477,6 +501,7 @@ docker exec claw4j-postgres psql -U claw4j -d claw4j \
 - **坑**：`pattern` 是可执行名、`arg_pattern` 恒空，按名字不按路径。`ask=always`，或命令落不进放行表（内联 / heredoc 的 pattern 是 `bash` / `cat`，等于放行一切）时，`always` 被拒（`409 not_applicable`、`allowAlways:false`），请求仍挂着。
 - **坑**：执行失败也算用掉——库仍是 `used=t`，唤醒文案变成 `[执行失败] …这次批准已经用掉，重试要重新发起审批。`，不会自动重跑。
 - **坑**：`allow-always` 那单执行完，审计 `rerun:<ID>` 的 `finished` 行不带 `approval_id`（`allow-once` 的带）。批准那一刻就写进了放行表，执行时常规放行命中、审批端口没参与，那一列没有东西可填。`execution_id` 里编着编号、反查得到，**不打算改**。验审计用 `allow-once`，或按 `execution_id like 'rerun:%'` 筛。
+- **坑**：审批行 30 天后会被清掉（`claw4j.approval.retention`，10 万行上限）。验收当天查得到，隔一个月再对账就没了——要长期留就导出。
 
 ### C3 谁能批：资格与过期
 不用换实例（验过期加 `--claw4j.approval.ttl=60s`）。
@@ -519,6 +544,8 @@ curl -s --noproxy '*' -X POST localhost:8080/api/chat \
   `ApprovalFlowTest#anApprovalCardCarriesNoInvisibleCharacters`，别在端到端上找它。
 - **坑**：批的是"那一份参数"，不是"这个工具"。批完执行的就是冻结件里那份；想让模型换个金额再跑，
   那是**一次新请求**、要重新批——别把"参数变了"读成"审批没生效"。
+- **坑**：审批行 30 天后会被清掉（`claw4j.approval.retention`，10 万行上限）。验收当天查得到，
+  隔一个月再回头对账就没了——要长期留就导出，别把这张表当档案。
 - **坑**：exec 不走这条——它按 `security × ask` 一条命令一判，表达不了"白名单命中就放行"。
 - **另一种写法**：`--claw4j.approval.required-tools=TodoWrite` 也行（题目里要有"待办 / 清单"）。
   它验的是控制流工具，没有副作用可查，判据只剩库里的行。

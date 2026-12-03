@@ -7,7 +7,7 @@
 
 **Blocked by:** —
 
-**Status:** open
+**Status:** resolved
 
 ## 做什么
 
@@ -40,19 +40,53 @@
 
 | 判什么 | 用例 | 先红的样子 | 状态 |
 | --- | --- | --- | --- |
-| 正确签名放行 | `HttpSignatureFilterTest#acceptsCorrectlySignedRequest` | 类不存在 | ❌ |
-| 报文被改一个字符 → 401 | `HttpSignatureFilterTest#rejectsTamperedBody` | 类不存在 | ❌ |
-| 时间戳超出 5 分钟 → 401 | `HttpSignatureFilterTest#rejectsStaleTimestamp` | 类不存在 | ❌ |
-| 用 u1 签的串发给 u2 → 401 | `HttpSignatureFilterTest#rejectsSignatureMadeForAnotherUser` | 类不存在（这一条守的是"USER 必须在串里"） | ❌ |
-| 缺头 → 401 | `HttpSignatureFilterTest#rejectsMissingHeaders` | 类不存在 | ❌ |
-| 开开关但密钥空 → 构造即失败 | `HttpSignaturePropertiesTest#refusesToStartWhenEnabledWithoutSecret` | 类不存在 | ❌ |
+| 正确签名放行，且下游还能读到报文 | `HttpSignatureFilterTest#acceptsCorrectlySignedRequest` | 类不存在 | ✅ |
+| 报文被改一个字符 → 401 | `HttpSignatureFilterTest#rejectsTamperedBody` | 类不存在 | ✅ |
+| 时间戳超出 5 分钟 → 401 | `HttpSignatureFilterTest#rejectsStaleTimestamp` | 类不存在 | ✅ |
+| 用 u1 签的串发给 u2 → 401 | `HttpSignatureFilterTest#rejectsSignatureMadeForAnotherUser` | 类不存在（这一条守的是"USER 必须在串里"） | ✅ |
+| 缺头 → 401 | `HttpSignatureFilterTest#rejectsMissingHeaders` | 类不存在 | ✅ |
+| 开开关但密钥空 → 构造即失败 | `HttpSignaturePropertiesTest#refusesToStartWhenEnabledWithoutSecret` | 类不存在 | ✅ |
+| 窗口配成 0 或负 → 拒绝启动 | `HttpSignaturePropertiesTest#refusesNonPositiveWindow` | 类不存在 | ✅ |
+| 非 `/api/**` 不拦（探针不要密钥） | `HttpSignatureFilterTest#leavesNonApiPathsAlone` | 类不存在 | ✅ |
+| `GET` 也要签 | `HttpSignatureFilterTest#signsReadEndpointsToo` | 类不存在 | ✅ |
+| 开关关着整条直通 | `HttpSignatureFilterTest#disabledFilterLetsEverythingThrough` | 类不存在 | ✅ |
+| **配置真能读进来**（见下） | `HttpSignaturePropertiesTest#bindsFromAPropertiesSource` | 不标 `@ConstructorBinding` 时绑定直接失败 | ✅ |
 
-复核：待跑
+复核：2026-12-03 `./mvnw -o -pl claw4j-app,claw4j-channel -am test -Dtest='HttpSignatureFilterTest,HttpSignaturePropertiesTest'`
+9/9 与 5/5 绿。绑定的那条做过反例：去掉 `@ConstructorBinding` 后 `bindsFromAPropertiesSource`
+当场失败（`这段配置绑不上：说明绑定层根本没走构造器`），加回来才绿。
+
+## 验收（实机）
+
+2026-12-03 起实例（`local` + `CLAW4J_HTTP_SIGNATURE_ENABLED=true`，密钥走环境变量），
+现场在 `docs/acceptance/2026-12-03/http-signature/`（`app.log`、`sign.py`、`verify.py`、`results.txt`）：
+
+| 情形 | 结果 |
+| --- | --- |
+| 正确签名 | **200**，真模型回答（"退货期限分两种口径…"） |
+| 报文把"退货"改成"退款" | **401** `签名对不上` |
+| 签给 u1、报成 u2 | **401** `签名对不上` |
+| 时间戳超窗 6 分钟 | **401** `时间戳超出窗口（5 分钟），检查两端时钟` |
+| 两个头都不带 | **401** `缺少签名头 X-Claw4j-Timestamp / X-Claw4j-Signature` |
+
+开关打开后启动日志里那条"这个进程信任任何能到达端口的人"不再出现（0 次），
+说明配置真的读进来了。
 
 ## 缺口
 
 - **重放窗口没堵**：5 分钟内截获的 `(timestamp, signature)` 可配同路径任意报文重放。补 nonce 要共享存储，
   本票不做，写在 ADR-0068 的代价里。
 - **密钥轮换**：单密钥，换的时候窗口内的请求全失败。双密钥并存留到下一版。
-- **示例不给 curl 签名脚本**：验收时要么用网关，要么现写一段 `openssl dgst -sha256 -hmac`。本票在
-  README 只加一句指针，不贴脚本（贴了就会漂）。
+- **示例不给 curl 签名脚本**：README 只加了一句指针与签名串的形状；可跑的脚本在验收现场
+  （`docs/acceptance/2026-12-03/http-signature/sign.py`），按约定那里不入库。
+- **`max-skew` 的位数判据是猜的**：10 位及以下按秒、其余按毫秒。仓库里 `DingtalkSignature` 也是这么认的，
+  但这是"两种都认"的经验规则，不是规范。
+
+## 实机抓到的一个绑定坑（单测测不出，已补用例）
+
+第一次起实例时打开开关，日志却打"`enabled=false`"——`HttpSignatureProperties` 这个 record 有两个构造器
+（紧凑的与无参的），不标 `@ConstructorBinding` 时绑定层退回无参构造，**整段配置一个字段都没读进来**，
+症状是"开关打开了、行为还是关着"，且不报错。
+
+单测直接 `new` 这个类，所以全绿也发现不了；补了 `bindsFromAPropertiesSource` 走 `Binder`，并做过反例
+（去掉注解即失败）。`ToolSearchProperties:245` 早就记过同一个坑，这次是没照着它写。

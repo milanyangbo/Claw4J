@@ -26,7 +26,7 @@
 | 名单含 `*` 时任何人都能过 | `ElevatedPropertiesTest#wildcardAllowsAnyUser` | 现在 `contains(userId)` 精确匹配，任何真实用户名都返回 false | ✅ |
 | 名单写具体名字时仍然只放行那个人 | `ElevatedPropertiesTest#exactNameStillAllowsOnlyThatUser` | 现在就是，守 | ✅ |
 | 名单为空仍然是谁都不许（不是"人人能提权"） | `ElevatedPropertiesTest#emptyRosterAllowsNobody` | 现在就是，守——防止把"空=通配"写错 | ✅ |
-| 默认 profile 绑完 `enabled=true` 且名单是 `["*"]` | `ConfigDefaultsTest#elevatedOnWithWildcardByDefault` | 现在是 false + 空名单 | ✅ |
+| 默认 profile 绑完 `enabled=true` 且名单是 `["*"]` | 原 `ConfigDefaultsTest#elevatedOnWithWildcardByDefault` | 现在是 false + 空名单 | ⏳ |
 
 复核：待跑
 
@@ -35,3 +35,9 @@
 - **`enabled=false` 时 `*` 不生效**：判据是 `enabled && ...`，关掉就是谁都不能，本票不改这个优先级。
 - **提权不做二次确认**：`/elevated full` 一句话就生效。要不要加"真的一句确认"，是产品决定，
   本票不做（`ttl: 30m` 是现有的唯一兜底）。
+- **`["*"]` 这个默认值在 2026-12-03 被收回**（ADR-0068 裁决二，票 `security-boundaries/05`）：
+  它让任何能发消息的人都发得出 `/elevated full`，而 `full` 就是"这一段不再问人"——等于审批能被使用者
+  自己关掉。现在全局默认空名单、`local` 模板保留 `["*"]`。原来那条断言（`elevatedOnWithWildcardByDefault`）
+  随之作废，替身是 `ConfigDefaultsTest#elevatedAdmitsNobodyByDefault` 与
+  `#localTemplateAllowsWildcardElevation`（一条守"默认拒绝"，一条守"演示照旧能提权"）。
+  `allows()` 认 `*` 这条实现保留——只是默认不再用它。
