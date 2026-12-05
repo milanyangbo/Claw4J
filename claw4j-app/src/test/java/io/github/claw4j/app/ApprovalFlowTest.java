@@ -145,10 +145,10 @@ class ApprovalFlowTest {
         // 编号必须真的到用户手里：出站正文要与库里那条 pending 的 id 对上。
         // 这条同时钉住「框架那句英文不许漏出来」——中文正文是覆写 buildGeneration 挣来的。
         assertThat(reply.text())
-                .as("没执行、有编号、批了才执行")
+                .as("已提交、有编号、批准后框架执行并回结果")
                 .contains(pendingApprovals().get(0))
-                .contains("没有执行")
-                .contains("现在不用重复发起")
+                .contains("已提交审批")
+                .contains("不要再发这条命令")
                 .doesNotContainIgnoringCase("tool call limit");
 
         // 来处与请求一起落（V21）：批准之后要回到那段对话开新一轮
@@ -190,7 +190,7 @@ class ApprovalFlowTest {
         assertThat(reply.text())
                 .as("回给用户的仍是那句框架文案，带编号")
                 .contains(pendingApprovals().get(0))
-                .contains("没有执行");
+                .contains("已提交审批");
     }
 
     @Test

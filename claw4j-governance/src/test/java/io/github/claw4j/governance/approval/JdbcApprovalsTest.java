@@ -113,6 +113,40 @@ class JdbcApprovalsTest {
     }
 
     @Test
+    @DisplayName("列待批：只列还挂着的，按发起时间倒序，能按通道地址与发起人收窄")
+    void pendingListsOnlyOpenRequestsAndNarrows() {
+        String first = askOn("session-a");
+        String second = askOn("session-b");
+        String overdue = askOn("session-c");
+        expire(overdue);
+        // 让先后顺序由数据决定，不靠同一毫秒的排序是否稳定。
+        jdbc.update("update claw4j_run.approval_request"
+                + " set requested_at = now() - interval '5 seconds' where id = ?", first);
+        // 第二段对话：验 chat 这个粒度真的在过滤，而不是恒真。
+        jdbc.update("update claw4j_run.approval_request set chat_ref = 'chat-2' where id = ?", second);
+
+        List<Approvals.Pending> open = approvals.pending(Approvals.PendingQuery.all());
+
+        assertThat(open).extracting(Approvals.Pending::id)
+                .as("过期的也列出来，等于让值班的人白点一次、然后拿到 409")
+                .containsExactly(second, first);
+        assertThat(open.get(0).expired()).isFalse();
+
+        assertThat(approvals.pending(Approvals.PendingQuery.inChat("chat-2")))
+                .extracting(Approvals.Pending::id)
+                .as("chat 是通道内的地址：这一段对话里还在等什么")
+                .containsExactly(second);
+
+        assertThat(approvals.pending(new Approvals.PendingQuery("someone-else", null, null, 10)))
+                .as("按发起人收窄：别人的待批不该出现在我的名单里")
+                .isEmpty();
+
+        assertThat(approvals.pending(new Approvals.PendingQuery(null, null, null, 1)))
+                .as("limit 生效：看板只取最新的几条")
+                .hasSize(1);
+    }
+
+    @Test
     @DisplayName("登记时缺发起人 / 工具名 / 指纹：一条都不写，回空编号")
     void askRejectsIncompleteRequests() {
         assertThat(approvals.ask(new Approvals.Ask(null, " ", "Bash", "d", "{}", null, null))).isEmpty();
@@ -155,6 +189,25 @@ class JdbcApprovalsTest {
                     .as("续跑用发起人的身份：用审批人的等于「我批了就能用我的权限干」")
                     .isEqualTo("zhang");
             assertThat(message.chatId()).isEqualTo("chat-1");
+        });
+    }
+
+    @Test
+    @DisplayName("叫醒的目的是接着把这轮做完，不是让它答完收工")
+    void theWakeUpMessageAsksToContinueTheTurn() throws Exception {
+        String id = askOn("session-a");
+
+        approvals.decide(id, "boss", ApprovalChoice.ALLOW_ONCE, null);
+
+        assertThat(wakeLatch.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(woken).singleElement().satisfies(message -> {
+            assertThat(message.text())
+                    .as("末句是「如实回答用户」时，模型把它读成最后一问，同一轮剩下的步骤就没人做了")
+                    .contains("接着")
+                    .doesNotContain("如实回答用户");
+            assertThat(message.text())
+                    .as("「不要再跑一次」不能丢：这次的批准已经用掉了")
+                    .contains("不要再跑一次");
         });
     }
 
@@ -300,8 +353,12 @@ class JdbcApprovalsTest {
                 .isEqualTo(ApprovalVerdict.GRANTED);
 
         assertThat(wakeLatch.await(5, TimeUnit.SECONDS)).isTrue();
-        assertThat(woken).singleElement().satisfies(message ->
-                assertThat(message.text()).contains("执行失败").contains("重试要重新发起审批"));
+        assertThat(woken).singleElement().satisfies(message -> {
+            assertThat(message.text()).contains("执行失败").contains("重试要重新发起审批");
+            assertThat(message.text())
+                    .as("这一件失败不等于整轮结束：剩下该做的继续做")
+                    .contains("别的该做的继续做");
+        });
         assertThat(row(id).get("status"))
                 .as("失败也只进审计，不改终态").isEqualTo("allowed");
     }

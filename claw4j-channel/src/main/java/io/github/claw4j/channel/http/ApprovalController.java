@@ -20,9 +20,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * 审批的 HTTP 入口（P03）：读一条待批请求，以及替它下结论。
@@ -76,6 +78,46 @@ public class ApprovalController {
         }
         return decider.find(id).map(ApprovalView::of).map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    /**
+     * 列还挂着的请求：这是「这一轮有哪些在等」的出口。
+     *
+     * <p>按编号读那条路要求调用方先有编号，而编号只在待批那一轮里出现过。看板、值班脚本、
+     * 以及"我刚发起的那些卡在哪一步"都拿不到它，只能直连数据库——那等于把表结构当成接口。
+     *
+     * <p>{@code chat} 与 {@code sessionKey} 是两个粒度：前者是通道内的地址（HTTP 会拼成
+     * {@code http:<chatId>}），后者是完整会话键。只传 {@code chat} 时按当前用户与这个地址找，
+     * 于是"这段对话里还在等什么"一句话就能问出来；跨通道的场景才需要 {@code sessionKey}。
+     *
+     * @param owner 只要这个发起人的，可空
+     * @param chat 通道内的地址，可空
+     * @param sessionKey 完整会话键，可空
+     * @param limit 最多几条；超出上限按上限算
+     * @param user 请求头里的用户标识，允许缺失
+     * @return 200 加待批列表；没有装配审批时 404
+     */
+    @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<List<ApprovalView>> pending(
+            @RequestParam(value = "owner", required = false) String owner,
+            @RequestParam(value = "chat", required = false) String chat,
+            @RequestParam(value = "sessionKey", required = false) String sessionKey,
+            @RequestParam(value = "limit", defaultValue = "50") int limit,
+            @RequestHeader(value = HttpPrincipalResolver.USER_HEADER, required = false) String user) {
+        // 认人放在最前面，与按编号读那条同一口径：未认人的请求不该知道这里有东西在等着被批。
+        Principal principal = principalResolver.resolve(user);
+        Approvals decider = deciders.getIfAvailable();
+        if (decider == null) {
+            log.debug("没有装配审批，/api/approvals 一律 404");
+            return ResponseEntity.notFound().build();
+        }
+        String chatRef = chat == null || chat.isBlank()
+                ? null
+                : principalResolver.chatId(principal.userId(), chat);
+        List<ApprovalView> views =
+                decider.pending(new Approvals.PendingQuery(owner, chatRef, sessionKey, limit))
+                        .stream().map(ApprovalView::of).toList();
+        return ResponseEntity.ok(views);
     }
 
     /**

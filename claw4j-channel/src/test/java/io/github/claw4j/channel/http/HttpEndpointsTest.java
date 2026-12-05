@@ -64,6 +64,23 @@ class HttpEndpointsTest {
     }
 
     @Test
+    @DisplayName("审批：列待批时 chat 翻成通道内的地址，这一段对话还在等什么一句话问得出")
+    void pendingRequestsAreListedForOneChat() {
+        FixedDecider decider = new FixedDecider();
+
+        ResponseEntity<List<ApprovalController.ApprovalView>> response =
+                approvalController(decider).pending(null, "recon22", null, 50, "ethan");
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals(1, response.getBody().size());
+        assertEquals(APPROVAL_ID, response.getBody().get(0).id());
+        assertEquals("http:recon22", decider.seenPendingQuery.chatRef(),
+                "chat 是通道内的地址；库里 chat_ref 存的就是 http:<chatId>，两边必须同一个形状");
+        assertEquals(50, decider.seenPendingQuery.limit());
+    }
+
+    @Test
     @DisplayName("审批：批准回 200，结论与那句话原样回来；批的人取自请求头，不是请求体")
     void approvingReportsTheVerdictAndWhoDidIt() {
         FixedDecider decider = new FixedDecider();
@@ -401,6 +418,9 @@ class HttpEndpointsTest {
 
         private Boolean seenApproved;
 
+        /** 列表那条路收到的过滤条件：要能看出 {@code chat} 被翻成了什么。 */
+        private Approvals.PendingQuery seenPendingQuery;
+
         @Override
         public Result decide(String approvalId, String approver, ApprovalChoice choice,
                              String reason) {
@@ -424,6 +444,12 @@ class HttpEndpointsTest {
         @Override
         public Optional<Pending> find(String approvalId) {
             return pending;
+        }
+
+        @Override
+        public List<Pending> pending(PendingQuery query) {
+            seenPendingQuery = query;
+            return pending.stream().toList();
         }
 
         @Override

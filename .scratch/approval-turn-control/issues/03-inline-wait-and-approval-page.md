@@ -101,3 +101,19 @@
 本票只做「服务端能等 + 有一个能点的页面」。真做 UI（消息流、卡片样式、审批中心）是后面独立的一件事；
 那时它接 `GET /api/approvals/{id}` 与 `POST /api/approvals/{id}`，并让所在通道的 `supportsLongWait()` 返回 true，
 就能拿到 `until-decision` 这一档——也就是 WorkBuddy / Claude Code 那种「审批框一直挂着，直到你点」的效果。
+
+## 追加（2026-12-05）：补上「按会话列待批」的出口，本票仍 deferred
+
+**起因**：`GET /api/approvals/{id}` 要先有编号，而编号只出现在待批那一轮的文案与 SSE 事件里。
+演示探针、值班脚本、看板都拿不到编号，只能直连 `claw4j_run.approval_request`——等于把表结构
+当成对外接口。
+
+**已做**（不改变本票的 deferred 状态，也不做等待）：
+- `Approvals#pending(PendingQuery)`：按发起人 / 通道地址 / 会话键收窄，只列 `status='pending'` 且未过期的，
+  按 `requested_at` 倒序，条数上限 200、默认 50。
+- `GET /api/approvals?owner=&chat=&sessionKey=&limit=`：`chat` 由 `HttpPrincipalResolver#chatId`
+  翻成 `http:<chatId>`，与库里 `chat_ref` 同一形状。
+- 判据：`JdbcApprovalsTest#pendingListsOnlyOpenRequestsAndNarrows`（真库：过期的不列、条件真的收窄、
+  limit 生效）、`HttpEndpointsTest#pendingRequestsAreListedForOneChat`（chat 的翻译）。
+
+**没做**：等待（`await`）、页面、长轮询——它们仍按本票原文 deferred。

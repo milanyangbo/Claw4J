@@ -79,7 +79,7 @@ public class JdbcApprovals implements Approvals {
      * 现在批准之后由框架照着冻结件自己跑，不存在第二个环节，所以这两件事就该是同一刻。
      *
      * <p>{@code consumed_by} 记的是<b>批准人</b>：这个模型里「用掉」这个动作就是批准本身。
-     * 列注释已按这个口径改过（{@code V9__approval_consumed_by_comment.sql}），
+     * 列注释已按这个口径改过（{@code V1__schema.sql} 里 {@code consumed_by} 的列注释），
      * 不再写成「谁兑现的」——那个人不存在，读库的人会一直去找。
      */
     private static final String CLAIM_ALLOWED_SQL =
@@ -129,6 +129,28 @@ public class JdbcApprovals implements Approvals {
             "select id, execution_id, owner, tool_name, args_summary, status, frozen_plan,"
                     + " expires_at <= now() as expired, expires_at"
                     + " from claw4j_run.approval_request where id = ?";
+
+    /**
+     * 列还挂着的请求。
+     *
+     * <p>三个过滤条件写成 {@code 列 = coalesce(?::text, 列)}：参数不填时比较恒真，填了就按它收窄。
+     * 这样只有一条语句，不用按条件拼 where——拼 where 的地方总有一处漏了空格或漏了一个
+     * {@code and}，而症状是"过滤没生效"，不报错。代价是这几个条件走不了
+     * {@code ix_approval_request_due}，但待批表本来就靠清扫保持在很小的规模。
+     *
+     * <p>判据与 {@link #PENDING_SQL} 不同：那里按编号读，过期了也要读出来（调用方要看"它过期了"）；
+     * 这里是"还挂着的"，所以直接排掉 {@code expires_at <= now()} 的行——清单里列出一条已经
+     * 批不了的请求，等于让值班的人白点一次，然后拿到 409。
+     */
+    private static final String LIST_PENDING_SQL =
+            "select id, execution_id, owner, tool_name, args_summary, status, frozen_plan,"
+                    + " expires_at <= now() as expired, expires_at"
+                    + " from claw4j_run.approval_request"
+                    + " where status = 'pending' and expires_at > now()"
+                    + " and owner = coalesce(?::text, owner)"
+                    + " and chat_ref = coalesce(?::text, chat_ref)"
+                    + " and session_key = coalesce(?::text, session_key)"
+                    + " order by requested_at desc limit ?";
 
     /**
      * 按保留期删。
@@ -396,6 +418,29 @@ public class JdbcApprovals implements Approvals {
         catch (RuntimeException failure) {
             log.warn("读审批请求失败 approval={}", approvalId, failure);
             return Optional.empty();
+        }
+    }
+
+    /**
+     * 列出还挂着的请求。
+     *
+     * <p>读失败回空列表而不是抛：调用方（看板、值班脚本）问的是"现在有没有要批的"，
+     * 数据库暂时不通时那句回答是"看不到"，不是"没有"——但把异常抛到 HTTP 层会变成 500，
+     * 同样是"看不到"。区别在于这里记一条 warn，运维从日志能分辨。
+     *
+     * @param query 过滤条件，{@code null} 等价于不设条件
+     * @return 按发起时间倒序的待批列表
+     */
+    @Override
+    public List<Pending> pending(PendingQuery query) {
+        PendingQuery effective = query == null ? PendingQuery.all() : query;
+        try {
+            return jdbc.query(LIST_PENDING_SQL, this::pendingOf,
+                    effective.owner(), effective.chatRef(), effective.sessionKey(), effective.limit());
+        }
+        catch (RuntimeException failure) {
+            log.warn("列待批请求失败 owner={} chatRef={}", effective.owner(), effective.chatRef(), failure);
+            return List.of();
         }
     }
 

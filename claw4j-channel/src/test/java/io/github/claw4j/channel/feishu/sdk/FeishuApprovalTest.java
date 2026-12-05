@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -251,6 +252,12 @@ class FeishuApprovalTest {
             };
             return Optional.of(new Pending(APPROVAL_ID, "run-7", "u-9", "sendEmail", "to=张三",
                     status, false, Instant.parse("2026-11-02T13:00:00Z")));
+        }
+
+        /** 卡片那一侧不走列表；这里只为让端口闭合。 */
+        @Override
+        public List<Pending> pending(PendingQuery query) {
+            return List.of();
         }
 
         @Override

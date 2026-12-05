@@ -5,6 +5,7 @@ import io.github.claw4j.domain.ApprovalVerdict;
 import io.github.claw4j.domain.principal.Principal;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -51,6 +52,18 @@ public interface Approvals {
      * @return 待批视图；编号为空或读不出来时为 empty
      */
     Optional<Pending> find(String approvalId);
+
+    /**
+     * 列出还挂着的请求。
+     *
+     * <p>为什么要它：{@link #find} 要求调用方先有编号，而编号只出现在待批那一轮的文案和事件里。
+     * 值班脚本、看板、以及"我刚发起的那件卡在哪一步"都拿不到编号，只能直连数据库——那等于把
+     * 审批表的结构当成对外接口。这里列出来的每一行与 {@link #find} 是同一个形状。
+     *
+     * @param query 过滤条件，为 {@code null} 时等价于 {@link PendingQuery#all()}
+     * @return 按发起时间倒序的待批列表；一条都没有时为空列表
+     */
+    List<Pending> pending(PendingQuery query);
 
     /**
      * 收下一个"批一次 / 拒"的决定。
@@ -134,6 +147,56 @@ public interface Approvals {
      * @param detail 给人看的一句话。空表示"没什么可补充的"
      */
     record Result(ApprovalVerdict verdict, String detail) {
+    }
+
+    /**
+     * 列待批时的过滤条件。
+     *
+     * <p>三个条件都是"不填就不按它过滤"，而不是"填了空串就当空值"——后者会把"我没指定"
+     * 与"我要找这一列为空的行"混成同一件事，而库里的 {@code chat_ref} 确实可能为空。
+     *
+     * @param owner 发起人，可以为 {@code null}
+     * @param chatRef 通道内的地址（HTTP 是 {@code http:<chatId>}），可以为 {@code null}
+     * @param sessionKey 会话键，可以为 {@code null}
+     * @param limit 最多返回多少条；小于 1 按默认值，超过上限按上限
+     */
+    record PendingQuery(String owner, String chatRef, String sessionKey, int limit) {
+
+        /** 一次最多列多少条：这是给人看的名单，不是导出。 */
+        public static final int MAX_ITEMS = 200;
+
+        /** 没指定条数时用这个。 */
+        public static final int DEFAULT_ITEMS = 50;
+
+        public PendingQuery {
+            limit = limit < 1 ? DEFAULT_ITEMS : Math.min(limit, MAX_ITEMS);
+            owner = blankToNull(owner);
+            chatRef = blankToNull(chatRef);
+            sessionKey = blankToNull(sessionKey);
+        }
+
+        /**
+         * 不设任何条件的那一档：整张待批表按时间倒序。
+         *
+         * @return 查询
+         */
+        public static PendingQuery all() {
+            return new PendingQuery(null, null, null, DEFAULT_ITEMS);
+        }
+
+        /**
+         * 只按通道内的地址收窄：HTTP 里就是"这一段对话"。
+         *
+         * @param chatRef 通道内的地址
+         * @return 查询
+         */
+        public static PendingQuery inChat(String chatRef) {
+            return new PendingQuery(null, chatRef, null, DEFAULT_ITEMS);
+        }
+
+        private static String blankToNull(String value) {
+            return value == null || value.isBlank() ? null : value;
+        }
     }
 
     /**

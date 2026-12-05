@@ -46,8 +46,11 @@ final class ApprovalNotes {
     /**
      * 执行成功之后交给模型的话。
      *
-     * <p>照 OpenClaw 的 follow-up 口径：说清已经做完、别重跑、给出精确结果，再让它如实回答。
-     * 缺"别重跑"那一句，模型会把同一件事再做一遍——而这一条的批准已经用掉了。
+     * <p>照 OpenClaw 的 follow-up 口径：说清已经做完、别重跑、给出精确结果，然后**接着把这轮做完**。
+     * 缺"别重跑"那一句，模型会把同一件事再做一遍——而这一条的批准已经用掉了；
+     * 缺"接着做"那一句，它把叫醒读成"最后一问"，汇报完就收工，
+     * 同一轮里剩下没做的步骤再没人做（2026-12-04 第 11 次实跑：登记完台账就停了，
+     * 给客户的说明和每月作业都没做）。
      *
      * @param toolName 工具名
      * @param decision 结论档位
@@ -63,7 +66,8 @@ final class ApprovalNotes {
             text.append("这次选的是“以后都放行”：同一条命令段不再需要审批。");
         }
         return text.append("\n精确结果：\n").append(result == null ? "（没有输出）" : result)
-                .append("\n按这个结果如实回答用户；失败了就说清哪儿失败，不要重试。").toString();
+                .append("\n接着把这轮还没做完的做完；已经做完的步骤不要重做，全部做完再回答用户。")
+                .toString();
     }
 
     /**
@@ -79,7 +83,7 @@ final class ApprovalNotes {
     static String failedNote(String toolName, RuntimeException failure) {
         return "[执行失败] 工具 " + toolName + " 批准之后执行失败了："
                 + failure.getClass().getSimpleName() + "。这次批准已经用掉，重试要重新发起审批。"
-                + "\n向用户说明这次没有成功，不要自己重复发起。";
+                + "\n向用户说明这一件没有成功，不要自己重复发起这一件；别的该做的继续做。";
     }
 
     /**
@@ -101,20 +105,34 @@ final class ApprovalNotes {
      * 拒绝之后交给模型的这句话。
      *
      * <p>四句对着 OpenClaw 的 {@code buildExecDeniedFollowupPrompt}：没有执行、不要重试、没有新输出、
-     * 不引用早先的输出，最后是向用户说明为什么。
+     * 不引用早先的输出，最后是向用户说明为什么。第五句是本仓加的（ADR 见票 02 的裁决来源）：
+     * <b>「为什么」只有一个来源</b>——上面那段人写的理由；没有理由时就是"没人写"，不许替人补，
+     * 也不许把这次拒绝解释成系统的内部机制。
+     *
+     * <p>两种情形分开写而不是一句通吃：没有理由时上面根本不存在「理由：」那一段，
+     * 一句"照上面那段说"就落空了，模型只能自己补一个——那正是要防的事。
      *
      * @param toolName 工具名
      * @param reason 拒绝理由，可为 null
      * @return 交给模型的文本
      */
     static String deniedNote(String toolName, String reason) {
+        boolean hasReason = reason != null && !reason.isBlank();
         StringBuilder text = new StringBuilder("[审批被拒] 工具 ").append(toolName)
                 .append(" 的这次调用没有执行，也不会有新的输出。不要再重试同一个调用，")
                 .append("也不要引用早先任何一次执行的输出。");
-        if (reason != null && !reason.isBlank()) {
-            text.append("理由：").append(Visible.of(reason)).append('。');
+        if (hasReason) {
+            text.append("理由（人写的原文）：").append(Visible.of(reason)).append('。')
+                    .append("向用户说明这次调用没有执行、以及为什么；不要声称拿到了新的结果。")
+                    .append("「为什么」只能照上面那段人写的说，没有别的来源。");
         }
-        return text.append("向用户说明这次调用没有执行、以及为什么；不要声称拿到了新的结果。").toString();
+        else {
+            text.append("这次拒绝没有人写理由。向用户说明这次调用没有执行、而且没人写理由；")
+                    .append("不要声称拿到了新的结果，也不要替人补一个理由。");
+        }
+        return text.append("不要把这次拒绝解释成框架、工具或脚本内部的校验或保护机制")
+                .append("——那是在替系统编一个它没有的能力。")
+                .toString();
     }
 
     /**
