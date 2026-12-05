@@ -31,14 +31,24 @@ java -jar claw4j-app/target/claw4j-app-0.1.0-SNAPSHOT.jar \
   --claw4j.tools.sandbox.mode=all \
   --claw4j.tools.sandbox.image=python:3.12-slim \
   --claw4j.approval.approvers=ethan \
+  --claw4j.agent.tool-progress=raw \
   --claw4j.quota.tokens-per-user-per-day=4000000
 ```
 
 一局对账大约花 40–90 万 token（读规范、读两份明细、跑两遍脚本、出说明），
 上面的额度够连着走四五遍；用完了它会直接回一句"用量到上限"，什么工具都不调。
 
-打开 `http://localhost:8080/demo/index.html`。地址栏可以带 `?chat=recon1&user=d3` 指定会话与人；
-不带你就在页头改。左边是历史，上面一条状态条，中间是这一轮发生了什么，底下是输入框，右上角有个"停"。
+页面中间那块是这一轮的过程：先是一块"思考"（模型的推理，边想边长，结束后留在页面上、
+刷新就没了），然后是"工具调用"（`tool-progress=raw` 才带参数与结果，默认 `explain` 只有
+名字与耗时），最后是正文。推理由 `claw4j.agent.reasoning` 控制，默认开；配 `off` 就只剩
+工具与正文。两个键配错都在启动时报错并点名，不会静默降级。
+
+打开 `http://localhost:8080/demo/index.html?user=d3`。地址栏带 `?chat=recon1` 直接进某一局，
+不带就先进一个空页面，从左栏"新建会话"或历史里选一条——没选之前输入框是关着的。
+
+左栏每条会话悬停出"改名 / 删除"，删除不可撤销；列表到底部有"加载更多"。中间是这一轮发生了什么，
+底下输入框 Enter 发送、Shift+Enter 换行，跑起来之后右边那颗按钮变成"停止"。正文按 Markdown 排版
+（表格、清单、代码块），一轮结束会在末尾留一行用时，失败时那行带"重试这一轮"。
 
 `exec.allow` 里放的是两样：跑脚本的 `python3`，和看现场的只读命令（`ls`、`cat`、`awk`、`sed`）。
 登记台账那条命令是 `bash …register.sh`，`bash` 不在白名单里，所以第 7 步一定会停下来等批准。

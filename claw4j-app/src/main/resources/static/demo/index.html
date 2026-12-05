@@ -8,109 +8,237 @@
   :root {
     --bg: #0f1115; --panel: #171a21; --line: #262b36; --text: #e6e9ef;
     --muted: #8b93a7; --accent: #4f8cff; --ok: #3fb950; --warn: #d29922; --bad: #f85149;
+    --bubble: #1b2029; --deep: #141821; --code: #10131a;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
+  body { margin: 0; background: var(--bg); color: var(--text); display: flex; flex-direction: column;
+         height: 100vh; overflow: hidden;
          font: 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
-  header { display: flex; gap: 12px; align-items: center; padding: 12px 16px;
-           border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; }
+  header { display: flex; gap: 10px; align-items: center; padding: 10px 16px; flex: 0 0 auto;
+           border-bottom: 1px solid var(--line); background: var(--panel); }
   header .grow { flex: 1; }
-  input, button, select { font: inherit; color: var(--text); background: #10131a;
+  input, textarea, button, select { font: inherit; color: var(--text); background: var(--code);
            border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
   button { cursor: pointer; }
   button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  #status { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  button.primary:hover { filter: brightness(1.08); }
+  button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+  button.ghost:hover { color: var(--text); border-color: var(--line); }
+  button.stop { background: var(--bad); border-color: var(--bad); }
+  /* 窄屏才出现的入口：桌面端侧栏一直在，不需要它 */
+  #menu { display: none; padding: 4px 10px; }
+  #status { display: flex; align-items: center; gap: 8px; color: var(--muted); flex: 0 0 auto; }
   #dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
   #dot.running { background: var(--ok); animation: pulse 1.2s infinite; }
   #dot.idle { background: var(--muted); }
   #dot.error { background: var(--bad); }
   @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .3 } }
-  main { max-width: 900px; margin: 0 auto; padding: 20px 16px 120px; }
-  .turn { margin: 18px 0; }
-  .turn .who { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
-  .turn .body { white-space: pre-wrap; word-break: break-word; }
-  .turn.user .body { background: #1b2029; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+
+  #app { flex: 1; display: flex; min-height: 0; }
+  /* 左栏：新建 + 最近会话 + 加载更多。悬停出一行"改名 / 删除" */
+  #sidebar { width: 232px; flex: 0 0 232px; border-right: 1px solid var(--line); background: var(--panel);
+             display: flex; flex-direction: column; gap: 8px; padding: 12px 10px; overflow: auto; }
+  #sidebar h2 { font-size: 12px; font-weight: 400; color: var(--muted); margin: 4px 2px; }
+  #sessions { display: flex; flex-direction: column; gap: 2px; }
+  .sess { position: relative; padding: 8px 10px; border-radius: 8px; cursor: pointer;
+          border: 1px solid transparent; }
+  .sess:hover { border-color: var(--line); background: #141821; }
+  .sess.sel { background: var(--bubble); border-color: var(--line); }
+  .sess .t { font-size: 13px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis;
+             white-space: nowrap; padding-right: 44px; }
+  .sess .when { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .sess.empty { color: var(--muted); cursor: default; padding-left: 10px; }
+  .sess.empty:hover { border-color: transparent; background: transparent; }
+  /* 操作放在悬停时才出现：平时它是一条能点的会话，不是一排按钮 */
+  .sess .act { position: absolute; top: 6px; right: 4px; display: none; gap: 2px; }
+  .sess:hover .act { display: flex; }
+  .sess .act button { padding: 1px 5px; font-size: 11px; background: var(--panel); }
+  .sess input.rename { width: 100%; padding: 2px 6px; font-size: 13px; }
+
+  #chatpane { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+  main { flex: 1; overflow: auto; width: 100%; max-width: 900px; margin: 0 auto; padding: 20px 16px; }
+  .fresh { color: var(--muted); padding: 18px 0; }
+  .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center;
+                 height: 100%; color: var(--muted); gap: 6px; text-align: center; }
+  .empty-state strong { color: var(--text); font-weight: 500; }
+
+  .turn { margin: 16px 0; }
+  .turn .who { color: var(--muted); font-size: 12px; margin-bottom: 4px; display: flex; gap: 8px; }
+  .turn .who .at { opacity: .75; }
+  .turn .body { word-break: break-word; }
+  .turn.user .body { background: var(--bubble); border: 1px solid var(--line); border-radius: 10px;
+                     padding: 10px 12px; }
+  /* 发出去但还不知道服务端收没收到：看得出"在发"，而不是假装成功 */
+  .turn.pending { opacity: .55; }
+  .turn.failed .body { border-color: var(--bad); }
+  .turn .note { color: var(--bad); font-size: 12px; margin-top: 4px; display: flex; gap: 8px; align-items: center; }
+  .turn .note button { padding: 1px 8px; font-size: 12px; }
+
   .tools { margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  .tools summary { cursor: pointer; padding: 8px 12px; background: #141821; color: var(--muted); }
-  .tools .row { padding: 6px 12px; border-top: 1px solid var(--line); display: flex; gap: 10px; }
-  .tools .row .name { flex: 1; }
-  .tools .row .failed { color: var(--bad); }
-  footer { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel);
-           border-top: 1px solid var(--line); padding: 10px 16px; display: flex; gap: 10px; }
-  footer input[type=text] { flex: 1; }
-  .hint { color: var(--muted); font-size: 12px; }
-  .tools .row.pending { color: var(--warn); }
-  /* 提问卡：它停在等人回话的那一轮，卡片盖在输入框上方；答完就收起来 */
-  #ask { display: none; position: fixed; left: 0; right: 0; bottom: 62px; max-height: 58vh; overflow: auto;
-         background: var(--panel); border-top: 1px solid var(--line); padding: 14px 16px; }
-  #ask.on { display: block; }
-  #ask .card { max-width: 900px; margin: 0 auto; }
-  #ask .q { margin-bottom: 12px; }
-  #ask .q .h { font-weight: 600; }
-  #ask .q .t { color: var(--muted); margin: 2px 0 6px; }
-  #ask .opts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .tools summary { cursor: pointer; padding: 8px 12px; background: var(--deep); color: var(--muted); }
+  .tools .row { padding: 6px 12px; border-top: 1px solid var(--line); display: flex; gap: 10px;
+                font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  .tools .row .name { flex: 1; word-break: break-all; }
+  .tools .row.running .name::after { content: ' …'; color: var(--muted); }
+  .tools .row.failed .name { color: var(--bad); }
+
+  .thinking { margin: 8px 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .thinking .label { padding: 6px 12px; background: var(--deep); color: var(--muted); font-size: 12px; }
+  .thinking.active .label { color: var(--ok); }
+  .thinking .body { padding: 10px 12px; margin: 0; white-space: pre-wrap; word-break: break-word;
+                    color: #9aa4b2; font-size: 13px; max-height: 240px; overflow: auto; }
+
+  .elapsed { color: var(--muted); font-size: 12px; padding: 2px 0 14px; }
+  .elapsed button { margin-left: 8px; padding: 1px 8px; font-size: 12px; }
+
+  /* Markdown：模型排的表格、清单、代码要能看出形状，不然等于把它的排版丢了 */
+  .md > :first-child { margin-top: 0; }
+  .md > :last-child { margin-bottom: 0; }
+  .md p { margin: 8px 0; }
+  .md h1, .md h2, .md h3, .md h4 { margin: 14px 0 8px; line-height: 1.35; }
+  .md h1 { font-size: 19px; } .md h2 { font-size: 17px; } .md h3 { font-size: 15px; }
+  .md ul, .md ol { margin: 8px 0; padding-left: 22px; }
+  .md li { margin: 3px 0; }
+  .md blockquote { margin: 8px 0; padding: 2px 12px; border-left: 2px solid var(--line); color: var(--muted); }
+  .md code { background: var(--deep); border-radius: 4px; padding: 1px 5px; font-size: 12.5px;
+             font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .md pre { background: var(--deep); border: 1px solid var(--line); border-radius: 8px;
+            padding: 10px 12px; overflow: auto; margin: 10px 0; }
+  .md pre code { background: none; padding: 0; }
+  .md table { border-collapse: collapse; margin: 10px 0; display: block; overflow-x: auto;
+              max-width: 100%; font-size: 13px; }
+  .md th, .md td { border: 1px solid var(--line); padding: 5px 10px; text-align: left;
+                   vertical-align: top; }
+  .md th { background: var(--deep); font-weight: 600; }
+  .md hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+  .md a { color: var(--accent); }
+  .md img { max-width: 100%; }
+
+  #tobottom { position: absolute; right: 22px; bottom: 96px; display: none;
+              background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+              padding: 4px 12px; font-size: 12px; color: var(--text); box-shadow: 0 2px 10px #0006; }
+  #tobottom.on { display: block; }
+
+  /* 提问卡与审批卡都在对话区里、输入框上方：它们是"这一轮停在这里"的一部分，
+     不是盖在内容上的浮层——盖上去之后人在窄窗口里既看不到题也看不到自己写的话 */
+  #ask, #approve { display: none; flex: 0 0 auto; max-height: 42vh; overflow: auto;
+                   background: var(--panel); border-top: 1px solid var(--line); padding: 14px 16px; }
+  #ask.on, #approve.on { display: block; }
+  #approve { border-top-color: var(--warn); }
+  #ask .card, #approve .card { max-width: 900px; margin: 0 auto; }
+  #ask .q, #approve .q { margin-bottom: 12px; }
+  #ask .q .h, #approve .q .h { font-weight: 600; }
+  #approve .q .h { color: var(--warn); }
+  #ask .q .t, #approve .q .t { color: var(--muted); margin: 2px 0 6px; word-break: break-all; }
+  #ask .opts, #approve .opts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
   #ask .opts button { font-size: 13px; padding: 4px 10px; }
   #ask .opts button.sel { border-color: var(--accent); color: var(--accent); }
-  #ask textarea { width: 100%; min-height: 36px; resize: vertical; font: inherit; color: var(--text);
-                  background: #10131a; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  #ask textarea { width: 100%; min-height: 34px; resize: vertical; }
   #ask .bar { display: flex; gap: 10px; align-items: center; }
-  #ask .err { color: var(--bad); font-size: 13px; }
-  /* 审批卡：与提问卡同一块位置、同一套形状，只是按钮不同（批准 / 以后都放行 / 拒绝） */
-  #approve { display: none; position: fixed; left: 0; right: 0; bottom: 62px; max-height: 58vh; overflow: auto;
-             background: var(--panel); border-top: 1px solid var(--warn); padding: 14px 16px; }
-  #approve.on { display: block; }
-  #approve .card { max-width: 900px; margin: 0 auto; }
-  #approve .q { margin-bottom: 12px; }
-  #approve .q .h { font-weight: 600; color: var(--warn); }
-  #approve .q .t { color: var(--muted); margin: 2px 0 6px; word-break: break-all; }
-  #approve .opts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  #ask .err, #approve .err { color: var(--bad); font-size: 13px; min-height: 18px; }
   #approve input { width: 100%; margin-top: 6px; }
-  #approve .err { color: var(--bad); font-size: 13px; min-height: 18px; }
+
+  footer { flex: 0 0 auto; background: var(--panel); border-top: 1px solid var(--line);
+           padding: 10px 16px; display: flex; gap: 10px; align-items: flex-end; }
+  footer textarea { flex: 1; resize: none; overflow: auto; max-height: 132px; line-height: 1.5;
+                    padding: 8px 10px; }
+  footer textarea:disabled { opacity: .5; }
+  .hint { color: var(--muted); font-size: 12px; }
+
+  @media (max-width: 760px) {
+    #sidebar { position: fixed; top: 0; bottom: 0; left: 0; width: 264px; z-index: 30;
+               transform: translateX(-100%); transition: transform .18s ease; box-shadow: 0 0 24px #0009; }
+    #sidebar.on { transform: none; }
+    #menu { display: inline-block; }
+    main { padding: 14px 12px; }
+    footer { padding: 8px 10px; }
+    #tobottom { bottom: 84px; right: 14px; }
+  }
 </style>
 </head>
 <body>
 <header>
+  <button id="menu" class="ghost" title="会话列表">☰</button>
   <strong>Claw4J</strong>
-  <span class="hint">会话</span><input id="chat" size="8" value="demo">
-  <span class="hint">用户</span><input id="user" size="8" value="demo">
-  <select id="sessions" title="这个人的会话"></select>
+  <span class="hint">用户</span><input id="user" size="10" value="demo">
   <span class="grow"></span>
   <span id="status"><span id="dot" class="idle"></span><span id="phase">空闲</span><span id="timer"></span></span>
 </header>
 
-<main id="log"></main>
+<div id="app">
+  <aside id="sidebar">
+    <button class="primary" id="newchat">新建会话</button>
+    <h2>最近的会话</h2>
+    <div id="sessions"></div>
+    <button class="ghost" id="more" hidden>加载更多</button>
+  </aside>
+  <section id="chatpane">
+    <main id="log"></main>
+    <button id="tobottom">↓ 有新内容</button>
+    <div id="ask" aria-live="polite"></div>
+    <div id="approve" aria-live="polite"></div>
+    <footer>
+      <textarea id="text" rows="1" placeholder="说一句话交给它（长任务也行，提交之后就可以走开）"></textarea>
+      <button class="primary" id="go">发送</button>
+    </footer>
+  </section>
+</div>
 
-<div id="ask" aria-live="polite"></div>
-<div id="approve" aria-live="polite"></div>
-
-<footer>
-  <input id="text" type="text" placeholder="说一句话交给它（长任务也行，提交之后就可以走开）">
-  <button class="primary" id="send">发送</button>
-  <button id="abort" title="停掉这个会话正在跑的那一轮">停</button>
-</footer>
-
+<script src="vendor/marked.min.js"></script>
+<script src="vendor/dompurify.min.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
-const state = { chat: 'demo', user: 'demo', approver: '', sessionId: null, runStart: null, timer: null, tools: new Map() };
+const state = {
+  chat: null, user: 'demo', approver: '', sessionId: null,
+  runStart: null, timer: null,
+  lastList: [], nextCursor: null, sub: null,
+  running: false, stopping: false,
+  myRun: false,        // 这一轮是本页发起的
+  foreign: false,      // 这一轮是别处发起的：不画过程块，结束时整段重拉
+  lastUserText: '',
+};
+
+// ---------------------------------------------------------------- 基础设施
 
 function headers() {
-  return { 'Content-Type': 'application/json', 'X-Claw4j-User': state.user, 'X-Claw4j-Chat-Id': state.chat };
+  const head = { 'Content-Type': 'application/json', 'X-Claw4j-User': state.user };
+  // 没选会话就不带这个头：宁可不发，也不发到一个默认键上——那会聊出一段谁都没打算开的会话。
+  if (state.chat) {
+    head['X-Claw4j-Chat-Id'] = state.chat;
+  }
+  return head;
 }
 
 function setStatus(kind, text, since) {
-  const dot = $('dot');
-  dot.className = kind;
+  const changed = $('phase').textContent !== text || $('dot').className !== kind;
+  $('dot').className = kind;
   $('phase').textContent = text;
+  // 流式每一帧都会走到这里：文案没变就不动定时器，否则一轮里要重建上千个 interval。
+  if (!changed && (state.timer || !since)) {
+    return;
+  }
   clearInterval(state.timer);
   state.timer = null;
   if (since) {
-    const tick = () => { $('timer').textContent = '· ' + Math.floor((Date.now() - since) / 1000) + 's'; };
+    const tick = () => { $('timer').textContent = ' · ' + seconds(Date.now() - since); };
     tick();
     state.timer = setInterval(tick, 1000);
   } else {
     $('timer').textContent = '';
   }
+}
+
+function seconds(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? s + ' 秒' : Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒';
+}
+
+function clock(at) {
+  const date = at instanceof Date ? at : new Date(at);
+  if (Number.isNaN(date.getTime())) return '';
+  return String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
 }
 
 function el(tag, cls, text) {
@@ -120,46 +248,225 @@ function el(tag, cls, text) {
   return node;
 }
 
-function addTurn(role, text) {
+// 模型输出是不可信输入：过一遍 DOMPurify 再进 innerHTML，不然一句话就能在这里跑脚本。
+// 库没加载上（比如没把 vendor 传上去）就退回纯文本——少一点排版，好过整块内容消失。
+function renderMarkdown(node, text) {
+  const source = text == null ? '' : String(text);
+  if (window.marked && window.DOMPurify) {
+    try {
+      node.innerHTML = window.DOMPurify.sanitize(window.marked.parse(source));
+      node.classList.add('md');
+      return node;
+    } catch (ignored) {
+      // 落到下面那条路
+    }
+  }
+  node.classList.remove('md');
+  node.textContent = source;
+  return node;
+}
+
+// 流式文本按帧合并：一帧最多碰一次 DOM、一次布局。
+// 逐帧 textContent += 与 scrollTop = scrollHeight 都是强制重排，一轮几千帧之后
+// 页面会卡到 evaluate 都进不去（实测过）。
+const pending = { text: '', think: '', raf: 0 };
+
+function queueStream(kind, chunk) {
+  pending[kind] += chunk;
+  if (!pending.raf) {
+    pending.raf = requestAnimationFrame(flushStream);
+  }
+}
+
+function flushStream() {
+  pending.raf = 0;
+  if (!pending.text && !pending.think) {
+    return;
+  }
+  const was = sticky();
+  const main = $('log');
+  const hadText = !!pending.text;
+  if (hadText) {
+    appendText(streamBubble(), pending.text);      // streamBubble() 给的就是 .body
+    pending.text = '';
+  }
+  if (pending.think) {
+    const body = thinkingBox().querySelector('.body');
+    // 推理块自己是否贴底：人翻到上面看时别把他也拽下来
+    const pinned = body.scrollHeight - body.scrollTop - body.clientHeight < 24;
+    appendText(body, pending.think);
+    if (pinned) body.scrollTop = body.scrollHeight;
+    pending.think = '';
+  }
+  // 合并后只滚一次：贴底就跟随，否则亮"有新内容"
+  if (was) {
+    main.scrollTop = main.scrollHeight;
+  } else if (hadText) {
+    $('tobottom').classList.add('on');
+  }
+}
+
+// 往元素尾部追加文本：拿到那个 Text 节点用 appendData，避免每次重建整段字符串。
+function appendText(node, chunk) {
+  const last = node.lastChild;
+  if (last && last.nodeType === 3) {
+    last.appendData(chunk);
+  } else {
+    node.appendChild(document.createTextNode(chunk));
+  }
+}
+
+// ---------------------------------------------------------------- 滚动
+
+// 只有"人本来就在底部"才跟随。往上翻历史时来一条新消息就把他拽回去，
+// 等于这一页不许他读——所以判据放在追加之前。
+function sticky() {
+  const main = $('log');
+  return main.scrollHeight - main.scrollTop - main.clientHeight < 48;
+}
+
+function toBottom() {
+  const main = $('log');
+  main.scrollTop = main.scrollHeight;
+  $('tobottom').classList.remove('on');
+}
+
+function afterAppend(wasSticky) {
+  if (wasSticky) {
+    toBottom();
+  } else {
+    $('tobottom').classList.add('on');
+  }
+}
+
+// ---------------------------------------------------------------- 对话区
+
+function addTurn(role, text, at) {
+  const was = sticky();
   const wrap = el('div', 'turn ' + role);
-  wrap.appendChild(el('div', 'who', role === 'user' ? '你' : '它'));
-  wrap.appendChild(el('div', 'body', text));
+  const who = el('div', 'who');
+  who.appendChild(el('span', '', role === 'user' ? '你' : '它'));
+  if (at) who.appendChild(el('span', 'at', clock(at)));
+  wrap.appendChild(who);
+  wrap.appendChild(renderMarkdown(el('div', 'body'), text));
   $('log').appendChild(wrap);
-  wrap.scrollIntoView({ block: 'end' });
+  afterAppend(was);
   return wrap;
 }
 
+// 流式正文：逐帧拼纯文本，结束时才排版。
+// 每帧都重解析 Markdown 会在长回答上把主线程拖死，而人在流式阶段看的是"字在长"。
 function streamBubble() {
   let bubble = $('log').querySelector('.turn.assistant.streaming');
   if (!bubble) {
-    bubble = addTurn('assistant', '');
-    bubble.classList.add('streaming');
+    const was = sticky();
+    bubble = el('div', 'turn assistant streaming');
+    const who = el('div', 'who');
+    who.appendChild(el('span', '', '它'));
+    who.appendChild(el('span', 'at', clock(Date.now())));
+    bubble.appendChild(who);
+    bubble.appendChild(el('div', 'body'));
+    $('log').appendChild(bubble);
+    afterAppend(was);
   }
   return bubble.querySelector('.body');
+}
+
+function settleBubble(text) {
+  const bubble = $('log').querySelector('.turn.assistant.streaming');
+  if (!bubble) {
+    return null;
+  }
+  const was = sticky();
+  const body = bubble.querySelector('.body');
+  renderMarkdown(body, text || body.textContent);
+  bubble.classList.remove('streaming');
+  afterAppend(was);
+  return bubble;
+}
+
+function toolKey(text) {
+  return String(text || '').split('·')[0].trim();
 }
 
 function toolsBox() {
   let box = $('log').querySelector('.tools.running');
   if (!box) {
-    const wrap = el('details', 'tools running');
-    wrap.open = true;
-    wrap.appendChild(el('summary', '', '工具调用'));
-    $('log').appendChild(wrap);
-    box = wrap;
+    const was = sticky();
+    box = el('details', 'tools running');
+    box.open = true;
+    box.appendChild(el('summary', '', '工具调用'));
+    $('log').appendChild(box);
+    afterAppend(was);
   }
   return box;
 }
 
-function onTool(event) {
+// 一次工具调用是一行：started 建行、finished 更新同一行。
+// 两个事件各建一行的效果是"Glob"与"Glob · 26ms"并排，看起来像调了两次。
+function onTool(event, finished) {
+  const key = toolKey(event.text);
   const box = toolsBox();
-  const row = el('div', 'row');
-  row.appendChild(el('span', 'name', event.text || '(工具)'));
-  row.appendChild(el('span', 'cost', ''));
-  box.appendChild(row);
-  state.tools.set(event.text, row);
+  let row = null;
+  if (finished) {
+    const running = Array.from(box.querySelectorAll('.row.running'));
+    for (let i = running.length - 1; i >= 0; i -= 1) {
+      if (running[i].dataset.key === key) { row = running[i]; break; }
+    }
+  }
+  const was = sticky();
+  if (!row) {
+    row = el('div', 'row');
+    row.dataset.key = key;
+    row.appendChild(el('span', 'name', ''));
+    box.appendChild(row);
+  }
+  row.querySelector('.name').textContent = event.text || key || '(工具)';
+  row.classList.toggle('running', !finished);
+  row.classList.toggle('failed', finished && String(event.text).includes('失败'));
+  afterAppend(was);
 }
 
-// ---- 提问卡 ----
+// 推理气泡：一个 chatId 一轮只有一块，块里的字是逐帧拼上去的。
+function thinkingBox() {
+  let box = $('log').querySelector('.thinking.active');
+  if (!box) {
+    const was = sticky();
+    box = el('div', 'thinking active');
+    box.appendChild(el('div', 'label', '思考中'));
+    box.appendChild(el('pre', 'body', ''));
+    $('log').appendChild(box);
+    afterAppend(was);
+  }
+  return box;
+}
+
+function closeThinking() {
+  const box = $('log').querySelector('.thinking.active');
+  if (!box) return;
+  box.classList.remove('active');
+  box.querySelector('.label').textContent = '思考';
+}
+
+// 一轮结束时把"花了多久"留在对话区：状态条上那个跑秒消失了就没人记得住。
+function addElapsed(took, retryText) {
+  const row = el('div', 'elapsed', '这一轮用时 ' + seconds(took));
+  if (retryText) {
+    row.appendChild(el('span', '', '　'));
+    const again = el('button', '', '重试这一轮');
+    again.onclick = () => {
+      row.remove();
+      resend(retryText);
+    };
+    row.appendChild(again);
+  }
+  const was = sticky();
+  $('log').appendChild(row);
+  afterAppend(was);
+}
+
+// ---------------------------------------------------------------- 提问卡
+
 // 有题了由服务端推 question.pending，这时才拉一次名单；不再定时轮询
 // GET /api/chat/questions。答案必须按题序逐行拼（ADR-0074：拆不开就是 invalid）。
 const ask = { key: '', areas: [] };
@@ -223,7 +530,7 @@ async function submitAnswers() {
     method: 'POST', headers: headers(), body: JSON.stringify({ text: lines.join('\n') }),
   });
   if (res.status === 204) {
-    addTurn('user', lines.join('\n'));
+    addTurn('user', lines.join('\n'), Date.now());
     closeAsk();
     return;
   }
@@ -253,7 +560,8 @@ async function checkQuestions() {
   }
 }
 
-// ---- 审批卡 ----
+// ---------------------------------------------------------------- 审批卡
+
 // approval.pending 只报"哪个工具在等你批"，编号要从待批列表拿（GET /api/approvals?chat=）。
 // 批准人由这一栏填：后端按请求头认人，发起人自己批自己会被 SELF_APPROVAL 拦下——这条规矩
 // 得在页面上看得见，所以它不默认成当前用户。
@@ -338,9 +646,10 @@ async function decide(view, item, button, body, approver) {
   button.disabled = false;
   if (!res) { err.textContent = '提交失败：网络不通。'; return; }
   if (res.ok) {
-    item.querySelector('.h').textContent = (view.toolName || '工具') + (body.approved ? ' · 已批准' : ' · 已拒绝');
-    item.querySelector('.opts').remove();
     setStatus('running', body.approved ? '已批准，继续跑' : '已拒绝', state.runStart || Date.now());
+    // 结果已落库，卡片就不该再挂在屏幕上：重拉一次，空了收起、还有别的待批就重画。
+    // 「已批准」那两个字留在没有按钮的卡上没有意义，人要看的是进度条。
+    openApprovals();
     return;
   }
   const problem = await res.json().catch(() => ({}));
@@ -358,11 +667,21 @@ async function decide(view, item, button, body, approver) {
   }
 }
 
+// ---------------------------------------------------------------- 事件流
+
 // 断线重连：自己实现（EventSource 不能带请求头，而这里的身份在请求头里）。
 // 重连只重订阅，不重放提交动作——与 OpenClaw 的 Control UI 同一个规矩。
+let subToken = 0;
+
 async function subscribe() {
+  if (!state.chat) {
+    return;
+  }
+  const mine = ++subToken;
+  const controller = new AbortController();
+  state.sub = controller;
   try {
-    const res = await fetch('/api/chat/events', { headers: headers() });
+    const res = await fetch('/api/chat/events', { headers: headers(), signal: controller.signal });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -381,9 +700,33 @@ async function subscribe() {
       }
     }
   } catch (error) {
-    setStatus('error', '重连中');
+    if (mine === subToken) {
+      setStatus('error', '重连中');
+    }
+  }
+  if (mine !== subToken) {
+    return;                       // 这条已经被换会话换掉了，不再自己接回来
   }
   setTimeout(subscribe, 1500);
+}
+
+// 换会话：旧的那条要停掉，否则两个会话的事件会混在同一个页面上。
+function resubscribe() {
+  subToken += 1;
+  if (state.sub) {
+    state.sub.abort();
+  }
+  subscribe();
+}
+
+// 只切"发送/停止"这个形状，不碰 disabled：能不能发由 setComposer 判（没选会话时不能发），
+// 两处都写 disabled 的话，一轮结束就会把一个禁用中的按钮解成可点。
+function setRunning(on) {
+  state.running = on;
+  state.stopping = false;
+  const button = $('go');
+  button.textContent = on ? '停止' : '发送';
+  button.classList.toggle('stop', on);
 }
 
 function handle(event) {
@@ -391,30 +734,49 @@ function handle(event) {
     case 'run.snapshot':
       if (event.text === 'idle') {
         setStatus('idle', '空闲');
+        setRunning(false);
         closeAsk();
         openApprovals();
       } else {
         state.runStart = Date.parse(event.at);
         setStatus('running', event.text === 'executing' ? '正在做' : '准备中', state.runStart);
+        setRunning(true);
+        state.foreign = !state.myRun;
+        state.myRun = false;
         // 刷新回来时这一轮可能正停在提问上：快照说在跑，补看一次有没有题。
         checkQuestions();
       }
       break;
     case 'run.started':
+      // 没有本页标记的那一轮是别处发起的：不画过程块（这一段本页没看见），
+      // 结束时整段重拉，那条用户消息与正文一起回来——两边才对得上同一段对话。
+      state.foreign = !state.myRun;
+      state.myRun = false;
       state.runStart = Date.now();
       setStatus('running', '准备中', state.runStart);
+      setRunning(true);
       break;
     case 'text.delta':
       setStatus('running', '正在做', state.runStart || Date.now());
-      streamBubble().textContent += event.text;
+      queueStream('text', event.text);
       break;
+    case 'thinking.delta': {
+      if (state.foreign) break;
+      setStatus('running', '正在想', state.runStart || Date.now());
+      queueStream('think', event.text);
+      break;
+    }
     case 'tool.started':
+      if (state.foreign) break;
+      onTool(event, false);
+      break;
     case 'tool.finished':
-      onTool(event);
+      if (state.foreign) break;
+      onTool(event, true);
       break;
     case 'approval.pending': {
       const box = toolsBox();
-      const row = el('div', 'row pending');
+      const row = el('div', 'row');
       row.appendChild(el('span', 'name', event.text || '等你批'));
       box.appendChild(row);
       setStatus('running', '等你批', state.runStart || Date.now());
@@ -426,104 +788,428 @@ function handle(event) {
       setStatus('running', '等你答', state.runStart || Date.now());
       break;
     case 'run.finished': {
-      const bubble = $('log').querySelector('.turn.assistant.streaming');
-      if (bubble) {
-        if (event.text) bubble.querySelector('.body').textContent = event.text;
-        bubble.classList.remove('streaming');
-      }
+      flushStream();                 // 最后几帧先落地，再排版
+      const bubble = settleBubble(event.text);
       const box = $('log').querySelector('.tools.running');
       if (box) {
         box.classList.remove('running');
         box.open = false;
         box.querySelector('summary').textContent = '工具调用 · ' + box.querySelectorAll('.row').length + ' 次';
       }
+      const took = state.runStart ? Date.now() - state.runStart : 0;
       setStatus('idle', '空闲');
+      setRunning(false);
       closeAsk();
+      closeThinking();
       // 审批不随这一轮结束：它落库了，还在等人。刷新一次列表，批过的自然消失。
       openApprovals();
-      reloadHistory();
+      loadSessions();
+      if (state.foreign) {
+        // 这一轮的过程本页没参与，重绘不损失任何东西：整段拉回来，
+        // 别处说的那句话也就补上了。
+        state.foreign = false;
+        reloadHistory();
+      } else if (bubble) {
+        // 本页发起的轮次已经流式显示过正文：重绘会把推理与工具一起抹掉，所以只补一行用时。
+        if (took) addElapsed(took);
+      } else {
+        // 命令回执这类没有流式正文的轮次：补历史是它唯一的来路。
+        reloadHistory();
+      }
+      state.lastUserText = '';
       break;
     }
-    case 'run.failed':
+    case 'run.failed': {
+      flushStream();
+      const took = state.runStart ? Date.now() - state.runStart : 0;
       setStatus('error', '失败了');
+      setRunning(false);
       closeAsk();
+      closeThinking();
       openApprovals();
-      addTurn('assistant', '这一轮失败了：' + (event.text || '原因不明'));
+      addTurn('assistant', '这一轮失败了：' + (event.text || '原因不明'), Date.now());
+      if (took) addElapsed(took, state.lastUserText || null);
       break;
+    }
   }
 }
 
-async function loadSessions() {
-  const res = await fetch('/api/sessions?limit=20', { headers: headers() });
+// ---------------------------------------------------------------- 会话列表
+
+async function loadSessions(more) {
+  const url = '/api/sessions?limit=20' + (more && state.nextCursor
+    ? '&cursor=' + encodeURIComponent(state.nextCursor) : '');
+  const res = await fetch(url, { headers: headers() });
   if (!res.ok) return;
   const page = await res.json();
-  const select = $('sessions');
-  select.innerHTML = '';
-  page.sessions.forEach((session) => {
-    const option = el('option', '', (session.title || '(无题)') + ' · ' + session.id.slice(-12));
-    option.value = session.id;
-    select.appendChild(option);
-  });
-  if (page.sessions.length && !state.sessionId) {
-    state.sessionId = page.sessions[0].id;
-    select.value = state.sessionId;
+  const rows = page.sessions || [];
+  state.lastList = more ? state.lastList.concat(rows) : rows;
+  state.nextCursor = page.nextCursor || null;
+  // 新会话的第一句话落库之后，它才出现在这个列表里——这时把 sessionId 认回来，
+  // 否则左栏一直不高亮它，看着像"没选中任何一条"。
+  if (!state.sessionId && state.chat) {
+    const mine = state.lastList.find((session) => session.chat === state.chat);
+    if (mine) {
+      state.sessionId = mine.id;
+    }
   }
+  renderSessions(state.lastList);
+}
+
+// 左栏：后端已按最后活动倒序。选中的那条与当前会话对齐——换人之后不能还高亮着别人那条。
+function renderSessions(list) {
+  const box = $('sessions');
+  box.innerHTML = '';
+  $('more').hidden = !state.nextCursor;
+  if (!list.length) {
+    box.appendChild(el('div', 'sess empty', '还没有会话。点上面的"新建会话"。'));
+    return;
+  }
+  list.forEach((session) => {
+    const row = el('div', 'sess' + (session.id === state.sessionId ? ' sel' : ''));
+    row.dataset.id = session.id;
+    row.dataset.chat = session.chat || '';
+    row.appendChild(el('div', 't', session.title || '新对话'));
+    row.appendChild(el('div', 'when', whenText(session.lastActivityAt)));
+    row.onclick = () => selectSession(session);
+
+    // 名称就这一个地方能改，删也是：两件事都是"对这条会话动手"，
+    // 藏在悬停里是因为平时它是一条能点的会话，不是一排按钮。
+    const act = el('div', 'act');
+    const rename = el('button', 'ghost', '改名');
+    rename.onclick = (e) => { e.stopPropagation(); startRename(row, session); };
+    act.appendChild(rename);
+    const drop = el('button', 'ghost', '删除');
+    drop.onclick = (e) => { e.stopPropagation(); removeSession(session); };
+    act.appendChild(drop);
+    row.appendChild(act);
+
+    box.appendChild(row);
+  });
+}
+
+function startRename(row, session) {
+  const label = row.querySelector('.t');
+  if (!label) return;
+  const input = document.createElement('input');
+  input.className = 'rename';
+  input.type = 'text';
+  input.maxLength = 80;
+  input.value = session.title || '';
+  label.replaceWith(input);
+  input.focus();
+  input.select();
+
+  let done = false;
+  const cancel = () => {
+    if (done) return;
+    done = true;
+    input.replaceWith(label);
+  };
+  const save = async () => {
+    if (done) return;
+    const title = input.value.trim();
+    if (!title || title === session.title) { cancel(); return; }
+    done = true;
+    const previous = session.title;
+    // 乐观更新：名字先改上去，服务端拒了再改回来。侧栏名字晚一秒才变，
+    // 人不知道自己有没有点中——照 OpenClaw Control UI 的做法。
+    label.textContent = title;
+    input.replaceWith(label);
+    session.title = title;
+    const res = await fetch('/api/sessions/' + encodeURIComponent(session.id), {
+      method: 'PATCH', headers: headers(), body: JSON.stringify({ title }),
+    }).catch(() => null);
+    if (!res || !res.ok) {
+      const problem = res ? await res.json().catch(() => ({})) : {};
+      session.title = previous || '';
+      label.textContent = previous || (problem.error || '改名失败');
+      label.style.color = 'var(--bad)';
+      setTimeout(() => loadSessions(), 1200);
+    }
+  };
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); save(); }
+    else if (e.key === 'Escape') { cancel(); }
+  };
+  input.onblur = () => save();
+}
+
+async function removeSession(session) {
+  // 照 OpenClaw 的确认框：删的是真数据，没有回收站，这句话要写在按钮之前。
+  if (!confirm('删除「' + (session.title || '新对话') + '」？\n会话与它的全部消息都会删掉，不可撤销。')) {
+    return;
+  }
+  if (session.chat && session.chat === state.chat && state.running) {
+    await fetch('/api/chat/abort', { method: 'POST', headers: headers() }).catch(() => null);
+  }
+  const res = await fetch('/api/sessions/' + encodeURIComponent(session.id), {
+    method: 'DELETE', headers: headers(),
+  }).catch(() => null);
+  if (!res || (!res.ok && res.status !== 404)) {
+    alert('删除失败：' + (res ? 'HTTP ' + res.status : '网络不通'));
+    return;
+  }
+  if (session.chat && session.chat === state.chat) {
+    // 删的就是眼下这条：对话区该空，输入框该关——留着一段已不存在的历史比空着更让人困惑。
+    state.chat = null;
+    state.sessionId = null;
+    syncUrl();
+    state.sub && state.sub.abort();
+    reloadHistory();
+    setComposer(false, '先从左边选一条会话，或者点"新建会话"');
+  }
+  loadSessions();
+}
+
+function whenText(iso) {
+  if (!iso) return '';
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return '';
+  const minutes = Math.floor((Date.now() - at) / 60000);
+  if (minutes < 1) return '刚刚';
+  if (minutes < 60) return minutes + ' 分钟前';
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours + ' 小时前';
+  const days = Math.floor(hours / 24);
+  if (days < 30) return days + ' 天前';
+  return new Date(at).toLocaleDateString('zh-CN');
+}
+
+// 输入区能不能用：没选会话、或选了一条没有可续聊地址的会话时，别让人以为发出去了。
+function setComposer(enabled, why) {
+  $('text').disabled = !enabled;
+  $('go').disabled = !enabled;
+  $('text').placeholder = enabled ? '说一句话交给它（长任务也行，提交之后就可以走开）' : why;
+}
+
+function syncUrl() {
+  const url = new URL(location.href);
+  if (state.chat) {
+    url.searchParams.set('chat', state.chat);
+  } else {
+    url.searchParams.delete('chat');
+  }
+  url.searchParams.set('user', state.user);
+  history.replaceState(null, '', url);
+}
+
+// 选中一条历史会话：历史照常加载，有地址的才能接着聊（chat 为 null 就把输入框关掉）。
+function selectSession(session) {
+  state.sessionId = session.id;
+  state.chat = session.chat || null;
+  state.myRun = false;
+  state.foreign = false;
+  syncUrl();
+  renderSessions(state.lastList);
+  closeAsk();
+  closeApprove();
+  closeThinking();
+  reloadHistory();
+  setComposer(!!state.chat,
+    state.chat ? '' : '这条会话只能看：它不是网页会话，或者私聊被并进了主会话');
+  resubscribe();
+  if (window.matchMedia('(max-width: 760px)').matches) {
+    $('sidebar').classList.remove('on');
+  }
+}
+
+// 新建：点一下才真的有一个会话键。服务端仍然不落行，第一句话才落。
+function newSession() {
+  state.chat = newChatId();
+  state.sessionId = null;
+  state.myRun = false;
+  state.foreign = false;
+  syncUrl();
+  renderSessions(state.lastList);
+  closeAsk();
+  closeApprove();
+  closeThinking();
+  reloadHistory();
+  setComposer(true, '');
+  resubscribe();
+  $('text').focus();
+  if (window.matchMedia('(max-width: 760px)').matches) {
+    $('sidebar').classList.remove('on');
+  }
+}
+
+// 没用过的会话键：日期 + 六位随机。不看服务端，也不占号——它只是个"发到哪"的标签。
+function newChatId() {
+  const now = new Date();
+  const ymd = '' + now.getFullYear()
+    + String(now.getMonth() + 1).padStart(2, '0')
+    + String(now.getDate()).padStart(2, '0');
+  const rand = Math.random().toString(36).slice(2, 8);
+  return 'web-' + ymd + '-' + rand;
 }
 
 async function reloadHistory() {
-  if (!state.sessionId) return;
-  const res = await fetch('/api/sessions/' + state.sessionId + '/messages?limit=30', { headers: headers() });
+  const log = $('log');
+  if (!state.sessionId) {
+    log.innerHTML = '';
+    if (state.chat) {
+      log.appendChild(el('div', 'fresh', '新会话。说一句就开始，它会出现在左边。'));
+    } else {
+      const empty = el('div', 'empty-state');
+      empty.appendChild(el('strong', '', '还没有选会话'));
+      empty.appendChild(el('span', '', '从左边选一条，或者点「新建会话」'));
+      log.appendChild(empty);
+    }
+    return;
+  }
+  const res = await fetch('/api/sessions/' + encodeURIComponent(state.sessionId) + '/messages?limit=30',
+    { headers: headers() });
   if (!res.ok) return;
   const view = await res.json();
-  $('log').innerHTML = '';
-  view.turns.forEach((turn) => addTurn(turn.role, turn.text));
+  log.innerHTML = '';
+  view.turns.forEach((turn) => addTurn(turn.role, turn.text, turn.at));
+  toBottom();
+}
+
+// ---------------------------------------------------------------- 发送
+
+function growComposer() {
+  const text = $('text');
+  text.style.height = 'auto';
+  text.style.height = Math.min(text.scrollHeight, 132) + 'px';
 }
 
 async function send() {
   const text = $('text').value.trim();
   if (!text) return;
+  if (!state.chat) return;      // 输入框本来就是禁用的，这里兜一道：不发到没有地址的地方
   $('text').value = '';
-  addTurn('user', text);
-  const res = await fetch('/api/chat/send', { method: 'POST', headers: headers(), body: JSON.stringify({ text }) });
-  if (res.status === 409) { addTurn('assistant', '这个会话还有一轮在跑，等它结束或者先点停。'); return; }
-  if (!res.ok) { addTurn('assistant', '提交失败：HTTP ' + res.status); }
+  growComposer();
+  await post(text);
+}
+
+// 重试：把原文填回输入框再发一次，人能看到自己写的那句话又进去了。
+// 发出去之后输入框要清干净——填回去是为了让人看见，不是为了让它一直留在那儿。
+function resend(text) {
+  $('text').value = text;
+  growComposer();
+  post(text);
+  if ($('text').value.trim() === text) {
+    $('text').value = '';
+    growComposer();
+  }
+}
+
+async function post(text) {
+  const fresh = $('log').querySelector('.fresh, .empty-state');
+  if (fresh) fresh.remove();
+
+  state.myRun = true;
+  const wrap = addTurn('user', text, Date.now());
+  wrap.classList.add('pending');
+  state.lastUserText = text;
+
+  const res = await fetch('/api/chat/send', {
+    method: 'POST', headers: headers(), body: JSON.stringify({ text }),
+  }).catch(() => null);
+
+  wrap.classList.remove('pending');
+  if (res && res.ok) {
+    setRunning(true);
+    return;
+  }
+  state.myRun = false;
+  // 没发出去的那条不删：人写的内容不该被系统悄悄丢掉。标出来，给一个重试。
+  wrap.classList.add('failed');
+  const note = el('div', 'note', res && res.status === 409
+    ? '没发出去：这个会话还有一轮在跑，等它结束或者先点停止。'
+    : '没发出去：' + (res ? 'HTTP ' + res.status : '网络不通'));
+  const again = el('button', '', '重试');
+  again.onclick = () => { wrap.remove(); resend(text); };
+  note.appendChild(again);
+  wrap.appendChild(note);
 }
 
 async function abort() {
-  const res = await fetch('/api/chat/abort', { method: 'POST', headers: headers() });
-  if (res.status === 404) { addTurn('assistant', '这一轮已经结束了。'); }
+  if (state.stopping) return;
+  state.stopping = true;
+  $('go').textContent = '停止中…';
+  $('go').disabled = true;
+  const res = await fetch('/api/chat/abort', { method: 'POST', headers: headers() }).catch(() => null);
+  if (res && res.status === 404) {
+    addTurn('assistant', '这一轮已经结束了。', Date.now());
+    setRunning(false);
+    return;
+  }
+  // 成功的话等 run.finished / 快照回到 idle 再切回来，不在这一行里抢跑
+  if (!res) setRunning(false);
 }
 
-$('send').onclick = send;
-$('text').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
-$('abort').onclick = abort;
-$('sessions').onchange = (e) => { state.sessionId = e.target.value; reloadHistory(); };
+function onGo() {
+  if (state.running) {
+    abort();
+  } else {
+    send();
+  }
+}
+
+// ---------------------------------------------------------------- 绑定与启动
+
+$('go').onclick = onGo;
+$('text').addEventListener('input', growComposer);
+$('text').addEventListener('keydown', (e) => {
+  // isComposing：中文输入法里的回车是"选词"，不是"发送"
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    onGo();
+  }
+});
+$('newchat').onclick = newSession;
+$('more').onclick = () => loadSessions(true);
+$('menu').onclick = () => $('sidebar').classList.toggle('on');
+$('tobottom').onclick = toBottom;
+$('log').addEventListener('scroll', () => {
+  if (sticky()) $('tobottom').classList.remove('on');
+});
+
+growComposer();
 
 (async function start() {
   const params = new URLSearchParams(location.search);
-  state.chat = params.get('chat') || 'demo';
   state.user = params.get('user') || 'demo';
   state.approver = params.get('approver') || '';
-  $('chat').value = state.chat;
   $('user').value = state.user;
-  $('chat').onchange = () => {
-    state.chat = $('chat').value;
-    state.sessionId = null;
-    closeAsk();
-    closeApprove();
-    loadSessions().then(reloadHistory);
-  };
+
+  // 进来不建会话：没选就是没选，输入框关着等一个选择。这样"新会话"是一次明确的动作。
+  state.chat = params.get('chat') || null;
+  state.sessionId = null;
+  syncUrl();
+
   $('user').onchange = () => {
     state.user = $('user').value;
     state.sessionId = null;
+    state.chat = null;
+    syncUrl();
     closeAsk();
     closeApprove();
-    loadSessions().then(reloadHistory);
+    closeThinking();
+    setComposer(false, '先从左边选一条会话，或者点"新建会话"');
+    loadSessions().then(() => reloadHistory());
   };
+
   await loadSessions();
-  await reloadHistory();
-  subscribe();
-  // 不再定时轮询：有题由 question.pending 推过来，订阅建立时若在跑，快照那条会补看一次。
+
+  if (state.chat) {
+    // 分享链接带着 chat：能对上列表里那条就选中它，对不上说明这一局还没说过话，当新会话用。
+    const mine = state.lastList.find((session) => session.chat === state.chat);
+    if (mine) {
+      state.sessionId = mine.id;
+      renderSessions(state.lastList);
+    }
+    setComposer(true, '');
+    reloadHistory();
+    subscribe();
+    return;
+  }
+
+  setComposer(false, '先从左边选一条会话，或者点"新建会话"');
+  reloadHistory();
 })();
 </script>
 </body>
