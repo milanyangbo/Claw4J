@@ -15,6 +15,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Set;
 
@@ -26,7 +27,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * <p>必须真库：守卫是字符串校验，只读约束由数据库给出，两者之间的空档（可写 CTE、驱动把
  * readOnly 翻译成 {@code BEGIN READ ONLY}）只有真 PostgreSQL 能证。迁移与种子来自
- * {@code classpath:db/migration}，断言里的 128400 是种子算出来的。
+ * agent 模块那份全库基线（{@code V1__schema.sql} + {@code V2__seed.sql}）：2026-12-05 把十二份
+ * 迁移合并成一份之后，本模块不再有自己的 db/migration，所以这里指向仓库里的真实目录。
+ * 断言里的 128400 是种子算出来的。
  */
 @Testcontainers
 class SalesQueryTest {
@@ -44,7 +47,8 @@ class SalesQueryTest {
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         Flyway.configure()
                 .dataSource(dataSource)
-                .locations("classpath:db/migration")
+                .locations("filesystem:" + Path.of("..", "claw4j-agent", "src", "main",
+                        "resources", "db", "migration").toAbsolutePath())
                 .load()
                 .migrate();
         jdbc = JdbcClient.create(dataSource);

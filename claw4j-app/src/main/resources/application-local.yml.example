@@ -20,8 +20,8 @@ spring:
       lifecycle-management: start-and-stop
 
   # 库起来了才迁移（默认 profile 关着，免得没 Docker 时起不来）。
-  # 脚本在各模块的 db/migration 下，按版本号自动排序，不用写 locations。
-  # 改表结构 = 加一个号更大的新文件，不要改已提交的。
+  # 脚本在 claw4j-agent 的 db/migration 下（全库一份基线），按版本号自动排序，不用写 locations。
+  # 改表结构 = 加一个号更大的新文件；V1 合并之后不要再改它。
   flyway:
     enabled: true
 

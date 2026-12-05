@@ -55,7 +55,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Testcontainers
 class PersistenceSchemaTest {
 
-    /** 用 pgvector 镜像：同一批迁移里的 {@code V4__rag.sql} 要 {@code create extension vector}。 */
+    /** 用 pgvector 镜像：同一批迁移里的 {@code V1__schema.sql} 要 {@code create extension vector}。 */
     @Container
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("pgvector/pgvector:pg16");
 
@@ -140,8 +140,8 @@ class PersistenceSchemaTest {
                 "select table_name from information_schema.tables"
                         + " where table_schema = 'claw4j_session' order by table_name", String.class))
                 .as("会话这一层只剩框架那两张、进度卡与意图（ADR-0029 修订）")
-                .containsExactly("ai_session", "ai_session_event", "session_progress_cards",
-                        "standing_intents");
+                .containsExactly("ai_session", "ai_session_event", "ai_session_index",
+                        "session_progress_cards", "standing_intents");
     }
 
     @Test

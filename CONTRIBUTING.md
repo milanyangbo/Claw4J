@@ -93,27 +93,19 @@ cp claw4j-app/src/main/resources/application-local.yml.example \
 
 ### 迁移与种子
 
-迁移脚本按**归属**分散在各模块自己的 `src/main/resources/db/migration/` 下：
+全库只有**一处**迁移、**两份**文件，都在 `claw4j-agent/src/main/resources/db/migration/`：
 
-| 版本 | 在哪 | 建什么 | 谁在用 |
-| --- | --- | --- | --- |
-| `V1` `V2` | `claw4j-example-sales` | 业务表与种子（`business`） | 示例插件自己的工具 |
-| `V3` | `claw4j-agent` | 会话八张表（`claw4j_session`）：框架的 `ai_session` / `ai_session_event`，加我们的 `session_nodes` / `conversations` / `session_windows` / `session_conversations` / `session_progress_cards` / `standing_intents` | `agent.session` / `agent.progress` / `agent.intent` / `channel.kernel` |
-| `V4` | `claw4j-agent` | 知识库的文件账 `source` 与索引身份 `index_meta`（`claw4j_rag`；块与向量在框架建的 `vector_store` 里）+ `vector` / `pg_trgm` 扩展 | `claw4j-rag` |
-| `V5` | `claw4j-agent` | 审批 / 定时任务 / 审计流水 / 执行决策事实 / exec 白名单 / 假名密钥（`claw4j_run`） | `governance.approval` / `agent.schedule` / `governance.audit` / `agent.exec` |
-| `V6` | `claw4j-agent` | 入站队列（`claw4j_channel`） | `channel.kernel` / `agent.channel` |
-| `V7` `V8` | `claw4j-toolaccess` | 工具索引与译文表（`claw4j_tool`） | `toolaccess` 里读写它们的那几个类 |
-| `V9` | `claw4j-governance` | 账号级 token 额度账本 `agent_usage_window`（`claw4j_run`） | `governance.quota` |
+| 文件 | 建什么 | 谁在用 |
+| --- | --- | --- |
+| `V1__schema.sql` | 六个 schema 的全部表：`claw4j_session`（框架的 `ai_session` / `ai_session_event`，加我们的 `session_nodes` / `conversations` / `session_windows` / `session_conversations` / `session_progress_cards` / `standing_intents`）、`claw4j_rag`（文件账 `source` 与索引身份 `index_meta`，加 `vector` / `pg_trgm` 扩展）、`claw4j_run`（审批 / 定时任务 / 审计流水 / 执行决策事实 / exec 白名单 / 假名密钥 / token 额度账本）、`claw4j_channel`（入站队列）、`claw4j_tool`（工具索引与译文表）、`business`（示例业务表） | 各模块直接读。块与向量在框架建的 `vector_store` 里、工具向量在 `tool_index` 里，这两张是**启动时框架建的**，不在基线里 |
+| `V2__seed.sql` | 示例业务的种子（`business`） | 示例插件自己的工具、验收用例 |
 
-**新迁移跟归属走，已经跑过的不搬。** 判据是下一节那一句：谁读这张表，DDL 就放在谁的模块里。
-`V7` / `V8` 随工具准入搬进了 `claw4j-toolaccess`，`V9` 直接长在 `claw4j-governance`。
-例外是 `V4`：它建的是 `claw4j-rag` 的 schema，文件却留在 `claw4j-agent`——因为已经执行过，
-搬一次等于让已部署的库下次启动报校验和不匹配（ADR-0057 的「不搬迁移」）。
+**新迁移就在这一处挑当前最大号 +1。** 以前按归属拆在五个模块里（谁读这张表，DDL 放谁的模块），
+2026-12-05 合并成一份之后，模块归属不再决定文件放哪：全库只有一个入口，版本号全局唯一就够了。
 
-Flyway 的版本号仍是全局一条线：把 `V4` 拆到另一个 jar 之后，"先只部署 agent、后来才加 rag"的库里
-它变成 out-of-order，默认直接报错。**版本号全局唯一是硬约束，文件在哪个 jar 里不是。**
+Flyway 扫遍 classpath 上所有 `db/migration` 再**按版本号排序**；现在只有这一处，顺序就是文件名顺序。
 
-**这九份是基线，不是历史。** 四轮合并：
+**这两份是基线，不是历史。** 五轮合并：
 
 - 2026-11-09：把 `claw4j-agent` 侧二十几个迁移按 schema 合成五份。那一轮的大半内容在
   反复改同一批表，而 `agent_run` / `agent_step` / `agent_run_delivery` 三张表与 `audit_trail` 视图
@@ -122,24 +114,19 @@ Flyway 的版本号仍是全局一条线：把 `V4` 拆到另一个 jar 之后�
 - 2026-11-19：把当时新增的几份并回四份基线，并删掉两张没人读的表
   （`session_entry_snapshots`、`session_key_contract`）与它们的触发器、以及为已删的 doctor 建的
   `session_nodes_entry_valid_idx`。这一轮**不只是挪文件**：它改了一次形状，依据是代码里零引用。
-- 2026-11-23：把审计对齐那一串（`V7`..`V16`）并回基线——进度卡与意图进 `V3`，审批执行的交接、
-  审计的十二个错误码与消息列、假名密钥进 `V5`。同样的形状：中途九份都在给 `audit_event` 叠补丁
-  （加列、改约束、改列名），读十份文件才拼得出这张表现在长什么样。
+- 2026-11-23：把审计对齐那一串（`V7`..`V16`）并回基线——进度卡与意图进会话那份，审批执行的交接、
+  审计的十二个错误码与消息列、假名密钥进运行与审计那份。同样的形状：中途九份都在给 `audit_event`
+  叠补丁（加列、改约束、改列名），读十份文件才拼得出这张表现在长什么样。
+- 2026-12-05：把当时散在五个模块的九份（含示例 sales 的两份）连同之后长出来的补丁收成一份
+  `V1__schema.sql` + `V2__seed.sql`，六个 schema 全在里面。这一轮之后，「按归属分散」不再成立——
+  文件只有一处，模块归属只决定谁读表，不决定 DDL 放哪。
 
 合并只删历史、不改设计——每一轮前后各 `pg_dump -s` 比过一次，差异只有明确要删的那些对象。
 代价：**已经跑过旧迁移的库要重建**（旧版本号在本地已经不存在，Flyway 校验会直接失败），
 开发库 drop 之后重启一次即可。生产没有部署过这套基线之前的历史。
 
-判据只有一条：**谁读这张表，DDL 就放在谁的模块里**。这三张框架表原先都在能力模块里，
-而那个模块装的是 mcp / script / skill / generator，一条 JDBC 都不碰——于是它被迫依赖整套
-Flyway 与 Postgres 驱动（M6-04 搬走了）。
-
-Flyway 扫遍 classpath 上所有 `db/migration` 再**按版本号排序**，所以文件在哪个 jar 里不影响
-执行顺序，"只有一个入口"指的是应用启动时那一次迁移。代价是**版本号必须全局唯一**：
-新增一个迁移就是挑当前最大号 +1，跟在哪个模块无关。
-
 **不要回头改已提交的版本**——本地常驻库已经记过账了，改历史版本会让校验和不匹配，
-而删库重建正是这套迁移要替你免掉的事。上面那三次基线合并是**有意的重来**，不是修历史——
+而删库重建正是这套迁移要替你免掉的事。上面那五轮基线合并是**有意的重来**，不是修历史——
 它把"改过很多次的形状"落成一份干净的 DDL，代价一次付清。
 
 **注意**：Boot 4 把 Flyway 的自动配置拆成了独立 artifact，只放 `flyway-core` 时配置会静默不生效，

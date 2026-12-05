@@ -94,3 +94,18 @@ toolaccess」，而是「`claw4j_tool` 这一份 schema 与它的读写代码在
 - toolaccess 与 agent 之间出现第三个反向依赖，每次改动都要两边一起改；
 - 前端部署开始只依赖 agent 而单独引入 toolaccess 的场景始终没有出现，
   且模块数再次成为讨论焦点（那时照 ADR-0051 的方式并回，边界降级成包级 ArchUnit 规则）。
+
+## 修订（2026-12-05）：迁移不再按模块分家，判据二撤销
+
+本 ADR 的判据二（「新模块自己带 DDL，迁移在本模块的 jar 里」）在 2026-12-05 撤销：
+十二份迁移合并成全库一份基线 `claw4j-agent/src/main/resources/db/migration/V1__schema.sql`
+（原因见 ADR-0001 的同日修订）。于是 `claw4j-toolaccess` 不再有 `db/migration`，
+`ToolIndexSchemaTest#theToolSchemaMigrationsShipWithThisModule` 一并删除。
+
+**没有替代性损失**：「schema 真的建出来了」改由 `BuildContractTest` 在真库上断——它本来
+就断言六个 schema 的集合与 `claw4j_tool.tool_description` 的存在。留下的是同一条用例里的
+另一半：`ToolVectorStore.SCHEMA` 只准有一处定义（名字仍是本模块的东西）。
+
+**代价要说清**：这条判据原本挡的是「谁改了向量维度只改一处」——DDL 与常量分居两个模块时，
+搬没搬过来编译不会告诉你。现在 DDL 只有一份，那个形态的漂移不再可能；换来的是
+「哪张表属于哪个模块」只能从 schema 名与代码读，不再由文件位置表达。

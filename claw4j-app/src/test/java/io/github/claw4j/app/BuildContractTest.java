@@ -431,12 +431,12 @@ class BuildContractTest {
 
     // ---------------------------------------------------------------- 迁移合成一套 schema
 
-    /** 和 {@code SearchSqlTest} 用同一个镜像：{@code V4} 要 {@code create extension vector}。 */
+    /** 和 {@code SearchSqlTest} 用同一个镜像：基线里的 {@code create extension vector} 要它。 */
     @Container
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("pgvector/pgvector:pg16");
 
     @Test
-    @DisplayName("跨 jar 的迁移按版本号合并：九份脚本全跑到，六个 schema 都在")
+    @DisplayName("迁移按版本号合并：两份脚本全跑到，六个 schema 都在")
     void migrationsFromEveryModuleLandInOneHistory() {
         var flyway = flyway();
         flyway.migrate();
@@ -444,36 +444,19 @@ class BuildContractTest {
         // 断言跑完之后历史里有什么，而不是这一次执行了几条：同一份容器被两条用例共用，
         // 谁先跑都会把迁移做完。
         //
-        // 八份脚本，一个 schema 一份：
-        // 会话（含进度卡与事件条件意图）、知识库、审批/定时/审计/白名单、
-        // 入站队列、工具检索的向量与描述译文（票 07 / 票 16）、以及示例插件的业务库（V1 建表 + V2 种子）。
-        // 改表结构的地方直接改对应的那一份，不往上叠补丁——补丁串读不出"现在的形状"，
-        // 而这张表正是为了让人一眼看见它。
-        //
-        // **2026-11-30 重建基线**：原来 V7 是一条"删会话身份层四张表"的补丁，之所以不并回 V3，
-        // 是因为 V3 已经在开发库与验收库里跑过、改它会让那些库的校验和对不上。这次连同基线一起
-        // 重建（本地开发库重建，其余环境本来就是新库），那四张表从 V3 里直接没建过，V7 一并删掉、
-        // 后面的号顺次补齐。所以那一轮之后版本是连续的 1–8。
-        //
-        // **2026-12-01 第二次重建基线**：V9（consumed_by 的列注释）并回 V5，V10（意图的三条索引）
-        // 并回 V3，两个补丁脚本删掉，集合回到 V1–V8 连续（ADR-0045 的第二次执行）。
-        //
-        // **2026-12-01 第三份新脚本**：V9 现在是额度账本（ADR-0059），长在 governance 模块里。
-        // 它不并回 V5：那是**新表**，不是"读脚本看不出最终形状"的补丁——并回去会把"这张表属于
-        // 治理"这条边界一起抹掉（V5 那六张留在 agent 是因为它们早就执行过，拆不动）。
-        //
-        // **2026-12-02 第四份**：V10 是提示词存档（ADR-0063），同属 governance。同样是新表：
-        // 它只在显式打开存档的部署里被写，但表结构必须在迁移里——否则打开开关的那一刻才报错。
-        //
-        // **2026-12-03 第五份**：V11 是审计的 elevated 词表与 detail 列（ADR-0068 裁决二）。
-        // 不并回 V5：那份早就在各处执行过，改它会让已部署库的校验和对不上。
+        // **2026-12-05 合并成一份全库基线**：V1__schema.sql（结构）+ V2__seed.sql（示例种子）。
+        // 之前那十二份里，改表的地方全是补丁（V11 的 elevated 词表、V12 的会话表 2.1 形状、
+        // 并回 V5 的两份注释），串着读看不出"现在的形状"；而"不能改已发布的 V3/V5"这条约束
+        // 只在有已部署库时要守——本仓库只有一个演示库，重建它比留着一条补丁链便宜。
+        // 之后新增结构一律追加新版本，不再改 V1：这次合并的代价就是把"基线可改"这个口子关掉。
         assertThat(flyway.info().applied())
                 .extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
+                .containsExactly("1", "2");
 
         var jdbc = new JdbcTemplate(dataSource());
 
-        // 六个 schema 各自的归属：business 是示例插件的，其余是 agent 的（会话 claw4j_session、
+        // 六个 schema 各自的归属（结构现在都在同一份基线里，但 schema 的归属没变）：
+        // business 是示例插件的，其余是平台自己的（会话 claw4j_session、
         // 调度/审批/审计在 claw4j_run、知识库在 claw4j_rag、入站队列在 claw4j_channel、
         // 工具检索的向量在 claw4j_tool）。缓存不在其中：它一旦重新出现在这里，就是有人又把缓存往库里写了。
         // 入站队列单独一个是因为它跟着通道走：它是平台把消息交给宿主这件事的账，
@@ -493,8 +476,8 @@ class BuildContractTest {
         assertThat(jdbc.queryForList(
                 "select table_name from information_schema.tables"
                         + " where table_schema = 'claw4j_session' order by table_name", String.class))
-                .containsExactly("ai_session", "ai_session_event", "session_progress_cards",
-                        "standing_intents");
+                .containsExactly("ai_session", "ai_session_event", "ai_session_index",
+                        "session_progress_cards", "standing_intents");
 
         // V8 的工具描述译文表：它必须存在，否则翻译每轮重译、评测分数跟着抖（票 16）。
         // 只断表在，不断列——列由迁移脚本定义，改列是那次改动自己的事。
@@ -515,7 +498,7 @@ class BuildContractTest {
         var flyway = flyway();
         flyway.migrate();
 
-        // 10 个文件分布在不同 jar 里，重复扫描最容易出现的是"某个 jar 里的又被当成新的"。
+        // 两份脚本（结构 + 种子），重复扫描最容易出现的是"同一份又被当成新的"。
         assertThat(flyway.migrate().migrationsExecuted)
                 .as("第二次调用不该再执行任何迁移")
                 .isZero();

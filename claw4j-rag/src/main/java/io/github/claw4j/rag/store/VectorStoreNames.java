@@ -6,7 +6,7 @@ package io.github.claw4j.rag.store;
  * <p>这些名字是存储契约：迁移脚本与写入侧建，检索侧读，两边必须逐字一致。集中在这里，
  * 是为了让装配类只负责装配，不兼做常量宿主——否则检索器要读表名就得反向依赖装配类。
  *
- * <p>改名字要连同 {@code V4__rag.sql} 一起改。
+ * <p>改名字要连同 {@code V1__schema.sql} 一起改。
  */
 public final class VectorStoreNames {
 

@@ -559,7 +559,7 @@ approval_id / source_id / source_sequence / redaction / schema_version / at`，�
 `direction / conversation_kind / message_outcome / reason_code / delivery_kind / failure_stage /
 duration_ms / result_count / account_ref / conversation_ref / message_ref / target_ref`。
 
-表的完整形状在基线里——`claw4j-agent` 的 `V3__session.sql` / `V5__run.sql` 等六份，一份一个 schema，
+表的完整形状在基线里——`claw4j-agent` 的 `V1__schema.sql` 一份，六个 schema 全在里面，
 没有"某次改了什么"的补丁可读（`CONTRIBUTING.md`「迁移与种子」）。
 
 **`tool_call_id` 有值**（票 06）：包装层从当前观测取框架给的调用编号

@@ -22,7 +22,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *
  * <p>表本身交给 {@link PgVectorStore} 建（{@code initializeSchema}），与知识库那张表同一条口径：
  * 迁移脚本只建 schema。我们若在这边声明 {@code id/content/metadata/embedding} 四列，就成了
- * "我们定义官方表"，维度与列名要在两处同步——{@code V4__rag.sql} 开头那段说的就是这件事。
+ * "我们定义官方表"，维度与列名要在两处同步——{@code V1__schema.sql} 里建 {@code claw4j_rag.vector_store} 那段说的就是这件事。
  */
 public final class ToolVectorStore {
 

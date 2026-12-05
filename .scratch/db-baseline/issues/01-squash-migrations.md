@@ -44,3 +44,29 @@ Blocked by: —
   Flyway 会报 applied-but-not-resolved。drop 之后重启一次即可（`CONTRIBUTING.md` 已写）。
 - **两份比对用的库留在本地**（`claw4j_squash` 整理前 / `claw4j_squash2` 整理后），要复跑比对时
   直接查它们；清掉要人来点。
+
+## 补充（2026-12-05）：再合并成全库一份基线
+
+用户当场指名「把所有的表，按最新的版本合并，保留最新的信息，旧的信息和解释的信息全部去除」。
+四份基线加上之后长出来的补丁（toolaccess 的 V7/V8、governance 与 run 侧的 V9..V12、示例 sales 的
+两份）再收一次，落到 `claw4j-agent/src/main/resources/db/migration/` 的两个文件：
+
+| 文件 | 内容 |
+| --- | --- |
+| `V1__schema.sql` | 六个 schema 的全部 DDL，历史 ALTER 折进建表，65 条 `COMMENT ON` 保留 |
+| `V2__seed.sql` | 示例业务的种子（原来的 `V1__sales.sql` / `V2__pin_seed_dates.sql`） |
+
+只做两件事：补丁叠成最终形状；注释改成现在时，文件头不再有"由哪几份合并"以外的版本史。
+设计一条没动。留痕在 `docs/adr/0001-rebuild-on-spring-ai-2-0-1.md` 的「修订（2026-12-05 晚些时候）」。
+
+**与上一轮不同的两处判据**：
+
+- `BuildContractTest#migrationsFromEveryModuleLandInOneHistory` 断言从 1..6 改成正数第 1、2 版——
+  版本号不再一个 schema 一个。
+- `ToolIndexSchemaTest` 重写：`claw4j_tool` 的两张表不再是两份迁移各建一张，改由一份基线建。
+
+**先验后改**：空库跑新旧两套各一次，比 `information_schema` / `pg_constraint` / `pg_indexes` /
+`pg_description`，差异 0。整理后演示库（`claw4j_demo`）与本地默认库（`claw4j`）各自重建，
+两库在六个 schema 里都是表 17 / 列 174 / 约束 62 / 索引 47 / 列注释 50（运行时才建的
+`vector_store` 与 `tool_index` 不算在内），与整理前的演示库逐项一致。
+

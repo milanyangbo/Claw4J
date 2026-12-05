@@ -36,7 +36,6 @@ import org.springframework.ai.rag.retrieval.search.DocumentRetriever;
 import org.springframework.ai.rag.retrieval.search.VectorStoreDocumentRetriever;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
-import org.springframework.ai.session.EventFilter;
 import org.springframework.ai.session.SessionEvent;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -519,7 +518,7 @@ class SearchSqlTest {
     // ---- 跨会话召回（票 05）：一条 SQL 要跨过 user_id，而 user_id 里带着权限指纹 ----
 
     @Test
-    @DisplayName("跨会话召回：另一个用户的会话也查得到，synthetic 排除、归档保留")
+    @DisplayName("跨会话召回：另一个用户的会话也查得到，synthetic 排除、压缩前的旧事件保留")
     void crossSessionRecallCrossesUsersAndSkipsSynthetic() {
         String mine = "claw4j:user:u-1@fp-a:web:chat-a:seg-1";
         String other = "claw4j:user:u-2@fp-b:web:chat-z:seg-1";
@@ -531,13 +530,8 @@ class SearchSqlTest {
         event("evt-archived", other, "华东区口径，这条被压缩归档过", false, true);
 
         List<SessionEvent> hits = new JdbcCrossSessionEvents(jdbc, SessionSchema.DEFAULT_SCHEMA)
-                .find(EventFilter.builder()
-                        .keywords(List.of("华东区口径", "华东区的成交口径"))
-                        .matchMode(EventFilter.MatchMode.ANY)
-                        .page(0)
-                        .pageSize(5)
-                        .excludeSynthetic(true)
-                        .build());
+                .find(search(List.of("华东区口径", "华东区的成交口径"),
+                        CrossSessionEvents.Search.MatchMode.ANY, 0, 5));
 
         assertThat(hits).extracting(SessionEvent::getId)
                 .as("跨用户是这条 SQL 存在的理由：按 user_id 查的话 u-2 那一条永远查不到，"
@@ -547,7 +541,7 @@ class SearchSqlTest {
                 .as("系统提示词与摘要不是「我说过的话」，每轮都有一条，召回它们只是白占上下文")
                 .doesNotContain("evt-synthetic");
         assertThat(hits).extracting(SessionEvent::getId)
-                .as("归档的要保留：压缩把原文折成摘要之后，它是这个工具唯一的价值来源")
+                .as("压缩前的旧事件要保留：2.1 只插边界不删事件，原文仍在表里——那是召回唯一的价值来源")
                 .contains("evt-archived");
         assertThat(hits).allSatisfy(hit -> assertThat(hit.getTimestamp()).isNotNull());
     }
@@ -563,13 +557,8 @@ class SearchSqlTest {
         event("evt-real-east-again", only, "华东口径再核一次，按签约主体", false, false);
 
         CrossSessionEvents across = new JdbcCrossSessionEvents(jdbc, SessionSchema.DEFAULT_SCHEMA);
-        List<SessionEvent> any = across.find(EventFilter.builder()
-                .keywords(List.of("华东区", "华南那边"))
-                .matchMode(EventFilter.MatchMode.ANY)
-                .page(0)
-                .pageSize(5)
-                .excludeSynthetic(true)
-                .build());
+        List<SessionEvent> any = across.find(search(List.of("华东区", "华南那边"),
+                CrossSessionEvents.Search.MatchMode.ANY, 0, 5));
 
         assertThat(any).extracting(SessionEvent::getId)
                 .as("关键词的那一段必须整体加括号：不加的话 `AND synthetic = false AND a OR b` "
@@ -580,13 +569,8 @@ class SearchSqlTest {
         // 命中三条：evt-real-east / evt-real-south / evt-real-east-again。
         // page 必须不等于 1：page=1 时 offset 恰好等于 pageSize，两个参数互换后 SQL 一字不变，
         // 那条断言就永远是绿的。
-        List<SessionEvent> thirdPage = across.find(EventFilter.builder()
-                .keywords(List.of("口径", "成交"))
-                .matchMode(EventFilter.MatchMode.ANY)
-                .page(2)
-                .pageSize(1)
-                .excludeSynthetic(true)
-                .build());
+        List<SessionEvent> thirdPage = across.find(search(List.of("口径", "成交"),
+                CrossSessionEvents.Search.MatchMode.ANY, 2, 1));
 
         assertThat(thirdPage).extracting(SessionEvent::getId)
                 .as("LIMIT 与 OFFSET 的参数反了会变成 `limit 1 offset 1` 的邻条："
@@ -605,24 +589,20 @@ class SearchSqlTest {
                     id varchar(255) not null primary key,
                     session_id varchar(255) not null,
                     timestamp timestamp not null,
-                    message_type varchar(20) not null,
+                    event_type varchar(64) not null default 'MESSAGE',
+                    message_type varchar(20),
                     message_content text,
-                    message_data text,
+                    payload text not null,
                     synthetic boolean not null default false,
-                    archived boolean not null default false,
-                    branch varchar(500),
-                    metadata text)
+                    metadata text not null)
                 """);
         jdbc.update("insert into claw4j_alt.ai_session_event"
-                + " (id, session_id, timestamp, message_type, message_content)"
-                + " values ('alt-1', 'claw4j:user:u-9@fp:web:chat:seg', now(), 'USER', '华东口径在另一个 schema 里')");
+                + " (id, session_id, timestamp, event_type, message_type, message_content, payload, metadata)"
+                + " values ('alt-1', 'claw4j:user:u-9@fp:web:chat:seg', now(), 'MESSAGE', 'USER',"
+                + " '华东口径在另一个 schema 里', '', '{}')");
 
         List<SessionEvent> hits = new JdbcCrossSessionEvents(jdbc, "claw4j_alt")
-                .find(EventFilter.builder()
-                        .keywords(List.of("华东口径"))
-                        .pageSize(5)
-                        .excludeSynthetic(true)
-                        .build());
+                .find(search(List.of("华东口径"), CrossSessionEvents.Search.MatchMode.ANY, 0, 5));
 
         assertThat(hits).extracting(SessionEvent::getId)
                 .as("表名写死成 claw4j_session 的话这里一条都没有，而那个空结果会被降级成「没找到」——"
@@ -631,15 +611,41 @@ class SearchSqlTest {
     }
 
     /** 会话行：事件有外键，不先建会话插不进去。 */
+    /**
+     * 会话行：归属在 metadata 里（2.1 没有 user_id 列），事件有外键，不先建会话插不进去。
+     */
     private static void session(String id, String userId) {
-        jdbc.update("insert into claw4j_session.ai_session (id, user_id, created_at)"
-                + " values (?, ?, now())", id, userId);
+        jdbc.update("insert into claw4j_session.ai_session (id, metadata, created_at)"
+                + " values (?, jsonb_build_object('owner', ?)::text, now())", id, userId);
     }
 
+    /**
+     * 一条消息事件。
+     *
+     * <p>{@code archived} 这个参数在 2.1 已经没有对应列了——压缩不删事件，所以在用例里它
+     * 只是"当初这条被压过"的标注，落库与不落库是同一条路径。
+     */
     private static void event(String id, String sessionId, String text, boolean synthetic, boolean archived) {
         jdbc.update("insert into claw4j_session.ai_session_event"
-                + " (id, session_id, timestamp, message_type, message_content, synthetic, archived)"
-                + " values (?, ?, now(), 'USER', ?, ?, ?)", id, sessionId, text, synthetic, archived);
+                + " (id, session_id, timestamp, event_type, message_type, message_content, payload,"
+                + " synthetic, metadata)"
+                + " values (?, ?, now(), 'MESSAGE', 'USER', ?, '', ?, '{}')",
+                id, sessionId, text, synthetic);
+    }
+
+    /**
+     * 拼一个跨会话查询：关键词 + 匹配模式 + 页码 + 条数。
+     *
+     * @param keywords 关键词
+     * @param mode any / all
+     * @param page 第几页
+     * @param pageSize 每页几条
+     * @return 查询条件
+     */
+    private static CrossSessionEvents.Search search(List<String> keywords,
+                                                    CrossSessionEvents.Search.MatchMode mode,
+                                                    int page, int pageSize) {
+        return new CrossSessionEvents.Search(keywords, mode, null, Set.of(), page, pageSize);
     }
 
     private static QueuedInbound queued(String queueName, String eventId, String conversationId, String text) {

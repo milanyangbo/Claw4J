@@ -12,7 +12,7 @@ import java.util.StringJoiner;
  * 审计读侧的实现（ADR-0037 票 03）：一条 SQL、一个游标。
  *
  * <p>翻页用 {@code seq} 而不是 {@code at}：同一毫秒里可以有好几条，按时间排会重复或漏行
- * （{@code V5__run.sql:379-381} 就是这么定的）。索引也都在 {@code (维度, seq desc)} 上，
+ * （{@code V1__schema.sql} 就是这么定的）。索引也都在 {@code (维度, seq desc)} 上，
  * 所以各个过滤条件任意组合都不需要新建索引（时间窗走的是 `ix_audit_event_time`，
  * 它正好是 {@code (at desc, seq desc)}）。
  *

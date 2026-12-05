@@ -13,7 +13,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
  * 排错的成本远高于省下的四行。容器本身仍由各测试类自己声明：{@code @Container} 的语义是
  * "这个类自己起一个"，收成共享单例会让并行跑的用例互相看见对方的数据。
  *
- * <p>镜像必须是 pgvector 那个：同一批迁移里的 {@code V4__rag.sql} 要 {@code create extension vector}。
+ * <p>镜像必须是 pgvector 那个：同一批迁移里的 {@code V1__schema.sql} 要 {@code create extension vector}。
  */
 final class PostgresDb {
 

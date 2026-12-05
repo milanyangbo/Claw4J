@@ -27,7 +27,7 @@ public enum AuditStatus {
     }
 
     /**
-     * 落库的写法，与 {@code V6__run.sql} 的 check 约束逐字对应。
+     * 落库的写法，与 {@code V1__schema.sql} 里 {@code audit_event} 的 check 约束逐字对应。
      *
      * @return 状态名，如 {@code timed_out}
      */
