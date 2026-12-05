@@ -59,11 +59,42 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
 
     private final TurnEventSink sink;
 
+    /**
+     * 事件里带不带参数与结果（{@code claw4j.agent.tool-progress}）。
+     *
+     * <p>默认 {@code explain}：名字与耗时。选 {@code raw} 就表示**参数与返回会写进 HTTP 事件流**，
+     * 那是部署方显式选择的事，不是这里替它决定的。
+     */
+    private final boolean detailed;
+
+    /**
+     * 参数摘要最多多少字符。200 够看清"它去找什么"（一个 glob、一条 SQL 的开头），
+     * 又不至于把整个文件内容搬进事件流。
+     */
+    private static final int ARGS_MAX = 200;
+
+    /** 结果摘要最多多少字符：比参数宽，因为"返回了什么"要看得出对错。 */
+    private static final int RESULT_MAX = 500;
+
     /** 观测注册表：父链断掉时用它取"当前那条观测"。没有也能工作，只是少一条退路。 */
     private ObservationRegistry registry;
 
+    /**
+     * 默认档：工具名与耗时。
+     *
+     * @param sink 会话事件沉口
+     */
     public ToolEventObservationHandler(TurnEventSink sink) {
+        this(sink, false);
+    }
+
+    /**
+     * @param sink 会话事件沉口
+     * @param detailed 事件里带不带参数与结果（{@code claw4j.agent.tool-progress=raw}）
+     */
+    public ToolEventObservationHandler(TurnEventSink sink, boolean detailed) {
         this.sink = sink;
+        this.detailed = detailed;
     }
 
     /**
@@ -88,7 +119,7 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
             return;
         }
         context.put(START_NANOS, System.nanoTime());
-        sink.emit(chatId, TurnEvent.TOOL_STARTED, nameOf(context), null);
+        sink.emit(chatId, TurnEvent.TOOL_STARTED, startedText(context), null);
     }
 
     @Override
@@ -119,7 +150,7 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
             return;
         }
         boolean failed = Boolean.TRUE.equals(context.get(FAILED));
-        sink.emit(chatId, TurnEvent.TOOL_FINISHED, finishedText(nameOf(context), took, failed), null);
+        sink.emit(chatId, TurnEvent.TOOL_FINISHED, finishedText(context, took, failed), null);
     }
 
     @Override
@@ -131,15 +162,64 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
         return context.getToolDefinition() == null ? "工具" : context.getToolDefinition().name();
     }
 
-    private static String finishedText(String name, String took, boolean failed) {
-        StringBuilder text = new StringBuilder(name);
+    /**
+     * 开始那一行：名字，{@code raw} 档再跟一段参数摘要。
+     *
+     * @param context 工具观测上下文
+     * @return 给人看的一句话
+     */
+    private String startedText(ToolCallingObservationContext context) {
+        String name = nameOf(context);
+        if (!detailed) {
+            return name;
+        }
+        String arguments = oneLine(context.getToolCallArguments(), ARGS_MAX);
+        return arguments.isEmpty() ? name : name + " · " + arguments;
+    }
+
+    /**
+     * 结束那一行：名字 · 耗时，失败时多一个"失败"，{@code raw} 档再跟一段结果摘要。
+     *
+     * <p>失败时不带结果：那一段是异常栈，五百个字符里没有一句是给人看的，而"失败"两个字
+     * 已经把要说的说完了（详细原因在 span 与审计里）。
+     *
+     * @param context 工具观测上下文
+     * @param took 耗时（已经格式化）
+     * @param failed 是不是失败了
+     * @return 给人看的一句话
+     */
+    private String finishedText(ToolCallingObservationContext context, String took, boolean failed) {
+        StringBuilder text = new StringBuilder(nameOf(context));
         if (!took.isEmpty()) {
             text.append(" · ").append(took);
         }
         if (failed) {
             text.append(" · 失败");
+        } else if (detailed) {
+            String result = oneLine(context.getToolCallResult(), RESULT_MAX);
+            if (!result.isEmpty()) {
+                text.append(" · ").append(result);
+            }
         }
         return text.toString();
+    }
+
+    /**
+     * 把一段可能带换行的载荷压成一行，超长截断。
+     *
+     * <p>不解析、不重排：参数是模型给的 JSON，原样摆出来就够了——重排之后与"它实际传了什么"
+     * 就对不上了，而这正是要看它的原因。
+     *
+     * @param raw 原始载荷，可为 null
+     * @param max 最多保留多少字符
+     * @return 一行文本；{@code raw} 为空时返回空串
+     */
+    private static String oneLine(String raw, int max) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String flat = raw.replaceAll("\\s+", " ").trim();
+        return flat.length() <= max ? flat : flat.substring(0, max) + "…";
     }
 
     /**

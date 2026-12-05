@@ -32,6 +32,9 @@ import io.github.claw4j.domain.port.MessageAudit;
 import io.github.claw4j.domain.audit.MessageOutcome;
 import io.github.claw4j.domain.port.OutboundMessage;
 import io.github.claw4j.domain.untrusted.OutboundText;
+import io.github.claw4j.domain.turn.TurnEvent;
+import io.github.claw4j.domain.turn.TurnEventSink;
+import io.github.claw4j.model.observation.ModelReasoning;
 import io.github.claw4j.exec.ApprovalPendingStop;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -161,6 +164,18 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     private final TurnSlots slots;
 
     /**
+     * 这一轮的过程发到哪去（会话事件流）。null = 没人看，推理事件一条都不发。
+     *
+     * <p>与 {@link io.github.claw4j.agent.observability.ToolEventObservationHandler} 同一个出口，
+     * 但走的是另一条路：工具事件从框架自己的观测上翻，推理只能从流式帧上取，而那一帧只在这里
+     * 拿得到。两处都用 chatId 当会话键——{@code ChatTurnController#publish} 用的就是这个值。
+     */
+    private final TurnEventSink turnEvents;
+
+    /** 推理要不要发（{@code claw4j.agent.reasoning}）。关着时这条路上一次都不调取值。 */
+    private final boolean reasoningVisible;
+
+    /**
      * 只连 ChatClient 的门：无压缩、无投递、无观测、无审计。
      *
      * <p>给测试与最小例子用。它等价于 {@code builder(chatClient).build()}，留着是因为「一个
@@ -189,6 +204,8 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         this.quality = builder.quality;
         this.quota = builder.quota;
         this.slots = builder.slots;
+        this.turnEvents = builder.turnEvents;
+        this.reasoningVisible = builder.visibility.reasoningVisible();
         this.providerName = builder.providerKey == null || builder.providerKey.isBlank()
                 ? ObservabilityProperties.DEFAULT_PROVIDER_NAME : builder.providerKey;
     }
@@ -236,6 +253,12 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
 
         /** 全局并发位（ADR-0059）。null = 不设上限。 */
         private TurnSlots slots;
+
+        /** 会话事件流。null = 没人看（测试、只起 Agent 的部署）。 */
+        private TurnEventSink turnEvents;
+
+        /** 过程可见性。不设时取默认值：推理开、工具只报名字。 */
+        private TurnVisibilityProperties visibility = TurnVisibilityProperties.defaults();
 
     private MeterRegistry meters;
         private QualityEvaluation quality;
@@ -381,6 +404,24 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
          */
         public Builder slots(TurnSlots value) {
             this.slots = value;
+            return this;
+        }
+
+        /**
+         * @param value 会话事件流，可以为 null（没人看时不发推理事件）
+         * @return this
+         */
+        public Builder turnEvents(TurnEventSink value) {
+            this.turnEvents = value;
+            return this;
+        }
+
+        /**
+         * @param value 过程可见性，为 null 时取默认值（推理开、工具只报名字）
+         * @return this
+         */
+        public Builder visibility(TurnVisibilityProperties value) {
+            this.visibility = value == null ? TurnVisibilityProperties.defaults() : value;
             return this;
         }
 
@@ -835,6 +876,17 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                                 // 记下最后一帧：汇总 usage 只在它上面，而下面那条空文本早退会把它跳过。
                                 if (response.chatResponse() != null) {
                                     lastResponse.set(response.chatResponse());
+                                }
+                                // 推理跟着帧走：这一帧有就推这一帧。DeepSeek 适配器给的是增量
+                                // （源码注释：a streamed reasoning delta is often a single
+                                // whitespace or newline token），拼接归页面，这里不攒。
+                                // 开关关着时连取都不取——取值本身在别的供应商那边可能有解码成本。
+                                if (reasoningVisible && turnEvents != null) {
+                                    String thinking = ModelReasoning.of(response.chatResponse());
+                                    if (thinking != null) {
+                                        turnEvents.emit(message.chatId(), TurnEvent.THINKING_DELTA,
+                                                thinking, executionId);
+                                    }
                                 }
                                 // 从 context 取而不是 metadata：两者的差别不在可靠性上（带 finishReason 的那帧
                                 // metadata 里也有原文），而在**断流**——after() 不跑，metadata 就没有；

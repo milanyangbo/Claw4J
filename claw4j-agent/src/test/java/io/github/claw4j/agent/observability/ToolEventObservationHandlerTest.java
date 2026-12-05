@@ -136,6 +136,59 @@ class ToolEventObservationHandlerTest {
                 "失败要看得出是失败：实际 " + sink.texts().get(1));
     }
 
+    /** 默认档不许把参数带出来：这条是 ADR-0073 的规矩，改档时最容易顺手改掉。 */
+    @Test
+    void explainKeepsTheCurrentWording() {
+        registry.observationConfig().observationHandler(new ToolEventObservationHandler(sink));
+
+        toolObservation("read_file", chatClientObservation("c-explain"),
+                "{\"pattern\":\"customer-recon-*.csv\"}", "{\"rows\":3}").start().stop();
+
+        assertEquals("read_file", sink.texts().get(0), "默认档开始那条只有工具名");
+        assertTrue(sink.texts().get(1).startsWith("read_file · "), "结束那条仍是 名字 · 耗时");
+        assertTrue(!sink.texts().get(1).contains("customer-recon"),
+                "默认档不许把参数带到事件流里：实际 " + sink.texts().get(1));
+    }
+
+    @Test
+    void rawCarriesArgumentsOnStart() {
+        registry.observationConfig().observationHandler(
+                new ToolEventObservationHandler(sink, true));
+
+        toolObservation("read_file", chatClientObservation("c-raw-start"),
+                "{\"pattern\":\"customer-recon-*.csv\"}", "{\"rows\":3}").start().stop();
+
+        assertEquals("read_file · {\"pattern\":\"customer-recon-*.csv\"}", sink.texts().get(0),
+                "raw 档要能看出它去找什么——三行 Glob 看不出分别，就看不出它找错了地方");
+    }
+
+    @Test
+    void rawCarriesResultOnFinish() {
+        registry.observationConfig().observationHandler(
+                new ToolEventObservationHandler(sink, true));
+
+        toolObservation("read_file", chatClientObservation("c-raw-finish"),
+                "{}", "{\"rows\":3}").start().stop();
+
+        assertTrue(sink.texts().get(1).endsWith(" · {\"rows\":3}"),
+                "raw 档结束那条带结果摘要：实际 " + sink.texts().get(1));
+    }
+
+    @Test
+    void rawTruncatesLongPayloads() {
+        registry.observationConfig().observationHandler(
+                new ToolEventObservationHandler(sink, true));
+
+        toolObservation("read_file", chatClientObservation("c-raw-long"),
+                "x".repeat(500), "y".repeat(900)).start().stop();
+
+        String started = sink.texts().get(0);
+        assertTrue(started.endsWith("…"), "超长参数要截断并标出来：实际结尾 " + started.substring(started.length() - 3));
+        assertTrue(started.length() <= "read_file · ".length() + 201,
+                "截断到 200 字符 + 省略号：实际 " + started.length());
+        assertTrue(sink.texts().get(1).contains("…"), "超长结果同样截断");
+    }
+
     /** 模型观测那一层也认：非流式那一轮走的是它（流式那一轮是 chat.client 那层）。 */
     @Test
     void sessionIsAlsoFoundOnTheChatModelLevel() {
@@ -164,11 +217,16 @@ class ToolEventObservationHandlerTest {
     }
 
     private Observation toolObservation(String name, Observation parent) {
+        return toolObservation(name, parent, "{}", null);
+    }
+
+    private Observation toolObservation(String name, Observation parent, String arguments, String result) {
         ToolCallingObservationContext context = ToolCallingObservationContext.builder()
                 .toolDefinition(ToolDefinition.builder().name(name).description("测试用").inputSchema("{}").build())
                 .toolType("function")
                 .toolCallId("call-" + name)
-                .toolCallArguments("{}")
+                .toolCallArguments(arguments)
+                .toolCallResult(result)
                 .build();
         return Observation.createNotStarted("spring.ai.tool", () -> context, registry).parentObservation(parent);
     }

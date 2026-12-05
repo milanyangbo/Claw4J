@@ -92,6 +92,7 @@ import java.util.function.Consumer;
  */
 @AutoConfiguration
 @EnableConfigurationProperties({ToolSearchProperties.class, ToolsProperties.class, AgentProperties.class,
+        io.github.claw4j.agent.turn.TurnVisibilityProperties.class,
         ElevatedProperties.class, io.github.claw4j.governance.quota.QuotaProperties.class,
         io.github.claw4j.governance.prompt.PromptArchiveProperties.class})
 public class AgentAutoConfiguration {
@@ -156,13 +157,14 @@ public class AgentAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    public ToolEventObservationHandler toolEventObservationHandler(ObjectProvider<TurnEventSink> sinks) {
+    public ToolEventObservationHandler toolEventObservationHandler(ObjectProvider<TurnEventSink> sinks,
+                                                                  io.github.claw4j.agent.turn.TurnVisibilityProperties visibility) {
         return new ToolEventObservationHandler((chatId, type, text, executionId) -> {
             TurnEventSink sink = sinks.getIfAvailable();
             if (sink != null) {
                 sink.emit(chatId, type, text, executionId);
             }
-        });
+        }, visibility.toolProgressDetailed());
     }
 
     /**
@@ -870,7 +872,9 @@ public class AgentAutoConfiguration {
                                ObjectProvider<io.github.claw4j.observability.quality.QualityEvaluation> quality,
                                io.github.claw4j.governance.quota.QuotaProperties quotaProperties,
                                ObjectProvider<io.github.claw4j.domain.port.TokenBudget> tokenBudget,
-                               ObjectProvider<io.github.claw4j.governance.audit.AuditLedger> auditLedger) {
+                               ObjectProvider<io.github.claw4j.governance.audit.AuditLedger> auditLedger,
+                               io.github.claw4j.agent.turn.TurnVisibilityProperties visibility,
+                               ObjectProvider<TurnEventSink> turnEvents) {
         // 投递走 ObjectProvider 而不是直接注入：没配推送实现时它是缺席而不是失败，
         // 门照常住着，只是结果只从请求里回去（ADR-0027：没有一个可推的地址就不推）。
         //
@@ -926,6 +930,10 @@ public class AgentAutoConfiguration {
                 // 前者要库（没开持久化就没有账本），后者配 0 就是不限。
                 .quota(quota)
                 .slots(slots)
+                // 推理事件从流式帧上取，那一帧只有这里拿得到（工具事件走观测，两处都在
+                // 这个 bean 里装配，出口是同一个 TurnEventSink）。取不到就没人看，推理不发。
+                .turnEvents(turnEvents.getIfAvailable())
+                .visibility(visibility)
                 .clock(Clock.systemUTC())
                 .build();
     }

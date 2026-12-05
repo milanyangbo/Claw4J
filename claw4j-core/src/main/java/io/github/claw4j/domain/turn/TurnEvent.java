@@ -33,6 +33,18 @@ public record TurnEvent(String chatId, long seq, String type, String text, Strin
     /** 一块正文。 */
     public static final String TEXT_DELTA = "text.delta";
 
+    /**
+     * 一块推理（思维链）。{@code text} 就是这一块推理原文。
+     *
+     * <p>照 OpenClaw 的 {@code /reasoning stream}：边想边推，结束即停，不进历史
+     * （事件流本来就不落库，ADR-0072）。哪一帧有它取决于模型——不返回思维链的那家不会有
+     * 这条事件，而不是发一堆空串。
+     *
+     * <p>与 {@link #TEXT_DELTA} 同一条流、同一个 chatId：页面据此把"它在想"和"它在说"
+     * 排成先后，而不是两路各排各的。
+     */
+    public static final String THINKING_DELTA = "thinking.delta";
+
     /** 这一轮正常结束，{@code executionId} 与整段文本都在这条上。 */
     public static final String RUN_FINISHED = "run.finished";
 
