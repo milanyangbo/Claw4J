@@ -47,6 +47,12 @@ public class SalesExampleAutoConfiguration {
     private static final String TOOL_NAME = "querySales";
 
     /**
+     * 退款事实查询的名字。与 {@code querySales} 一样单独列出来：三处（来源、过滤、画像）都要它，
+     * 写两遍字面量的后果是"清单里有一个、画像表里没有"，而那在启动时表现为点名一个陌生的工具。
+     */
+    private static final String REFUND_TOOL_NAME = "refundStatusBreakdown";
+
+    /**
      * 真实的数据源实现：只读事务加行上限。没有 {@code JdbcClient} 就不注册，让没配数据库表现为
      * 没有工具可调，而不是启动时炸在一个没人看得懂的地方。
      *
@@ -91,7 +97,7 @@ public class SalesExampleAutoConfiguration {
     public ToolCallbackProvider salesToolCallbackProvider(ReadOnlySqlExecutor executor,
                                                           SalesProperties properties) {
         ToolCallbackProvider all = MethodToolCallbackProvider.builder()
-                .toolObjects(new SalesTools(executor))
+                .toolObjects(new SalesTools(executor), new RefundTools(null))
                 .build();
         if (properties.toolFilter().filtersNothing()) {
             // 不筛时原样交出去：包一层 lambda 会让"这条路径与没加过滤之前完全一样"多一个需要证明的点。
@@ -122,8 +128,14 @@ public class SalesExampleAutoConfiguration {
     @Bean
     @ConditionalOnBean(ReadOnlySqlExecutor.class)
     public ToolTierRegistry salesToolTierRegistry(SalesProperties properties) {
-        return ToolTierRegistry.external(exposed(properties) ? List.of(TOOL_NAME) : List.of(),
-                ToolTier.CODING, ToolTier.MESSAGING);
+        List<String> names = new java.util.ArrayList<>();
+        if (exposed(properties)) {
+            names.add(TOOL_NAME);
+        }
+        if (exposed(properties, REFUND_TOOL_NAME)) {
+            names.add(REFUND_TOOL_NAME);
+        }
+        return ToolTierRegistry.external(names, ToolTier.CODING, ToolTier.MESSAGING);
     }
 
     /**
@@ -134,5 +146,17 @@ public class SalesExampleAutoConfiguration {
      */
     private static boolean exposed(SalesProperties properties) {
         return properties.toolFilter().matches(TOOL_NAME);
+    }
+
+    /**
+     * 同 {@link #exposed(SalesProperties)}，但按给定的工具名问。两个工具各有各的过滤结论，
+     * 用一个布尔值代表全部会把"只关了 querySales"变成"两个都还在"。
+     *
+     * @param properties 插件配置
+     * @param toolName   工具名
+     * @return 这个工具在不在
+     */
+    private static boolean exposed(SalesProperties properties, String toolName) {
+        return properties.toolFilter().matches(toolName);
     }
 }

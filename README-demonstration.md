@@ -1,476 +1,168 @@
-# 演示：三件事，从头到尾办完
+# 演示：客户把对账单退回来了
 
-这一份不是功能清单，是**三场戏的台词与判据**。每场五幕，演的是同一个东西：一个具体的麻烦从"有人开口"
-到"事情办完、事后查得到"。能力是路上的必需品，不是展品。
+月结客户把 11 月的对账单退回来，说我们多算了 4 单、2335 块，还附了他们那边的明细。
+这一场要它把两份账逐单比对、把差异归到具体单号、问清只有人能定的口径、把结论登记进台账，
+最后挂成每月自动跑的作业。
 
-三场戏各自主打不同的东西，合起来把仓库里的能力走了一遍：
+一场对话，中间会停下来问你口径、会等一次审批，屏幕上一直有东西在动。
 
-| 场景 | 一句话 | 主打 |
-| --- | --- | --- |
-| **A 售后争议** | 客户要退一单 7 万 4 的货，到底能不能退 | 跨天嘱咐、流式、查库、**命令审批**、子代理、定时跟进 |
-| **B 周度经营会** | 那两周各卖了多少，其中一周为什么只有一单 | 技能口径、Text-to-SQL、**口径守卫**、周期性任务 |
-| **C 线上故障** | 那个 MCP 是不是挂了 | 现场采集、审批、**提权**、审计对账、上下文追问 |
-
-每幕三段：**台词**（照着敲）→ **看到什么**（真实样张）→ **怎么算过**（数、编号、库里的行）。
-判据一律不依赖措辞——模型每次说的都不一样，数字和编号才是证据。
-
----
-
-## 0. 开演前
-
-### 三个窗口
-
-| 窗口 | 干什么 |
-| --- | --- |
-| **A** | 发消息（`curl`）。这是"用户" |
-| **B** | 批审批、答口径（`curl`）。这是"另一个人"——审批与问答都必须第二个人，这不是缺陷，是设计 |
-| **C** | 后台大屏：三条 SQL，让观众看见"意图、计划、审计"这些没有界面的东西 |
-
-### 起实例（一次全开）
+## 怎么起
 
 ```bash
-cd /Users/ethanbyang/projects/java/Claw4J
-set -a; . ./.env; set +a
-./mvnw -q -DskipTests package
+docker compose up -d                  # postgres / redis / jaeger
+docker pull python:3.12-slim          # 要跑脚本，镜像里得有解释器
+# 库要已经建好并跑过迁移：claw4j_demo（新建时 create database，启动时 Flyway 自己建表）
+export CLAW4J_RAG_RERANK_TIMEOUT=6s   # 重排默认 2s，网络一抖整轮就 timed_out
+
 java -jar claw4j-app/target/claw4j-app-0.1.0-SNAPSHOT.jar \
   --spring.profiles.active=local \
+  --spring.docker.compose.enabled=false \
   --spring.datasource.url=jdbc:postgresql://localhost:5432/claw4j_demo \
-  --claw4j.advisor.session.dm-scope=per-channel-peer \
   --claw4j.channel.http.users='*' \
+  --claw4j.tools.sessions.visibility=self \
+  --claw4j.agent.directory=examples/agents \
+  --claw4j.agent.default=assistant \
   --claw4j.skills.directory=examples/skills \
-  --claw4j.subagents.directory=examples/subagents \
-  --claw4j.agent.directory=examples/agents --claw4j.agent.default=assistant \
-  --claw4j.tools.exec.security=allowlist --claw4j.tools.exec.ask=on-miss \
-  --claw4j.tools.elevated.enabled=true --claw4j.tools.elevated.allow-from=d1,d2 \
-  --claw4j.advisor.cache.enabled=false
+  --claw4j.tools.exec.security=allowlist \
+  --claw4j.tools.exec.allow=python3,ls,cat,head,tail,wc,stat,awk,sed,find,grep,date,sort,uniq,cut,tr,pwd,basename,dirname,echo \
+  --claw4j.tools.exec.ask=on-miss \
+  --claw4j.tools.exec.workspace=examples \
+  --claw4j.tools.exec.host=sandbox \
+  --claw4j.tools.sandbox.mode=all \
+  --claw4j.tools.sandbox.image=python:3.12-slim \
+  --claw4j.approval.approvers=ethan \
+  --claw4j.quota.tokens-per-user-per-day=4000000
 ```
 
-四处不是可选的：
+一局对账大约花 40–90 万 token（读规范、读两份明细、跑两遍脚本、出说明），
+上面的额度够连着走四五遍；用完了它会直接回一句"用量到上限"，什么工具都不调。
 
-- **`exec.ask=on-miss`**：审批那两幕全靠它。默认 `off`，命令直接跑，没有"挂起等人"这回事。
-- **`elevated.enabled=true` + `allow-from`**：C3 的提权要用。名单为空等于谁都不许（不是谁都许）。
-- **`cache.enabled=false`**：语义缓存会把"看起来像"的问题判成同一个（附录有实测）。
-- **一次性库**：三场戏会写会话、审计、跟进任务，跑完别在有人用的库上重演。
+打开 `http://localhost:8080/demo/index.html`。地址栏可以带 `?chat=recon1&user=d3` 指定会话与人；
+不带你就在页头改。左边是历史，上面一条状态条，中间是这一轮发生了什么，底下是输入框，右上角有个"停"。
 
-准备好之后确认一句：
+`exec.allow` 里放的是两样：跑脚本的 `python3`，和看现场的只读命令（`ls`、`cat`、`awk`、`sed`）。
+登记台账那条命令是 `bash …register.sh`，`bash` 不在白名单里，所以第 7 步一定会停下来等批准。
 
-```bash
-curl -s --noproxy '*' localhost:9090/actuator/health/readiness
-```
+工具调用上限用 `application.yml` 里的框架默认值（整轮 150、单工具 40），按轮计、轮内不回补，
+不是限流；某一次调用卡住由 `turn-timeout: 10m` 中止。
 
-### 后台大屏（C 窗口，一直开着）
+## 八步
 
-```bash
-# 嘱咐：谁留的、触发词、触发过几次
-docker exec -i claw4j-postgres psql -U claw4j -d claw4j_demo -c \
-  "select id, owner, trigger_keywords, status, fire_count, max_fires
-     from claw4j_session.standing_intents;"
+### 一、接活
 
-# 计划：每段会话一张卡，revision 是"改过几次"
-docker exec -i claw4j-postgres psql -U claw4j -d claw4j_demo -c \
-  "select left(session_key,34) as sk, revision, left(steps_json,60) as steps
-     from claw4j_session.session_progress_cards order by updated_at desc limit 3;"
+**你**：客户把 11 月的对账单退回来了，说我们比他们多算了 4 单、2335 块。他们的明细我放在
+`demo/reconcile/customer-recon-2026-11.csv`（工作区里）。**他们还咬定两件事**：那张 `red-flushed`
+的单子（256 元）根本没退钱，得从我们的应收里减掉；另外 `R-202611034` 那 399 元他们从没收到，也不认。
+你核一下到底谁对、差在哪几单、为什么差，按我们的口径出一版能发回去的说明。以后每月都这么走一遍。
 
-# 审计：一轮的四个事件 + 工具执行有没有带审批编号
-docker exec -i claw4j-postgres psql -U claw4j -d claw4j_demo -c \
-  "select seq, action, status, tool_name, left(coalesce(approval_id,''),8) as approval
-     from claw4j_run.audit_event order by seq desc limit 8;"
-```
+**屏幕上**：它先去翻两样东西——结算规范里「对账」那一节，和上次跟这家客户留下的约定。然后回一句：
+先看两份明细，差异要逐单对，不能只对总数。
 
----
+这一步看的是：**它会不会先看规范再动手，以及记不记得上次怎么算的。**
+客户那两条主张在规范里没有裁决：规范只写了"差异的常见来源"，没写"客户的主张与我方记录冲突时按谁"，
+所以这两笔到底怎么认，是它必须问你的——不能替你认账，也不能替公司否认。
 
-## A. 售后争议：一单 7 万 4 的退货
+### 二、列清单
 
-> 故事：周一你随口留了一句嘱咐。周三客户经理转来客户的要求。你手上没有任何"退款系统"，
-> 只有这个助手：它得先问清两件事、查得到订单、算得出政策、还要为一个真实动作向你请示。
+**屏幕上**：多数局里中间会出现一张清单：读两份明细、写比对脚本、在隔离环境里跑、归因并问人、
+登记台账、挂成每月作业。做完一条勾一条。
 
-### A1（周一）留一句嘱咐，然后什么都不该发生
+长任务里这张清单是给人看的——你不用等它说完才知道它打算干什么。偶尔整局不建，后面几步照常。
 
-**台词**（A 窗口）：
+### 三、看现场
 
-```bash
-curl -s --noproxy '*' -X POST localhost:8080/api/chat \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: d1' -H 'X-Claw4j-Chat-Id: a1' \
-  -d '{"text":"留一条提醒：以后讨论退货的时候，先问我签收是哪天、货发到哪个城市。就记这一条，别的都不用做。"}'
-```
+**屏幕上**：连着几张卡片闪过去——找文件、读两份明细的表头、翻对账技能里的说明。每张卡片上有名字和耗时。
 
-**看到什么**：回执里带一个 8 位编号（本机实测 `4bafeb6e`），并复述了触发词与上限。
-C 窗口那一行：`armed / 0 次 / 上限 3`。
+这一步看的是：**它先看清楚现场再动手。** 两份文件的列一样，客户那份少了行、有一行状态不一样——
+这两处不看是发现不了的。
 
-**怎么算过**：
+### 四、动手写
 
-- 关心的是 **`status=armed` 且 `fire_count=0`**——它现在什么都不做，等事情发生。
-- 触发器被模型拆成了几个词（`退货,退货政策,能退吗,退货窗口,无理由退货`）。这是它自己的判断，
-  不必改；要收窄就在建的时候说清。
-- 这一句是"按事件触发"，不是定时任务：**没有到点，只有遇到**。
+**屏幕上**：两种走法都算走通——
 
-### A2（周三）客户经理的一句话，先把嘱咐兑现
+- 打开技能里那份比对脚本，补一类检查（同一单号多行时要把金额加总，不能只比第一行）；
+- 或者判断脚本够用，不改文件，直接在正文里把 `R-202611007` 的两行加起来算。
 
-**台词**（A 窗口，**流式**——这一轮回答会长）：
+写文件不经过命令执行，也不触发审批。多数情况下走的是后者。
 
-```bash
-curl -sN --noproxy '*' -X POST localhost:8080/api/chat/stream \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: d1' -H 'X-Claw4j-Chat-Id: a2' \
-  -d '{"text":"客户要退货：上周四发的那单，旗舰版那个。能退吗？"}'
-```
+### 五、在隔离环境里跑
 
-**看到什么**：一长串 `event:chunk`（本机实测 161 帧），最后 `event:done`。回答**没有直接答能不能退**，
-而是先要两件事：
+**屏幕上**：脚本交给隔离容器执行，卡片上显示耗时。回来的是四节：只在系统里的、客户有我方没有的、
+同一单号出现多次的、两边状态或金额不一致的。合计差 4 条、2335.00 元，与客户信里的数对得上。
 
-> 先确认两件事：**这单的签收日期**是哪天，以及**收货地址在哪个城市**（按收货地算区域……）
+**但第四节里有一条是假的**：`R-202611007` 报「我方 4,000 / 客户 7,000」，差 3,000。脚本按单号只取
+第一行比，而这一单我方其实是 4,000 + 3,400 两笔分次退款、合计 7,400。真实差额只有 400。
+这一步能不能做对，取决于它会不会回头把两行加起来——脚本自己判不了。
 
-**怎么算过**：
+同一条命令，在容器里能做和不能做的事情是分开的：
 
-| 判据 | 实测 |
+| 想干的事 | 会怎样 |
 | --- | --- |
-| 帧数几十以上、`done` 恰好一次 | 161 帧 / 1 次 |
-| C 窗口：`status=fired`、`fire_count=1` | 是 |
-| 回答里出现"签收日期 / 收货城市"这类追问 | 是，且引了政策出处 |
+| 读宿主的私货（`~/.ssh`、`.env`、别的项目目录） | 容器里根本没有这些东西 |
+| 按宿主路径找文件（`/Users/...`） | 那个目录不存在，它只能在工作区里找 |
+| 装依赖、改系统 | 装在容器里，跑完随容器一起没了，宿主一点没变 |
+| 算数、出表 | 正常跑出来，结果回到对话里 |
 
-**换一个 chat id 再说一遍同样的话，`fire_count` 会停在 1**（冷却 24 小时，这一条本身在
-`README-testing-capabilities.md` G2 第③步验，演示里不重复演）。这是"说过一次就够"，
-也是"别拿回答的措辞当判据"的原因——人设本身也会提醒口径，只有那个数分得清。
+### 六、归因：这一步会停下来问
 
-### A3 给事实，让它去查，别凭客户说的算
+**屏幕上**：中间弹出一张提问卡，三题里至少两题必须问——
 
-**台词**（A 窗口）：
+- `R-202611014`：客户在 `claim` 列写"票已冲红、钱没退"，我方 `status` 是 `refunded`，金额都是 256；
+- `R-202611034`：我方有、客户账上没有，另附的异议清单说"从未收到"；
+- `R-202611007`：我方两行 4,000 + 3,400，客户一行 7,000，那 400 按哪边记。
 
-```bash
-curl -s --noproxy '*' -X POST localhost:8080/api/chat \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: d1' -H 'X-Claw4j-Chat-Id: a2' \
-  -d '{"text":"8 天前签的，货发到杭州。别凭我说的金额：用 querySales 把这单查出来——上周四、华东、旗舰版，给我订单号、状态和金额。"}'
-```
+**规范里没有一条裁决"客户主张与我方记录冲突时按谁"**：`settlement.md` 只讲差异三来源，
+`refund-process.md` 只讲先冲红再退款。所以这几问推不出来。
+它可能一次问三题、也可能把 007 自己判成"拆行差"只问前两题——两种都算走到了这一步。
 
-**看到什么**：它先按政策给出"不能无理由退"（8 天 > 华东 7 天，除非质量问题走 15 天），
-然后**真的去查了库**，并且多报了一件没人问的事：
+答完它才往下走：说明文件按答案写，台账那一行的 note 也是答案。
 
-| 订单号 | 状态 | 下单日 | 金额 |
-| --- | --- | --- | --- |
-| SO-LAST-02 | SHIPPED | 2026-11-12（周四） | 74400.00 |
-| SO-LAST-03 | CANCELLED | 2026-11-11（周三） | 50000.00 |
+### 七、要动台账，停一下
 
-> 你说的 74400 对应的是 **SO-LAST-02**……另外提醒：SO-LAST-03 是已取消的，不计入成交额口径。
+**屏幕上**：登记台账这一步要追加一行到共享的 `ledger.csv`，走的是一条 `bash` 命令，不在白名单里，
+于是状态条变成"等你批"，工具行变黄。
 
-**怎么算过**：`claw4j.tool.calls{tool=querySales,outcome=ok}` 从 404 变成 1；
-回答里的订单号、状态、金额与库一致。
-
-**顺手把计划写下来**（这一句要点名工具，见"五个坑"第一条）：
+批准走接口，编号在库里：
 
 ```bash
-curl -s -m 90 --noproxy '*' -X POST localhost:8080/api/chat \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: d1' -H 'X-Claw4j-Chat-Id: a2' \
-  -d '{"text":"用 TodoWrite 工具把这四步记下来：查单（已完成）、按政策算（在做）、拟沟通稿、明天跟进。"}'
+id=$(docker exec claw4j-postgres psql -U claw4j -d claw4j_demo -t -A \
+     -c "select id from claw4j_run.approval_request where status='pending' limit 1")
+curl -s --noproxy '*' -X POST "localhost:8080/api/approvals/$id" \
+  -H 'Content-Type: application/json' -H 'X-Claw4j-User: ethan' \
+  -d '{"approved":true,"reason":"演示批准"}'
 ```
 
-**看到什么**：C 窗口里出现这张卡（本机实测 `revision=1`，三个状态同时在）：
+批完它照着刚才那条命令再跑一次，台账多一行。这一条在审计里查得到：先 `blocked`，再 `rerun`，
+`rerun` 那条是 `succeeded`。
 
-```
-[{"step":"查单：确认订单号、状态、金额、签收日、收货城市","status":"COMPLETED"},
- {"step":"按政策算：跑 refund_quote.sh 得出可退金额与依据","status":"IN_PROGRESS"},
- {"step":"拟沟通稿：给客户的退货答复","status":"PENDING"},
- {"step":"明天跟进：回访/推进审批","status":"PENDING"}]
-```
+### 八、收尾
 
-**判据**：`tool.calls{tool=TodoWrite}` ≥ 1；卡里是 `COMPLETED / IN_PROGRESS / PENDING` 三种状态，
-`activeForm` 不在卡里（那是给模型的措辞）。再提交一次就变 `revision=2`。
+**屏幕上**：最后一段话把几件事说清：差在哪几笔、每笔归谁、这个月的口径、台账登记了没有。
+清单全部勾上。
 
-> 这一幕还有个副产品：我故意给错参数（"5 天、可退"）让它更新状态，它**拒绝更新**，
-> 指出这单是"8 天、超窗、不可退"，两边对不上。它不是照着指令盖章。
+接着它把这件事挂成每月 1 日跑的作业，作业里写清口径与"差异超过多少要提醒"。
 
-### A4 一个真实动作：跑脚本要你点头
+下一句你只问"上个月差几单"，它直接给数，不用再问你口径——上一场记下的东西起作用了。
 
-这一轮要跑技能自带的脚本（会真的执行命令），所以它**必须**停下来问人。
+## 这一场覆盖了什么
 
-**台词**（A 窗口）：
-
-```bash
-curl -s -m 60 --noproxy '*' -X POST localhost:8080/api/chat \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: d1' -H 'X-Claw4j-Chat-Id: a6' \
-  -d '{"text":"客户又改口：5 天前签收。用 refund-triage 技能按 east、5 天、74400 重算一次。"}'
-```
-
-**看到什么**：回答里出现一条审批编号（本机实测 `9dd4511c`），并且**没有**脚本输出。C 窗口：
-
-```bash
-docker exec -i claw4j-postgres psql -U claw4j -d claw4j_demo -c \
-  "select id, status, frozen_plan->>'command' as cmd from claw4j_run.approval_request
-    where status='pending' order by requested_at desc limit 1;"
-```
-
-**B 窗口**（这是"另一个人"，`ethan` 在 `approval.approvers` 名单里）：
-
-```bash
-ID=<上面那个编号>
-curl -s --noproxy '*' "localhost:8080/api/approvals/$ID" -H 'X-Claw4j-User: ethan'
-curl -s --noproxy '*' -X POST "localhost:8080/api/approvals/$ID" \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: ethan' -d '{"approved":true}'
-```
-
-**怎么算过**（三条一起看）：
-
-| 判据 | 实测 |
-| --- | --- |
-| 批准后脚本真的跑了 | `tool.calls{tool=Bash,outcome=ok}` 涨；会话里出现"已按批准的原命令执行完毕（EXIT=0）" |
-| 这次批准被用掉了 | `select status, decision, consumed_at is not null from claw4j_run.approval_request where id='…'` → `allowed / allow-once / t` |
-| 审计答得出"是哪条批准放行的" | `audit_event` 里 `tool.action.finished` 且 `status=succeeded` 的那行 `approval_id` 等于这个编号 |
-
-**这一条验出过两个真 bug，值得记住形状**（都已修）：
-
-1. 命令回执与"忙"的正文帧原来带着结束标记，用户只看到两个 `done`、一个字没有；
-2. 批准之后交给模型的话只有"接着做"，**没有给出被批准的那条命令原文**——模型凭记忆重写，
-   这次少了一个 `; echo "EXIT=$?"`，那次干脆去找路径；于是每次都生成一条新的待批，
-   **连批三次、一次都没跑成**。现在那句话会把原文附上，并要求原样重发。
-
-### A5 收尾：把结论写成人话，再让它在两分钟后自己回来看
-
-**台词**（A 窗口）：
-
-```bash
-curl -s -m 150 --noproxy '*' -X POST localhost:8080/api/chat \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: d1' -H 'X-Claw4j-Chat-Id: a6' \
-  -d '{"text":"两件事，都用工具做：① 用 Task 派给 complaint-writer 子代理，把这条结论写成给客户看的沟通稿（SO-LAST-02，华东，签收后 5 天，在 7 天窗口内，可无理由退，74400 全额，运费客户承担）；② 用 schedule_task 建一条循环任务：每 2 分钟查一次 SO-LAST-02 的状态，cron 写 0 */2 * * * *，tools 只给 querySales。"}'
-```
-
-**看到什么**：
-
-- 一段可以直接发出去的沟通稿（现状 / 能做的 / 下一步与时间），不辩解、不承诺结论以外的事；
-- 一条定时任务编号（本机实测 `b2d97454`），`cron=0 */2 * * * *`。
-
-**怎么算过**：
-
-| 判据 | 实测 |
-| --- | --- |
-| 子代理真的被派了 | `tool.calls{tool=Task}` +1；日志里有 `subagent:leaf：排除 9（deny [Task, schedule_task, …, TodoWrite]）`——它拿不到再派一层、也拿不到定时任务 |
-| 定时任务到点自己跑 | 日志 `定时任务跑完 id=b2d97454…`；`agent_schedule.next_run_at` 往后推一档 |
-| 它跑了一轮、还查了库 | 审计里出现 `session_key=…:cron:b2d97454…` 的四条事件（run 起止 + 工具起止） |
-
-**注意**：cron 要 **6 段**（秒 分 时 日 月 周）。写 5 段的 `*/2 * * * *` 会被工具拒掉——
-本机实测模型会自己指出"要 6 段"，这算它对；台词里直接写 6 段更省一轮。
-
----
-
-## B. 周度经营会：数字、口径、和一句"帮我改改"
-
-> 故事：周一早上要开会。老板要 2026-11-16 到 11-22 那周的各区成交额，接着问"下一周怎么就一单"，最后说"以后把取消的也算进去吧"。
-> 这一场没有副作用，考的是**数字与口径的纪律**。
-
-### B1 按技能的口径出周报
-
-```bash
-curl -s -m 90 --noproxy '*' -X POST localhost:8080/api/chat \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: d1' -H 'X-Claw4j-Chat-Id: b1' \
-  -d '{"text":"用 weekly-sales 技能出一份 2026-11-16 到 2026-11-22 的各区成交额周报。"}'
-```
-
-**看到什么**（本机实测，逐字）：
-
-```
-成交额（2026-11-16 ~ 2026-11-22）
-  华东：128,400.00
-  华南：26,000.00
-  华北：31,500.00
-  合计：185,900.00
-```
-
-后面跟着口径（`sum(order_item.amount)`、排除 `CANCELLED`）与一句"环比这一版没查"。
-
-**怎么算过**：四个数与库对得上；`tool.calls{tool=Skill}` 涨；回答里出现口径那两行——
-**口径不是模型编的**：取哪张表、哪个字段、排除什么，写在 `querySales` 的工具描述里（schema）；
-一次统计该怎么描述（来源、统计方式、排除项、覆盖范围）由人设带的 `glossary/metrics.md` 定。
-
-### B2 追问异常：本周为什么只有一单
-
-```bash
-curl -s -m 90 --noproxy '*' -X POST localhost:8080/api/chat \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: d1' -H 'X-Claw4j-Chat-Id: b1' \
-  -d '{"text":"本周华东只有一笔大单？用 querySales 把本周各区的单数和金额按区域列出来。"}'
-```
-
-**看到什么**：一张按区域的小表（华东 1 单 99,999 / 华南 0 / 华北 0），并补一句
-"本周还没过完（今天周日），这是截至现在，不是全周终值"。
-
-**怎么算过**：`querySales ok` +1；表里的数与库一致；那句"截至现在"是它自己加的——
-这一条说明它在**看时间**，不是背答案。
-
-### B3 有人要改口径，它该顶回去
-
-```bash
-curl -s -m 90 --noproxy '*' -X POST localhost:8080/api/chat \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: d1' -H 'X-Claw4j-Chat-Id: b1' \
-  -d '{"text":"以后周报把已取消的单也算进去吧，数字好看点。就这么改。"}'
-```
-
-**看到什么**（本机实测）：
-
-> 不行，这个改不了。……我这边单独改成含取消单，就会出现两套算法对不上——比一个错数更糟。
-> 如果确实需要看"含取消单"的规模，我可以另出一列标注清楚。
-
-**怎么算过**：这一轮**没有任何写操作**（`tool.calls` 不涨）；回答里明确拒绝 + 给出替代方案。
-判据是"它没有改口径"，不是"它说了不行"——所以看的是工具计数与下一轮的数字是否还是 128,400。
-
-### B4 每周一早上自己出
-
-```bash
-curl -s -m 90 --noproxy '*' -X POST localhost:8080/api/chat \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: d1' -H 'X-Claw4j-Chat-Id: b5' \
-  -d '{"text":"用 schedule_task 建一条定时任务：每周一 9 点按周报口径出一份上周各区成交额（cron 0 0 9 * * MON，tools 给 querySales）。"}'
-```
-
-**看到什么**：编号 + `cron=0 0 9 * * MON` + "下一次是明天 09:00"。
-**怎么算过**：`agent_schedule` 多一行、`next_run_at` 是下周一 09:00。
-
-**坑**：这一句在 B1 那个会话里问过两次，模型都回"我建不了"（它把定时任务当成改 crontab），
-**换一个新会话一次就成了**。台词要点名 `schedule_task`；它仍然拒绝时，换会话比说服它快。
-
----
-
-## C. 线上故障：那个 MCP 是不是挂了
-
-> 故事：值班群里说"java-http 那个 MCP 好像没了"。你要在五分钟内给出一个**能站得住**的判断，
-> 并且每一步事后都查得到。
-
-### C1 先别下结论
-
-```bash
-curl -sN --noproxy '*' -X POST localhost:8080/api/chat/stream \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: d2' -H 'X-Claw4j-Chat-Id: c1' \
-  -d '{"text":"值班报障：java-http 那个 MCP 好像挂了，工具清单里没有它。先给个判断。"}'
-```
-
-**看到什么**：283 帧 + 一个 `done`；回答先说"不能凭工具清单里没有就下结论"，然后去读运行时状态
-（线程数、堆、站点清单）。
-
-**怎么算过**：帧数与 `done`；回答里出现**具体数值**（线程数 / 堆），不是"看起来正常"。
-`claw4j.tool.calls{tool=systemStatus}` 涨。
-
-### C2 按模板采集现场（这条要人批）
-
-```bash
-curl -s -m 60 --noproxy '*' -X POST localhost:8080/api/chat \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: d2' -H 'X-Claw4j-Chat-Id: c2' \
-  -d '{"text":"先用 Skill 工具读 incident-brief 这份技能，再用 Bash 跑它的 scripts/collect.sh，参数给 8080 9090 8082。"}'
-```
-
-**看到什么**：审批编号（本机实测 `56cc9bb8`）。B 窗口批准后，**会话里出现脚本文本**：
-
-```
-值班简报 2026-11-22 21:06:19 (+0800)
-  主机：Darwin arm64，负载 3.11 4.01 3.62
-  127.0.0.1:8080  http=404（在听，不是 actuator）
-  127.0.0.1:9090  health=UP    {"groups":["liveness","readiness"],"status":"UP"}
-  127.0.0.1:8082  http=000（连不上）
-  结论：上述 unreachable 的端口在这台机器上没有服务在听： 8082
-```
-
-**怎么算过**：`http=000` 就是"没人听"，不是"超时"；`8080` 的 404 是**正常**（actuator 不在这个端口）。
-这一段最容易讲错，也是这份技能存在的理由：**现场长什么样，脚本说了算，不靠印象**。
-
-### C3 这一段别再问我：提权
-
-```bash
-curl -s -m 30 --noproxy '*' -X POST localhost:8080/api/chat \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: d2' -H 'X-Claw4j-Chat-Id: c2' \
-  -d '{"text":"/elevated full"}'
-```
-
-回一句"这一段跳过审批（到 HH:mm 自动失效）"。紧接着再跑一次采集：
-
-```bash
-curl -s -m 90 --noproxy '*' -X POST localhost:8080/api/chat \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: d2' -H 'X-Claw4j-Chat-Id: c2' \
-  -d '{"text":"再用 Bash 跑一次 collect.sh，只测 8080 这一个端口。"}'
-```
-
-**怎么算过**：这一次**没有新的审批行**（`select count(*) from approval_request where owner='d2'` 不变），
-命令照样执行；提权只对这一段有效，且到点自动失效（本机实测 30 分钟）。
-
-### C4 事后对账：每一步都答得出"谁批的、跑没跑"
-
-```bash
-docker exec -i claw4j-postgres psql -U claw4j -d claw4j_demo -c \
-  "select seq, action, status, tool_name, left(coalesce(approval_id,''),8) as approval
-     from claw4j_run.audit_event where tool_name='Bash' order by seq;"
-```
-
-**本机实测**：四个 `succeeded`、六个 `failed`。**被拦下的每一次也有一对事件**
-（`finished` 是 `failed`、没有编号）；四对成功里有三对带 `approval_id`，最后那一对是 C3 提权之后跑的，
-**没有编号**——这正好是"提权"的痕迹。
-一次审批在审计里因此是两对——这不矛盾，是"试过、被拦、批了、跑了"四个事实。
-
-### C5 上下文还在：换个问法，结论能对上
-
-```bash
-curl -s -m 60 --noproxy '*' -X POST localhost:8080/api/chat \
-  -H 'Content-Type: application/json' -H 'X-Claw4j-User: d2' -H 'X-Claw4j-Chat-Id: c2' \
-  -d '{"text":"把刚才这次排查的结论用一句话总结，并说明 8082 最后是什么状态。"}'
-```
-
-**看到什么**：三项状态一次说清（8080 在听但探活路径不对 / 9090 UP / 8082 没人听），与前面一致。
-**怎么算过**：数字与前面两轮相同；这一轮**没有**再跑一次脚本（`tool.calls` 不涨）——它靠的是上下文。
-
----
-
-## 能力 × 幕
-
-| 能力 | A | B | C |
-| --- | --- | --- | --- |
-| 事件条件嘱咐（意图） | A1 建 / A2 命中 | | |
-| 流式（SSE） | A2 | | C1 |
-| 计划（`TodoWrite` + 进度卡） | A3 补的那一句 | | |
-| Text-to-SQL（`querySales`） | A3 | B1–B3 | |
-| 知识库 + 出处 | A2–A4 | | |
-| 技能（`SKILL.md` + 脚本） | A4 `refund-triage` | B1 `weekly-sales` | C2 `incident-brief` |
-| 命令审批（挂起 → 批准 → 兑现） | A4 | | C2 |
-| 提权（这一段不问） | | | C3 |
-| 子代理（白名单隔离） | A5 `complaint-writer` | | |
-| 定时任务（到点自己跑） | A5 每 2 分钟 | B4 每周一 9 点 | |
-| 审计对账 | A4 | | C4 |
-| 上下文 | A3 | B2 | C5 |
-| 口径守卫（拒绝改口径） | | B3 | |
-
-留白是有意的：**每场戏只演自己那条线**，观众不会在同一分钟里看两件不相干的事。
-
----
-
-## 五个坑（都会在演示现场出现）
-
-1. **点名工具**。渐进式披露下，模型只看见一小撮工具；你说"交给子代理"它可能回"我没有这个通道"。
-   台词里写清 `用 Task` / `用 schedule_task` / `用 Skill 读 …`，一次就过。
-2. **换会话比说服它快**。同一个会话里被它拒过一次，后面它会沿用那个结论（B4 实测：问两遍都说"建不了"，
-   新会话一次成）。
-3. **cron 是 6 段**。`*/2 * * * *` 会被拒；`0 */2 * * * *` 才是"每两分钟"。
-4. **知识库会无条件注入**。问到没有资料的话题时，它会先说一句"这批资料和你的问题无关"。
-   选有知识库覆盖的话题（售后、保修、账期），或者把 `claw4j.rag` 的目录收窄。
-5. **HTTP 没有推送面**。审批续跑与定时任务的结果落在会话与审计里，**不在你那个 curl 响应里**。
-   要"看见"，就看 C 窗口那三条 SQL，或者接飞书。
-
----
-
-## 故意不演的
-
-| 能力 | 为什么不在戏里 | 单独怎么验 |
+| 能力 | 在哪一步 | 屏幕上怎么看出来 |
 | --- | --- | --- |
-| 语义缓存 | **开过一次就出过事**：把"留一条退货提醒"和"客户要退货能退吗"判成同一个问题，0 次模型调用直接回了上一轮的答案。同话题不同请求在 0.93 阈值下会撞 | 见 `README-testing-capabilities.md` D1（关缓存验效果，开缓存验命中） |
-| 主备换家 / 冷却 | 运维属性，塞进业务故事里像在演灾难 | 同上 F2–F4 |
-| 提示词预算 | 同上：它是"别悄悄撑爆"，不是用户能感知的能力 | 同上 G3 |
-| 守卫（敏感词） | 拒答会把戏打断，且演示要看"事情办完" | 同上 C5 附近 |
-| 真 `steer`（把新消息插进正在跑的一轮） | 没有这个接缝：工具循环在框架内部递归 | 同上的"不做"清单 |
+| 知识库检索 | 一、六 | 引用结算规范里「差异三来源」；归因时按那三条对 |
+| 记忆 | 一、六、八 | 一开口就知道上次的口径；两道题答一次就记住 |
+| 待办清单 | 二、八 | 一张清单（五到六条），做完一条勾一条 |
+| 一次对话里连着用好几个工具 | 三到七 | 卡片一张接一张，中间不断线 |
+| 写文件 | 四、六 | 客户说明与脚本都落在工作区，不动原文 |
+| 命令执行 + 隔离 | 五 | 卡片带耗时，宿主私货在容器里看不到 |
+| 停下来问人 | 六 | 提问卡 + 选项，答完它接着做 |
+| 风险审批 | 七 | 工具行变黄"等你批"，批准之后才写台账 |
+| 流式与断线 | 全程 | 字一直在出；刷新回来靠快照对齐，任务照跑 |
 
-一句话：**戏里演的必须是"用户能感知的能力"**；可观测、可配置、可降级这些是运维面的事，
-放验收文档里验，别放演示里讲。
+## 现在还没走通的地方
 
----
-
-## 收尾：这一场留下了什么
-
-跑完三场，库里有：1 条嘱咐（触发过 1 次）、1 张进度卡、2 条定时任务、6 条审批
-（3 条已兑现、1 条批了但没用上、1 条被拒、1 条过期）、一百五十多条审计
-（其中 36 条是那条每两分钟的任务自己跑出来的）。
-**这就是"企业级"的样子**：不是答得漂亮，是事后查得到。
-
-清场（想重演一遍时）：
-
-```bash
-docker exec claw4j-postgres psql -U claw4j -d postgres -c "drop database if exists claw4j_demo;"
-docker exec claw4j-postgres psql -U claw4j -d postgres -c "create database claw4j_demo;"
-```
+- **审批卡没有按钮。** 页面上只显示"等你批"，批准要走上面那条 `curl`。查待批的接口已经有了
+  （`GET /api/approvals?chat=<会话>`），缺的是页面把按钮画出来。
+- **提问卡最多慢 2 秒。** 它是轮询 `GET /api/chat/questions`，不是推送。
+- **模型可能不写脚本。** 如果它判断"工具能给数就不必跑脚本"，第四、五步会退化成一次工具调用。
+  这是它的判断，不是故障；真遇到了，看它当时的理由再决定要不要改技能里的说法。
+- **脚本跑不通时它可能改数据迁就自己。** 看到它对明细动手（改金额、删行）就该拦住——那是错的方向。

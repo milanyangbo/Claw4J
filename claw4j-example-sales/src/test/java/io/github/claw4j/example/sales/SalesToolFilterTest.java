@@ -28,7 +28,7 @@ class SalesToolFilterTest {
     };
 
     @Test
-    @DisplayName("不配过滤：清单里就是 querySales，画像也登记着它")
+    @DisplayName("不配过滤：两个业务工具都在清单与画像里")
     void noFilterKeepsTheBusinessTool() {
         SalesExampleAutoConfiguration configuration = new SalesExampleAutoConfiguration();
         SalesProperties properties = new SalesProperties(ToolFilter.none());
@@ -38,12 +38,14 @@ class SalesToolFilterTest {
 
         assertThat(provider.getToolCallbacks())
                 .extracting(callback -> callback.getToolDefinition().name())
-                .containsExactly("querySales");
+                .containsExactlyInAnyOrder("querySales", "refundStatusBreakdown");
         assertThat(tiers.profilesFor("querySales")).isPresent();
+        assertThat(tiers.profilesFor("refundStatusBreakdown"))
+                .as("新增工具必须同时登记画像，漏了就是启动失败并点名").isPresent();
     }
 
     @Test
-    @DisplayName("exclude 掉 querySales：清单空，画像也不登记它")
+    @DisplayName("exclude 掉 querySales：它三处一起消失，另一个不受影响")
     void excludedBusinessToolIsAbsent() {
         SalesExampleAutoConfiguration configuration = new SalesExampleAutoConfiguration();
         SalesProperties properties = new SalesProperties(new ToolFilter(List.of(), List.of("querySales")));
@@ -52,10 +54,13 @@ class SalesToolFilterTest {
         ToolTierRegistry tiers = configuration.salesToolTierRegistry(properties);
 
         ToolCallback[] callbacks = provider.getToolCallbacks();
-        assertThat(callbacks).isEmpty();
+        assertThat(callbacks)
+                .extracting(callback -> callback.getToolDefinition().name())
+                .as("过滤是按名字的：排掉一个不该牵连另一个")
+                .containsExactly("refundStatusBreakdown");
         assertThat(tiers.profilesFor("querySales"))
                 .as("画像层答不出来才是对的：一个不存在的工具不该有档位")
                 .isEmpty();
-        assertThat(tiers.externalToolNames()).isEmpty();
+        assertThat(tiers.externalToolNames()).containsExactly("refundStatusBreakdown");
     }
 }

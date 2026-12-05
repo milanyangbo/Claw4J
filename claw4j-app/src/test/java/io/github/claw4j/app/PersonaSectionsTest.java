@@ -29,6 +29,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>基准是 {@code legacy-assistant-body.md}：搬家前那一份人设的正文，从提交里取出来存成资源，
  * 之后谁改示例人设都不影响它。它不属于"过期的快照"，恰恰相反——它是这次迁移的唯一凭据。
+ *
+ * <p>2026-12-05：{@code shared/working-style.md} 有意新增了「多步任务怎么推进」一节
+ * （{@code .scratch/demo-step-fixes/01}），基准文件随之换成含该节的新版本。这条用例守的是
+ * 「搬迁没有顺手改内容」，不是「人设永远不许改」——真要改内容，就得像这次一样连基准一起改，
+ * 并在票面留一句为什么。
  */
 class PersonaSectionsTest {
 

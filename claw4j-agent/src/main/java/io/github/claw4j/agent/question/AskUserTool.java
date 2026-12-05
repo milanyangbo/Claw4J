@@ -87,6 +87,12 @@ public final class AskUserTool {
              - Set multiSelect only when several options can be picked together.
              - If you recommend an option, put it first and end its label with "(Recommended)".
              - Do not add an "Other" option: free-form input is always available.
+             - Ask here when the answer decides your next step and it is not derivable from your tools,
+               the documents you were given, or a stated default: for instance when a record you hold
+               conflicts with what the other party claims and no rule says which side wins. Ask
+               **before** you write "needs confirmation / TBD / either way" into your reply, the file
+               you deliver, or a ledger row: a question left in the answer is a decision silently skipped.
+             - Do not ask what a tool call or a document can settle. Asking is not a substitute for looking.
              - If the answer comes back as no_answer, continue with your best judgment and say which way you went and why.
             """)
     public String askUserQuestion(
@@ -234,8 +240,9 @@ public final class AskUserTool {
     /**
      * 结局 → 模型看到的那段文字。
      *
-     * <p>三种结局必须长得不一样：都是"答了"的话，模型会把 {@code no_answer} 当成一个人做的决定，
-     * 于是拿一个没人做过的选择往下走。
+     * <p>四种结局必须长得不一样：都是"答了"的话，模型会把 {@code no_answer} 当成一个人做的决定，
+     * 于是拿一个没人做过的选择往下走；而把"格式不对"也说成 {@code no_answer}，它会以为人什么都
+     * 没说（ADR-0074）。
      *
      * @param outcome 结局
      * @return JSON 字符串
@@ -248,6 +255,9 @@ public final class AskUserTool {
             case NO_ANSWER -> payload.put("note",
                     "没人回答这个问题。按你自己的判断继续，并在回答里说明你选了哪一个、为什么；"
                             + "不要重复问同一个问题。");
+            case INVALID -> payload.put("note", outcome.note()
+                    + " 这不是\"没人回答\"，是格式对不上：把问题合成一两个再问一次，"
+                    + "或者按你的判断继续并在回答里说明你选了哪条路。");
             case UNSUPPORTED -> payload.put("note",
                     "这个通道没有交互提问：直接在回答里用普通文字把问题问出来，让用户下一句话回答你。");
         }
