@@ -143,7 +143,7 @@ curl -N -X POST http://localhost:8080/api/chat/stream \
 加一个能力或一条通道，都是自动配置或一段配置——**不改 Claw4J 的代码，也不在父 POM 里登记**。
 每一步怎么做、代码长什么样，见 **[`README-adding-capabilities.md`](README-adding-capabilities.md)**（每类一个能直接抄的例子）。
 
-想先看它**串起来是什么样**（三场戏、每场五幕，从客户开口到事后审计）：
+想先看它**串起来是什么样**（一场戏、六幕，一段对话里七件事：计划、工具、技能、跑命令、审批、问人、记忆）：
 **[`README-demonstration.md`](README-demonstration.md)**。加完东西要逐条验：
 **[`README-testing-capabilities.md`](README-testing-capabilities.md)**。
 

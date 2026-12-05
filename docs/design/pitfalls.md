@@ -256,7 +256,7 @@ Spring 把它包成"数据库连不上"——看起来像迁移、配置或 JDBC
 于是用例读到的还是那份副本，**变异不红**——你会以为"这条用例没守住"，或者更糟，
 以为"这个文件本来就没人用"。
 
-本仓库踩过一次：删掉 `claw4j-example-sales` 的 `V1__business_schema.sql`，
+本仓库踩过一次：删掉 `claw4j-example-sales` 的迁移，
 `SalesQueryTest` 13 条照样全绿；把 `target/classes/db/migration/V1__business_schema.sql` 一起删掉之后，
 13 条全部 ERROR `relation "business.region" does not exist`。
 

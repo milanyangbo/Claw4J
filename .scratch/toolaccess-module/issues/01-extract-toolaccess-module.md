@@ -43,7 +43,7 @@
 | 判什么行为 | 用例名 | 结果 |
 | --- | --- | --- |
 | 新模块只认 core，不认 agent / model / rag / channel | `ToolAccessBoundariesTest`（`@ArchTest` 是字段不是方法，这里只点类名） | ✅ |
-| `claw4j_tool` 的两份迁移在新模块的 classpath 上 | `ToolIndexSchemaTest#theToolSchemaMigrationsShipWithThisModule` | ✅ |
+| ~~`claw4j_tool` 的两份迁移在新模块的 classpath 上~~ | ~~`ToolIndexSchemaTest#theToolSchemaMigrationsShipWithThisModule`~~ | 撤销（2026-12-05 迁移合并成一份全库基线，用例随之删除；「schema 真的建出来了」由 `BuildContractTest` 在真库上断） |
 | schema 名只有一个定义，取值 `claw4j_tool` | `ToolIndexSchemaTest#theSchemaNameIsDefinedOnce` | ✅ |
 | 四个内建工具名的取值不变 | `BuiltinToolNamesTest#theFourNamesKeepTheirValues` | ✅ |
 | 三个定时任务名字面量在 main 源码里只有一处 | `BuiltinToolNamesTest#theLiteralsLiveInOnePlace` | ✅ |

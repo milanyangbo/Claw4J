@@ -278,7 +278,7 @@ skills/
 agents/
   assistant.md          # 通用企业助理（full 档）
   shared/
-    working-style.md    # 怎么接活、怎么用工具、数字怎么报
+    working-style.md    # 怎么接活、多步任务怎么推进、怎么用工具、数字怎么报
     house-rules.md      # 记忆、边界、回答的样子
   glossary/
     metrics.md          # 口径，被几份人设共同引用

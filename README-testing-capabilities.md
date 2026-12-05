@@ -26,7 +26,7 @@
 | **E 故障与降级** | 掉线、超时、熔断、工具失败记不记成失败、资料里没有时不编数字 | E1–E5 |
 | **F 模型层** | 主备换家、冷却、白名单、形状、缓存命中 | F1–F6 |
 | **G Agent 自管理** | 计划落库、按事件触发、提示词超限 | G1–G3 |
-| **H 流式** | 分帧、命令不进模型、工具静默、忙、断流 | H1–H5 |
+| **H 流式** | 分帧、命令不进模型、工具静默、忙、断流、**客户端走了任务还活着** | H1–H6 |
 | **I 审计** | 谁干的、成没成、为什么被拦、送到没有、提权改过几次 | I1–I10 |
 | **J 会话读侧** | 列得出、看得到、别人的看不到 | J1–J3 |
 | **K 记忆** | 短期接得上、长期跨会话还在 | K1–K6 |
@@ -282,7 +282,7 @@ export CLAW4J_HTTP_SIGNATURE_SECRET=...        # 密钥只从环境变量来
 
 验什么：问**固定日期区间**，不问"上周/本周"。
 
-种子日期由 `V2__pin_seed_dates.sql` 钉死成 2026-11-02 ~ 2026-11-23，跟今天是哪天、库哪天建都没关系，重灌也不变。所以"上周/本周"这类相对问法今天必然查不到数，那是数据的事，不是工具坏了（见 D2）。
+种子日期由 `V2__seed.sql` 钉死成 2026-11-02 ~ 2026-11-23，跟今天是哪天、库哪天建都没关系，重灌也不变。所以"上周/本周"这类相对问法今天必然查不到数，那是数据的事，不是工具坏了（见 D2）。
 
 ```bash
 curl -s --noproxy '*' -X POST localhost:8080/api/chat \
@@ -520,7 +520,7 @@ docker exec claw4j-postgres psql -U claw4j -d claw4j \
   -c "select id, owner, tool_name, status, args_summary, frozen_plan from claw4j_run.approval_request order by requested_at desc limit 1"
 ```
 
-- **判据（待批）**：正文逐字是「这个动作没有执行，已经登记成一条审批请求（编号 …）。现在不用重复发起；批准之后才会执行。」这句由框架给，模型没有第二次发言机会，编号与库里那行一致。名字以库里那行为准，别信模型自述。
+- **判据（待批）**：正文逐字是「已提交审批（编号 …）。批准之后框架会执行，并把结果发回这段对话；不要再发这条命令。」这句由框架给，模型没有第二次发言机会，编号与库里那行一致。名字以库里那行为准，别信模型自述。2026-12-05 之前是「这个动作没有执行……现在不用重复发起」，改的理由见 ADR-0053 裁决 1 的修订。
 - **计数**：`Bash/ok` 不涨、`Bash/blocked` 涨 1。查 `outcome:error` 会拿到 404，别以为它没被拦。
 - **`frozen_plan` 就是批准对象**：`{"cwd":"<仓库根>","command":"hostname"}`，执行前逐字符比，改一个字就按 approval mismatch 拒。`args_summary` 是给人看的摘要（`目录：… 命令：hostname`）。
 
@@ -646,7 +646,7 @@ MCP 那一侧走同一个包装，只是来源行换成 `Source: MCP`——第�
 - **前提**：要三样同时在——`qwen_api_key` 有真值（缓存挂在 `QwenModelCondition` 上，DeepSeek 没有 embedding 接口）、Redis 是**带 `search` 模块的** Redis Stack、`cache.enabled` 没被关。装配靠 `SemanticCacheAdvisor`，连不上 Redis 是**启动失败**，不是降级。查不到命中先看日志有没有 Redis 报错，别怀疑阈值。
 
 ### D2 种子日期：钉死在 2026-11，问"上周"要么空、要么说清它怎么折算的
-种子日期由 `V2__pin_seed_dates.sql` 写死成 **2026-11-02 ~ 2026-11-23**，不随建库日期变，重灌也不变。所以判据里那些数字（128400 / 74400 / 185900）永远对得上，不用每周重灌。
+种子日期由 `V2__seed.sql` 写死成 **2026-11-02 ~ 2026-11-23**，不随建库日期变，重灌也不变。所以判据里那些数字（128400 / 74400 / 185900）永远对得上，不用每周重灌。
 
 代价要记住：**数据固定在 11 月**，"上周/本周"这类相对问法今天没有对应的数据。
 
@@ -659,7 +659,7 @@ MCP 那一侧走同一个包装，只是来源行换成 `Source: MCP`——第�
 
 ```bash
 docker exec -i claw4j-postgres psql -U claw4j -d <临时库> \
-  < claw4j-example-sales/src/main/resources/db/migration/V2__pin_seed_dates.sql
+  < claw4j-agent/src/main/resources/db/migration/V2__seed.sql
 ```
 
 ## E. 故障与降级
@@ -947,14 +947,52 @@ curl -sN --noproxy '*' -X POST localhost:8080/api/chat/stream \
 
 ### H5 超时 / 断流：没有 `done`
 
-验什么：话说到一半没了，客户端只能靠缺 `done` 分辨。起实例加 `--claw4j.channel.http.stream-timeout=20s`，再让它写一篇长东西。
+验什么：话说到一半没了，客户端只能靠缺 `done` 分辨。起实例加
+`--claw4j.channel.http.stream-timeout=20s --claw4j.tools.ask.enabled=false`，再让它写一篇长东西。
+
+- **那个 `ask.enabled=false` 不能省**：流式超时比提问超时短会被启动校验拒掉（`StreamTimeoutCheck`，
+  消息里点名两个键）。默认 1800 / 900 是自洽的；要压到 20 秒，就得把"一轮里会停下来等人"这条关掉。
 - **判据**：**连接被切断 + `done` 出现 0 次 + 总耗时贴着超时值**；有 `chunk` 更好，没有也算断流。
   HTTP 层拿到的是 **503**（`{"status":503,"error":"Service Unavailable"}`），不是 200 的空体。
+- **判据（断在这儿之后会怎样）**：超时是 `cancel(true)` 中断模型调用，**这一轮就没了**——会话里只有
+  user 那一句，没有 assistant。这是有意的止损（ADR-0072 裁决二），与"客户端自己走了"不是同一类，
+  后者见 H6。
 - **坑**：`chunk` 为 0 只说明**首字还没到**，不说明"没断流"。三次实测：20 秒超时 → 20 秒处 503、0 chunk；
   40 秒超时 + 1200 字 → 21 秒正常跑完（799 chunk + 1 done，没触发）；40 秒超时 + 6000 字 → 41 秒处 503、0 chunk
   （首字就超过 40 秒）。本机首字从 2 秒到 40 秒以上都出现过，**先跑一次看首字再定超时**；想要"先有 chunk 再断"，
   得让回答本身比超时长。
 - **坑**：没有 `done` 的字不能当答案；"换家全失败""进程被杀"同形，客户端只认 `done`，不拿连接关闭当成功。
+
+### H6 客户端走了，这一轮照样活（ADR-0072）
+
+验什么：连接断开不再等于任务终止。这是"切个页面回来还能看到答案"的前提，也是最容易被写成
+"看起来能跑"的一处——错了没有任何报错：连接断得干干净净，日志一行错误都没有，只是那一轮永远没有结论。
+
+```bash
+# 1) 发一句会跑一会儿的（让它读文件、跑命令都行），几秒后 Ctrl-C 掉 curl
+curl -sN --noproxy '*' -X POST localhost:8080/api/chat/stream \
+  -H 'Content-Type: application/json' -H 'X-Claw4j-User: t1' -H 'X-Claw4j-Chat-Id: h6' \
+  -d '{"text":"把 examples/demo/reconcile/refunds-2026-11.csv 按状态数一遍，报条数"}'
+
+# 2) 拿会话 id（最后聊过的那条就是它）
+curl -s --noproxy '*' localhost:8080/api/sessions -H 'X-Claw4j-User: t1'
+
+# 3) 等十几秒再读逐轮
+curl -s --noproxy '*' "localhost:8080/api/sessions/<上一步的 id>/messages" \
+  -H 'X-Claw4j-User: t1'
+```
+
+- **判据**：第 3 步里**有一轮 user + 一轮 assistant**（不是只有 user）；启动日志里有一行
+  `客户端在回答结束前离开，结论已落进会话`。断线发生在工具循环中间时，审批/提问照旧走另一条连接，
+  不受影响。
+- **判据（反面，用来确认这条真的在测）**：把 `stream-timeout` 压到 20 秒让它自己超时（H5 那组参数），
+  同样读 messages —— 只有 user、没有 assistant。**超时会杀任务，断开不会**，这两个必须能分开。
+- **坑**：不能拿"curl 退出码"当判据。Ctrl-C 之后 curl 的退出码与被不被杀无关。
+- **坑**：读 messages 可能比任务跑完早。等不到就再读一次；"最后一条是 user、没有对应 assistant"
+  只有两种含义——还在跑，或者跑了没落库，两者本来就该显示同一个状态。
+- **坑**：审计仍记 `SENT`（送达判定看 `onChunk` 有没有被调用，不是写没写进连接）。对账时"这条送到没有"
+  要靠那行交接日志，不看审计。这是已知偏差，写在票 01 的缺口里。
+
 
 ## I. 审计
 要不要换实例：不用。前提是带库且表齐（`persistence` 默认 true，缺表启动就失败，见 A5）；不装库要显式 `--claw4j.persistence.enabled=false`，那时 `/api/audit` 回 404——那是能力不在场。判据全落在接口那一行，不在回答里。
@@ -1473,6 +1511,9 @@ npx -y langfuse-lite export --out run.html         # 查看器连数据打成一
   有值，涨幅与这一轮的 `output_tokens` 对得上。价格要自己配（`claw4j.observability.pricing.<模型>.input/output`，
   单位 `$/1M tokens`）；不配就不写，写 0 会被读成"免费"。**`_usd` 是 `baseUnit` 拼进名字的结果**，
   拿 `gen_ai_usage_cost_total` 去 grep 是空的。
+- **折扣按模型绑定**：`pricing-windows[].models` 里没有的模型按标价——通义 embedding 就是这一类，
+  它没有错峰价。要验就把同一份 token 数在错峰时段各跑一次 chat 与一次检索，chat 那条减半、嵌入不减。
+  `models` 里写了价格表没有的模型名，**启动直接失败**（拼错不会报错，只会让那一档永远不生效）。
 - **判据（嵌入）**：跑一次带检索的问句，`grep 'gen_ai_client_embeddings_duration_s_bucket{'` 有条目，
   标签里 `gen_ai_operation_name="embeddings"`。**一次检索可能出好几条**：`BatchingEmbeddingModel`
   按供应商的单请求上限（通义 10 条）拆成多次调用，每条一次——加起来才是这次检索的总量。
@@ -1530,7 +1571,7 @@ curl -sN --noproxy '*' -X POST localhost:8080/api/chat/stream \
 | 故障（E1–E5） | 停 MCP 再起；睡 40 秒；连调多次；读不存在的文件；问库里没有的政策 | 启动 `DOWN(15 秒后重试)` → 恢复；30 秒左右 500 但连接还在；限额提示；读不到时 `outcome` 仍是 `ok`；回答是"没有查到"，`injected` 不涨而 `empty_recall` 也不涨 | 运行期不走退避；慢 ≠ 掉线；`ok` 不等于成功；零命中靠 `min-score` 剔，不是靠换个冷门问题；有命中时回答要么带 `[N]`、要么带「资料：」清单 |
 | 模型层（F1–F6） | 起实例看四行日志；模型名写错连问三句 | 窗口来自模型行；每句都答出、备用 `ok` 与句数相等 | `model_not_found` 不按句数 1:1 涨：挨着问会跳，隔半分钟各打一次 |
 | 自管理（G1–G3） | 三步任务后查 `session_progress_cards`；记提醒再换 chat id；3 万字人设起实例 | `revision ≥ 2`；`fire_count` 1；一行 WARN、只一次 | 同一段对话凭上文就答，这条会假过；先撞单段 20000 |
-| 流式（H1–H5） | `curl -N` 发一轮；发 `/elevated`；同 Chat-Id 并发两条 | 几十 chunk + 一个 `done`；1 正文 + 1 `done`；一条忙话 + `done` | 不带 `-N` 看不出流；lane 按对话排，换 Chat-Id 就不冲突 |
+| 流式（H1–H6） | `curl -N` 发一轮；发 `/elevated`；同 Chat-Id 并发两条；跑到一半 Ctrl-C 再读 messages | 几十 chunk + 一个 `done`；1 正文 + 1 `done`；一条忙话 + `done`；**assistant 那轮仍然落库** | 不带 `-N` 看不出流；lane 按对话排，换 Chat-Id 就不冲突；超时会杀任务、断开不会，两者别混 |
 | 审计（I1–I10） | 跑一轮按 `executionId` 查；三种冲突参数；同一来源键插两次；发一条 `/elevated full` | 四行倒序、四种 `eventType`、无 `runId`；三个 400；`0 1` → `0 0`；一行 `kind=elevated` 且 `eventType` 缺席 | 空字段整格省掉；空页 ≠ 没有审计；提权行按 `kind` 筛，不按 `eventType` |
 | 会话读侧（J1–J3） | 两用户各一句再列；拿别人的 id 查 | 只有自己的；404；同一条 id 不变 | 403 等于确认 id 存在 |
 | 记忆（K1–K6） | 连问两句；说"以后金额一律用人民币"再换 chat id | 接得上；落盘、下次说得出来且没调 `MemoryView` | "只在本轮"也是合格答案；"我记住了"却没落盘才是失败 |
