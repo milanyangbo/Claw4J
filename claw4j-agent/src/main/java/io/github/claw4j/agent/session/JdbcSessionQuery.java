@@ -21,8 +21,8 @@ import java.util.regex.Pattern;
  * 侧边栏读侧的 JDBC 实现（票 02）：只读框架那两张表，不新增存储。
  *
  * <p>两个方法各走框架的一个读入口，见 {@link SessionQuery}：{@link #list} 走
- * {@code findByUserId}（有哪些会话），{@link #conversation} 走 {@code getEvents}（这条会话里
- * 每一轮）。第三个入口 {@code findEventsByUserId} 是召回那条线，这里不用。
+ * {@code findByMetadata}（2.1 没有 {@code user_id} 列，归属在 metadata 索引里；有哪些会话），
+ * {@link #conversation} 走 {@code getEvents}（这条会话里每一轮）。
  *
  * <p>归属判定在 {@link #conversation} 里做，不在 SQL 里：框架的 {@code findById} 不带 owner，
  * 于是"这个 id 存不存在"与"是不是你的"必须在这一层合成一个答案——不属于就当作不存在，
@@ -64,7 +64,9 @@ public final class JdbcSessionQuery implements SessionQuery {
         int size = clamp(limit);
         Cursor after = Cursor.parse(cursor);
 
-        List<SessionQuery.Summary> rows = new ArrayList<>(sessions.findByUserId(owner).stream()
+        List<SessionQuery.Summary> rows =
+                new ArrayList<>(sessions.findByMetadata(SessionMemoryConfiguration.OWNER_ATTRIBUTE, owner)
+                        .stream()
                 .filter(session -> session.id().startsWith(SessionKeys.PREFIX))
                 .map(this::summarize)
                 .toList());
@@ -85,7 +87,7 @@ public final class JdbcSessionQuery implements SessionQuery {
         Objects.requireNonNull(owner, "owner");
         Objects.requireNonNull(sessionId, "sessionId");
         Session session = sessions.findById(sessionId);
-        if (session == null || !owner.equals(session.userId())) {
+        if (session == null || !owner.equals(ownerOf(session))) {
             return Optional.empty();
         }
         int size = clamp(limit);
@@ -116,10 +118,13 @@ public final class JdbcSessionQuery implements SessionQuery {
     }
 
     /**
-     * 首条用户消息：{@code page(0)} + {@code pageSize(1)}，分页按时间正序，所以第 0 页第一条
-     * 就是最早的那条。
+     * 首条用户消息：{@code messageTypes(USER)} 里最早的那条。
      *
-     * <p>不看 {@code archived}（默认 false）：压缩归档的照样读得到，否则聊长了之后侧边栏的标题
+     * <p>2.1 的 {@code EventFilter} 不再有 {@code page/pageSize}，读入口只给窗口（最近 N 条）。
+     * 这里要的是最早一条，所以取全量再取第一个——代价与 {@code page(0).pageSize(1)} 时相同：
+     * 框架那条 SQL 本来就是升序取回全部事件、再在内存里切片，并没有把 limit 下推到库里。
+     *
+     * <p>不看压缩边界：压缩归档的照样读得到，否则聊长了之后侧边栏的标题
      * 会突然变成"新对话"——归档的是上下文窗口，不是这段对话叫什么。
      *
      * @param sessionId 会话 id
@@ -129,8 +134,6 @@ public final class JdbcSessionQuery implements SessionQuery {
         List<SessionEvent> first = sessions.getEvents(sessionId, EventFilter.builder()
                 .messageTypes(Set.of(MessageType.USER))
                 .excludeSynthetic(true)
-                .page(0)
-                .pageSize(1)
                 .build());
         return first.isEmpty() ? null : first.getFirst().getMessage().getText();
     }
@@ -145,11 +148,24 @@ public final class JdbcSessionQuery implements SessionQuery {
      * @return 编号；一条事件都没有时为 null
      */
     private String firstEventId(String sessionId) {
-        List<SessionEvent> first = sessions.getEvents(sessionId, EventFilter.builder()
-                .page(0)
-                .pageSize(1)
-                .build());
+        List<SessionEvent> first = sessions.getEvents(sessionId, EventFilter.all());
         return first.isEmpty() ? null : first.getFirst().getId();
+    }
+
+    /**
+     * 这条会话的归属键。
+     *
+     * <p>2.1 起归属不在会话行上，在 metadata 里（键见
+     * {@link SessionMemoryConfiguration#OWNER_ATTRIBUTE}）。取不到就是空——那种行不属于任何人，
+     * 侧边栏与逐轮读都不该认。
+     *
+     * @param session 框架那一行
+     * @return 归属键；没有这一格时是空串
+     */
+    private static String ownerOf(Session session) {
+        Object owner = session.metadata() == null ? null : session.metadata().get(
+                SessionMemoryConfiguration.OWNER_ATTRIBUTE);
+        return owner == null ? "" : owner.toString();
     }
 
     /**

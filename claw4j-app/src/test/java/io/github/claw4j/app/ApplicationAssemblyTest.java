@@ -1102,7 +1102,9 @@ class ApplicationAssemblyTest {
      * @param turns 交替的正文
      */
     private void seedConversation(String sessionId, String userId, String... turns) {
-        sessions.create(CreateSessionRequest.builder().id(sessionId).userId(userId).build());
+        sessions.create(CreateSessionRequest.builder().id(sessionId)
+                .metadata(io.github.claw4j.agent.session.SessionMemoryConfiguration.OWNER_ATTRIBUTE, userId)
+                .build());
         for (int i = 0; i < turns.length; i++) {
             Message message = (i % 2 == 0) ? new UserMessage(turns[i]) : new AssistantMessage(turns[i]);
             sessions.appendEvent(SessionEvent.builder().sessionId(sessionId).message(message).build());

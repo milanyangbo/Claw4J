@@ -1,5 +1,6 @@
 package io.github.claw4j.agent.turn;
 
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import io.micrometer.core.instrument.Counter;
@@ -31,6 +32,7 @@ import io.github.claw4j.domain.port.MessageAudit;
 import io.github.claw4j.domain.audit.MessageOutcome;
 import io.github.claw4j.domain.port.OutboundMessage;
 import io.github.claw4j.domain.untrusted.OutboundText;
+import io.github.claw4j.exec.ApprovalPendingStop;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
@@ -38,6 +40,7 @@ import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.document.Document;
+import org.springframework.ai.model.tool.ToolCallDecisions;
 import org.springframework.ai.model.tool.ToolCallLimitExceededException;
 import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
 
@@ -815,6 +818,10 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                     // 初值空列表，收尾只看「有没有」——所以「还没见到」与「见到了但没有原文」在这里
                     // 是同一个结果；写入规则是**第一个非空帧胜出**，之后不再覆盖。
                     AtomicReference<List<Document>> retrievedDocuments = new AtomicReference<>(List.of());
+                    // 撞上限那句在流式里只是一帧普通正文（票 37）：非流式入口有 cappedText 兜，
+                    // 这边没有，于是英文原文既进了 SSE 也进了会话表。命中一次就换成我们的话，
+                    // 之后的帧不再转发——超限以后不会再有模型正文，剩下的只是引用脚注。
+                    AtomicBoolean capped = new AtomicBoolean(false);
                     try {
                     composer.compose(message, owner, sessionId, conversationKey, parsed.text(), executionId)
                             .stream()
@@ -835,6 +842,22 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                                 if (retrievedDocuments.get().isEmpty()) {
                                     retrievedDocuments.set(documentsFromContext(response));
                                 }
+                                // 停下等审批的那一帧可能没有正文（模型只发了 tool_calls），
+                                // 所以它必须在"空正文早退"之前判：否则这一轮对用户就是一片空白，
+                                // 编号也从来没露过面。
+                                String paused = pausedText(response.chatResponse());
+                                if (paused != null) {
+                                    if (capped.compareAndSet(false, true)) {
+                                        log.debug("流式里停在等审批上，把正文换成审批文案：{}", paused);
+                                        answer.append(paused);
+                                        String replaced = stripper.feed(paused);
+                                        if (!replaced.isEmpty()) {
+                                            onChunk.accept(OutboundMessage.chunk(message.chatId(), replaced,
+                                                    executionId));
+                                        }
+                                    }
+                                    return;
+                                }
                                 // textOf 用 null 表示「没有 generation」；这一层要的是「这一帧有没有正文」，
                                 // 空串兜底——收尾帧只有 finishReason，那不是没有回答，是没有更多正文。
                                 String chunk = Objects.requireNonNullElse(textOf(response.chatResponse()), "");
@@ -849,6 +872,21 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                                     // TTFT），而那条 span 在这一层拿不到，只能靠 executionId 接力。
                                     // 放在「有文字」之后：首帧常常只有 role，按帧打点会报出假的 1ms。
                                     FirstChunkTimes.mark(executionId);
+                                }
+                                if (capped.get()) {
+                                    // 已经换过那句话了：后面的帧是框架追加的尾巴，不再发
+                                    return;
+                                }
+                                if (isCappedSentence(chunk)) {
+                                    capped.set(true);
+                                    log.debug("流式里撞上工具调用上限，把框架那句换掉：原文={}", chunk);
+                                    answer.append(TOOL_CALL_CAPPED);
+                                    String replaced = stripper.feed(TOOL_CALL_CAPPED);
+                                    if (!replaced.isEmpty()) {
+                                        onChunk.accept(OutboundMessage.chunk(message.chatId(), replaced,
+                                                executionId));
+                                    }
+                                    return;
                                 }
                                 log.debug("出站分块 chatId={} executionId={} chunk={}", message.chatId(), executionId, chunk);
                                 answer.append(chunk);
@@ -977,6 +1015,12 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
      * @return 回答文本；撞上限时换成 {@link #TOOL_CALL_CAPPED}
      */
     private static String cappedText(ChatResponse response) {
+        // 先看"停在等审批"：2.1 的暂停分支不改正文，也不调用任何 build*，
+        // 编号只在元数据里（见 pausedText）。它与撞上限是两条不同的收尾。
+        String paused = pausedText(response);
+        if (paused != null) {
+            return paused;
+        }
         String text = textOf(response);
         String hit = cappedBy(response, text);
         if (hit == null) {
@@ -984,6 +1028,44 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
         log.debug("撞上工具调用上限（判定依据 {}），把框架那句换掉：原文={}", hit, text);
         return TOOL_CALL_CAPPED;
+    }
+
+    /**
+     * 这一轮是不是停在「等人批」上；是的话返回该给用户看的那句话。
+     *
+     * <p>2.1 的 {@code ToolCallingAdvisor} 接住 {@code ApprovalPendingStop} 之后，把这一轮做成
+     * 一次普通响应：正文保持模型原来的输出（常常是空的），只在元数据
+     * {@code spring.ai.tool-calls-awaiting-decision} 里写下那几个 key。我们的编号就编在 key 上
+     * （{@link ApprovalPendingStop#KEY_PREFIX}），所以这里认前缀、取编号、换成固定文案。
+     *
+     * @param response 模型响应，可为 null
+     * @return 面向用户的文本；不是暂停时为 null
+     */
+    private static String pausedText(ChatResponse response) {
+        if (response == null) {
+            return null;
+        }
+        for (String key : ToolCallDecisions.awaitingDecision(response)) {
+            String approvalId = ApprovalPendingStop.approvalIdOf(key);
+            if (approvalId != null) {
+                log.debug("这一轮停在等审批上：编号 {}", approvalId);
+                return ApprovalPendingStop.text(approvalId);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 这一帧是不是框架那句「撞上限」原文。
+     *
+     * <p>用与非流式入口同一个特征（{@link #CAPPED_MESSAGE_MARK}），两处一起失效、一起改：
+     * 分头写两份判据，改框架措辞时只会改掉其中一份，另一份继续漏。
+     *
+     * @param chunk 一帧正文
+     * @return 命中时为 {@code true}
+     */
+    private static boolean isCappedSentence(String chunk) {
+        return chunk != null && chunk.toLowerCase(Locale.ROOT).contains(CAPPED_MESSAGE_MARK);
     }
 
     /**

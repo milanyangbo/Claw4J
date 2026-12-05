@@ -52,9 +52,8 @@
 
         <!-- 版本基线，见 ADR-0001。改动这四个版本等于改架构决策，要在 ADR 里留痕 -->
         <spring-boot.version>4.1.2</spring-boot.version>
-        <spring-ai.version>2.0.2</spring-ai.version>
-        <spring-ai-agent-utils.version>0.13.0</spring-ai-agent-utils.version>
-        <spring-ai-session.version>0.10.0</spring-ai-session.version>
+        <spring-ai.version>2.1.0</spring-ai.version>
+        <spring-ai-agent-utils.version>0.14.0</spring-ai-agent-utils.version>
         <!-- 工具检索的 lucene 那一档（claw4j.advisor.tool-search.index=lucene）。
              spring-ai-tool-search-tool 的 pom 把 lucene 声明成 optional，所以它不传递，
              要自己写版本。9.12.3 就是该包编译时用的那一版，升它要先确认
@@ -187,14 +186,9 @@
                 <artifactId>testcontainers</artifactId>
                 <version>${testcontainers.version}</version>
             </dependency>
-            <!-- 事件溯源会话记忆，2.1 起计划接替内置 ChatMemory，见 ADR-0005 -->
-            <dependency>
-                <groupId>org.springaicommunity</groupId>
-                <artifactId>spring-ai-session-bom</artifactId>
-                <version>${spring-ai-session.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
+            <!-- 事件溯源会话记忆（ADR-0005）。2.1 起它并入 Spring AI 主 BOM，
+                 不再单独 import 社区那份 spring-ai-session-bom：两份 BOM 都管同一个 artifact 时，
+                 谁在后面谁赢，而"赢的是不是你以为的那份"在依赖树里看不出来。 -->
             <!-- Skills / Todo / Subagent / AskUserQuestion，见 ADR-0003 -->
             <dependency>
                 <groupId>org.springaicommunity</groupId>

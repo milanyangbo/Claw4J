@@ -4,6 +4,7 @@ import io.github.claw4j.domain.principal.Principal;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.session.EventFilter;
+import org.springframework.ai.session.EventQuery;
 import org.springframework.ai.session.SessionEvent;
 import org.springframework.ai.session.SessionService;
 
@@ -123,15 +124,38 @@ public final class SessionRecallScope {
      *
      * @param sessionId 当前这一段；跨会话档不用它，但仍然要传——它是"你在哪个上下文里问的"，
      *                  空的话连该不该查都判断不了
-     * @param filter    过滤条件
-     * @return 命中的事件；降级或没命中时是空列表
+     * @param search    查询条件
+     * @return 命中的事件；没命中时是空列表
      */
-    public List<SessionEvent> events(String sessionId, EventFilter filter) {
+    public List<SessionEvent> events(String sessionId, CrossSessionEvents.Search search) {
         Objects.requireNonNull(sessionId, "sessionId");
-        Objects.requireNonNull(filter, "filter");
+        Objects.requireNonNull(search, "search");
         if (visibility.crossSession()) {
-            return across.find(filter);
+            return across.find(search);
         }
-        return sessions.getEvents(sessionId, filter);
+        // 单会话这一档走框架的读入口。2.1 的 EventQuery 没有 excludeSynthetic 这一位，
+        // 所以先按"只要这几类、不含 synthetic"取回，再用同一个 query 做关键词过滤与分页——
+        // 匹配语义因此与跨会话那条 SQL 是同一套（都来自框架的 EventQuery）。
+        EventFilter.Builder filter = EventFilter.builder().excludeSynthetic(true);
+        if (!search.messageTypes().isEmpty()) {
+            filter.messageTypes(search.messageTypes());
+        }
+        List<SessionEvent> window = sessions.getEvents(sessionId, filter.build());
+        return queryOf(search).apply(window);
+    }
+
+    /**
+     * 把跨会话的查询条件翻成框架的 {@link EventQuery}。
+     *
+     * @param search 查询条件
+     * @return 同一个查询
+     */
+    private static EventQuery queryOf(CrossSessionEvents.Search search) {
+        return new EventQuery(search.keywords(),
+                search.matchMode() == CrossSessionEvents.Search.MatchMode.ALL
+                        ? EventQuery.MatchMode.ALL
+                        : EventQuery.MatchMode.ANY,
+                search.messageTypes().isEmpty() ? null : search.messageTypes(),
+                search.since(), search.page(), search.pageSize());
     }
 }

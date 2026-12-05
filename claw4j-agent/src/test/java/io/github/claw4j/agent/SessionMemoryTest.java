@@ -43,13 +43,15 @@ import org.springframework.ai.session.Session;
 import org.springframework.ai.session.SessionEvent;
 import org.springframework.ai.session.SessionService;
 import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
+import org.springframework.ai.session.advisor.SessionTurnAdvisor;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.session.compaction.CompactionRequest;
 import org.springframework.ai.session.compaction.CompactionResult;
 import org.springframework.ai.session.compaction.CompactionStrategy;
+import org.springframework.ai.session.compaction.ChatModelSummarizer;
 import org.springframework.ai.session.compaction.CompactionTrigger;
-import org.springframework.ai.session.compaction.RecursiveSummarizationCompactionStrategy;
 import org.springframework.ai.session.compaction.TokenCountTrigger;
+import org.springframework.ai.session.compaction.WindowCompactionStrategy;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -301,13 +303,13 @@ class SessionMemoryTest {
         SessionService sessions = inMemorySessions();
         String sidebar = "claw4j:user:u-1:sidebar";
         String opening = "帮我把二〇二五年第三季度的回款按渠道拆一下";
-        sessions.create(CreateSessionRequest.builder().id(sidebar).userId("u-1").build());
+        sessions.create(CreateSessionRequest.builder().id(sidebar).metadata(SessionMemoryConfiguration.OWNER_ATTRIBUTE, "u-1").build());
         sessions.appendEvent(SessionEvent.builder().sessionId(sidebar)
                 .message(new UserMessage(opening + "，顺带标出超过三十天还没到账的那几笔，最后按金额倒序")).build());
         sessions.appendEvent(SessionEvent.builder().sessionId(sidebar)
                 .message(new UserMessage("第二句：这句不该当标题")).build());
         String empty = "claw4j:user:u-1:empty";
-        sessions.create(CreateSessionRequest.builder().id(empty).userId("u-1").build());
+        sessions.create(CreateSessionRequest.builder().id(empty).metadata(SessionMemoryConfiguration.OWNER_ATTRIBUTE, "u-1").build());
 
         Map<String, String> titles = new JdbcSessionQuery(sessions).list("u-1", 10, null).sessions().stream()
                 .collect(Collectors.toMap(SessionQuery.Summary::id, SessionQuery.Summary::title));
@@ -374,8 +376,8 @@ class SessionMemoryTest {
         SessionService sessions = inMemorySessions();
         String mine = "claw4j:user:u-3:main";
         String theirs = "claw4j:user:u-4:main";
-        sessions.create(CreateSessionRequest.builder().id(mine).userId("u-3").build());
-        sessions.create(CreateSessionRequest.builder().id(theirs).userId("u-4").build());
+        sessions.create(CreateSessionRequest.builder().id(mine).metadata(SessionMemoryConfiguration.OWNER_ATTRIBUTE, "u-3").build());
+        sessions.create(CreateSessionRequest.builder().id(theirs).metadata(SessionMemoryConfiguration.OWNER_ATTRIBUTE, "u-4").build());
         for (String text : List.of("第一问", "第一答", "第二问", "第二答")) {
             sessions.appendEvent(SessionEvent.builder().sessionId(mine).message(new UserMessage(text)).build());
         }
@@ -423,21 +425,21 @@ class SessionMemoryTest {
      * @param text 正文
      */
     private static void seedAt(SessionService sessions, String sessionId, String userId, Instant at, String text) {
-        sessions.create(CreateSessionRequest.builder().id(sessionId).userId(userId).build());
+        sessions.create(CreateSessionRequest.builder().id(sessionId).metadata(SessionMemoryConfiguration.OWNER_ATTRIBUTE, userId).build());
         sessions.appendEvent(SessionEvent.builder().sessionId(sessionId).timestamp(at)
                 .message(new UserMessage(text)).build());
     }
 
     @Test
-    @DisplayName("会话表的 user_id 存归属键：召回按它精确匹配，写别的会让匹配对象错位")
-    void sessionUserIdCarriesTheOwnerKey() {
+    @DisplayName("会话 metadata 存归属键：会话列表按它精确匹配，写别的会让匹配对象错位")
+    void sessionMetadataCarriesTheOwnerKey() {
         MapSessionService sessions = new MapSessionService();
         ChatClientAgentPort port = port(new FixedChatModel("好"), sessions);
 
         Principal who = new Principal("u-1");
         port.reply(new InboundMessage(who, "chat", "问一句"));
 
-        assertThat(sessions.createdUserIds())
+        assertThat(sessions.createdOwners())
                 .as("归属键与 userId 现在是同一个值（ADR-0030 代价：降权不重置会话），但这一列"
                         + "要存的是 ownerOf 的输出，不是随手取的 userId——将来真要按配置分区只改一处")
                 .containsExactly(SessionKeys.ownerOf(who));
@@ -487,7 +489,7 @@ class SessionMemoryTest {
     void theAdvisorCompactsWhenItsTriggerFires() {
         MapSessionService sessions = new MapSessionService();
         String sessionId = SessionKeys.sessionIdOf(new Principal("u-1"), "web", "c-1");
-        sessions.create(CreateSessionRequest.builder().id(sessionId).userId("u-1").build());
+        sessions.create(CreateSessionRequest.builder().id(sessionId).metadata(SessionMemoryConfiguration.OWNER_ATTRIBUTE, "u-1").build());
         for (int i = 0; i < 200; i++) {
             sessions.appendEvent(event(sessionId, i));
         }
@@ -521,7 +523,7 @@ class SessionMemoryTest {
                 .as("阈值 = 窗口 × 0.5；仍是 32768 说明键绑错了层级，静默走了默认值")
                 .isEqualTo(65536);
 
-        new SessionMemoryConfiguration().sessionMemoryAdvisor(mock(SessionService.class), properties,
+        new SessionMemoryConfiguration().sessionTurnAdvisor(mock(SessionService.class), properties,
                 mock(ChatModel.class),
                 new DefaultListableBeanFactory().getBeanProvider(
                         io.github.claw4j.model.catalog.ModelCatalog.class));
@@ -548,7 +550,7 @@ class SessionMemoryTest {
 
         DefaultListableBeanFactory factory = new DefaultListableBeanFactory();
         factory.registerSingleton("modelCatalog", catalog);
-        new SessionMemoryConfiguration().sessionMemoryAdvisor(mock(SessionService.class), properties,
+        new SessionMemoryConfiguration().sessionTurnAdvisor(mock(SessionService.class), properties,
                 mock(ChatModel.class),
                 factory.getBeanProvider(io.github.claw4j.model.catalog.ModelCatalog.class));
 
@@ -570,6 +572,10 @@ class SessionMemoryTest {
         when(broken.findById(anyString()))
                 .thenThrow(new DataAccessResourceFailureException("连不上库"));
         when(broken.create(any()))
+                .thenThrow(new DataAccessResourceFailureException("连不上库"));
+        // 2.1 的 advisor 走 findOrCreate（default 方法）。Mockito 默认不执行 default 实现，
+        // 只回 null——不显式打这一桩，这条用例测的就不是"库挂了"，而是"mock 没配"。
+        when(broken.findOrCreate(any()))
                 .thenThrow(new DataAccessResourceFailureException("连不上库"));
         ChatClientAgentPort port = port(new FixedChatModel("好"), broken);
 
@@ -660,15 +666,20 @@ class SessionMemoryTest {
     /** 带压缩的装配：触发阈值调低到 100 token，跑一轮就能看见事件被折成摘要。 */
     private static ChatClientAgentPort portWithCompaction(SessionService sessions) {
         ChatClient chat = ChatPipelineTest.clientBuilder(new FixedChatModel("好"))
-                .defaultAdvisors(SessionMemoryAdvisor.builder(sessions)
-                        .order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE)
-                        .compactionTrigger(TokenCountTrigger.builder().threshold(100).build())
-                        .compactionStrategy(RecursiveSummarizationCompactionStrategy.builder(
-                                        ChatClient.builder(
+                .defaultAdvisors(
+                        // 2.1 起压缩归轮次 advisor；它比记忆更外层（与官方 DEFAULT_ORDER 同向）。
+                        SessionTurnAdvisor.builder(sessions)
+                                .order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE)
+                                .compactionTrigger(TokenCountTrigger.builder().threshold(100).build())
+                                .compactionStrategy(WindowCompactionStrategy.builder()
+                                        .lastEvents(6)
+                                        .summarizer(ChatModelSummarizer.builder(
                                                 new FixedChatModel("摘要：用户连问了多轮成交额")).build())
-                                .maxEventsToKeep(6)
+                                        .build())
+                                .build(),
+                        SessionMemoryAdvisor.builder(sessions)
+                                .order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 1)
                                 .build())
-                        .build())
                 .build();
         return ChatClientAgentPort.builder(chat).build();
     }
@@ -689,21 +700,22 @@ class SessionMemoryTest {
         private final Map<String, Session> sessions = new LinkedHashMap<>();
         private final Map<String, List<SessionEvent>> events = new LinkedHashMap<>();
         private final List<String> createdIds = new CopyOnWriteArrayList<>();
-        private final List<String> createdUserIds = new CopyOnWriteArrayList<>();
+        private final List<String> createdOwners = new CopyOnWriteArrayList<>();
 
         @Override
         public Session create(CreateSessionRequest request) {
             Instant now = Instant.now();
             Session session = Session.builder()
                     .id(request.id())
-                    .userId(request.userId())
+                    .metadata(request.metadata())
                     .createdAt(now)
                     // 与 JdbcSessionRepository 同一个口径：TTL 为空就是永不过期。
                     .expiresAt(request.timeToLive() == null ? null : now.plus(request.timeToLive()))
                     .build();
             sessions.put(session.id(), session);
             createdIds.add(session.id());
-            createdUserIds.add(session.userId());
+            createdOwners.add(String.valueOf(session.metadata()
+                    .get(SessionMemoryConfiguration.OWNER_ATTRIBUTE)));
             return session;
         }
 
@@ -713,8 +725,10 @@ class SessionMemoryTest {
         }
 
         @Override
-        public List<Session> findByUserId(String userId) {
-            return sessions.values().stream().filter(s -> s.userId().equals(userId)).toList();
+        public List<Session> findByMetadata(String name, String value) {
+            return sessions.values().stream()
+                    .filter(session -> value.equals(String.valueOf(session.metadata().get(name))))
+                    .toList();
         }
 
         @Override
@@ -738,15 +752,24 @@ class SessionMemoryTest {
             events.computeIfAbsent(event.getSessionId(), key -> new ArrayList<>()).add(event);
         }
 
+        /** 2.1 新增：带期望版本的一次批量追加。这里的内存版不验版本。 */
+        @Override
+        public boolean appendEvents(String sessionId, List<SessionEvent> newEvents, long expectedVersion) {
+            events.computeIfAbsent(sessionId, key -> new ArrayList<>()).addAll(newEvents);
+            return true;
+        }
+
+        /** 2.1 新增：这条会话的事件版本，压缩与并发追加靠它判先后。 */
+        @Override
+        public long getEventVersion(String sessionId) {
+            return events.getOrDefault(sessionId, List.of()).size();
+        }
+
         @Override
         public List<SessionEvent> getEvents(String sessionId, EventFilter filter) {
             return List.copyOf(events.getOrDefault(sessionId, List.of()));
         }
 
-        @Override
-        public List<SessionEvent> findEventsByUserId(String userId, EventFilter filter) {
-            return events.values().stream().flatMap(List::stream).toList();
-        }
 
         /**
          * 与 {@code DefaultSessionService} 同形状：会话不存在就抛、先问 trigger 再压、
@@ -765,7 +788,11 @@ class SessionMemoryTest {
                 return null;
             }
             CompactionResult result = strategy.compact(request);
-            events.put(sessionId, new ArrayList<>(result.compactedEvents()));
+            // 2.1 的压缩不再返回"剩下哪些事件"，而是给出被覆盖/钉住/保留三组：
+            // 内存替身用 toEvents 把这次压缩产出的边界事件拼回去，再与保留的那些合起来。
+            List<SessionEvent> after = new ArrayList<>(result.preservedEvents());
+            after.addAll(result.toEvents(sessionId));
+            events.put(sessionId, after);
             return result;
         }
 
@@ -773,8 +800,8 @@ class SessionMemoryTest {
             return List.copyOf(createdIds);
         }
 
-        List<String> createdUserIds() {
-            return List.copyOf(createdUserIds);
+        List<String> createdOwners() {
+            return List.copyOf(createdOwners);
         }
     }
     @Test

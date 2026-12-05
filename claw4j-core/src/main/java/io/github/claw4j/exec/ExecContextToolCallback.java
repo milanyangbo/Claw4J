@@ -5,6 +5,7 @@ import io.github.claw4j.domain.principal.Elevation;
 import io.github.claw4j.domain.principal.Principal;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.model.tool.ToolCallConfirmationRequiredException;
 import org.springframework.ai.model.tool.ToolCallLimitExceededException;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
@@ -83,8 +84,13 @@ public final class ExecContextToolCallback implements ToolCallback {
         }
         catch (ToolExecutionException wrapped) {
             // 只认「循环该停」这一族：预算超限与转人工都要停，其余（真失败、参数错）仍按工具结果走。
+            // 转人工在 2.1 用的是官方信号 ToolCallConfirmationRequiredException；预算超限那条留着，
+            // 因为工具调用上限仍是本仓库自己的机制（ADR 未变）。
             if (wrapped.getCause() instanceof ToolCallLimitExceededException stop) {
                 throw stop;
+            }
+            if (wrapped.getCause() instanceof ToolCallConfirmationRequiredException pause) {
+                throw pause;
             }
             throw wrapped;
         }

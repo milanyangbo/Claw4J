@@ -38,7 +38,7 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-autoconfigure</artifactId>
         </dependency>
-        <!-- 审计流水、审批请求、放行表都在库里：六张表写在 V5__run.sql，迁移仍归 agent。 -->
+        <!-- 审计流水、审批请求、放行表都在库里：结构写在 agent 的 V1__schema.sql（全库基线）。 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-jdbc</artifactId>
@@ -101,7 +101,7 @@
                     <!--
                       测试里跑真库要找到迁移。**指向 agent 的那份真实文件，不复制**：
                       复制一份会让「测试用的是旧 DDL」这种错静默很久——本模块一行 DDL 都没有，
-                      V5__run.sql 里那六张表就是被测 SQL 的全部前提。
+                      V1__schema.sql 那份全库基线就是被测 SQL 的全部前提。
                     -->
                     <systemPropertyVariables>
                         <claw4j.migrations.dir>${project.basedir}/../claw4j-agent/src/main/resources/db/migration</claw4j.migrations.dir>

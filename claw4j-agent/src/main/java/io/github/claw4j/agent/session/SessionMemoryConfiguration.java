@@ -10,15 +10,16 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Metrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springaicommunity.session.autoconfigure.SessionServiceProperties;
-import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.model.session.autoconfigure.SessionServiceProperties;
 import org.springframework.ai.session.DefaultSessionService;
 import org.springframework.ai.session.SessionRepository;
 import org.springframework.ai.session.SessionService;
 import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
-import org.springframework.ai.session.compaction.RecursiveSummarizationCompactionStrategy;
+import org.springframework.ai.session.advisor.SessionTurnAdvisor;
+import org.springframework.ai.session.compaction.ChatModelSummarizer;
 import org.springframework.ai.session.compaction.TokenCountTrigger;
+import org.springframework.ai.session.compaction.WindowCompactionStrategy;
 import org.springframework.ai.session.jdbc.JdbcSessionRepository;
 import org.springframework.ai.session.jdbc.PostgresJdbcSessionRepositoryDialect;
 import org.springframework.beans.factory.DisposableBean;
@@ -40,6 +41,7 @@ import javax.sql.DataSource;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 会话记忆的装配：把 {@code spring-ai-session} 的 JDBC 存储接到业务库所在的同一个 Postgres 上，
@@ -70,6 +72,17 @@ public class SessionMemoryConfiguration implements DisposableBean {
 
     private static final Logger log = LoggerFactory.getLogger(SessionMemoryConfiguration.class);
 
+    /**
+     * 会话 metadata 里存"归属键"的那个键名，同时也是建索引的属性名。
+     *
+     * <p>2.1 的会话行上没有 {@code user_id} 列了：归属改由 metadata + 一张
+     * {@code ai_session_index} 承载，{@code findByMetadata(name, value)} 查的就是那张索引表。
+     * 键名自己定（不用框架的 {@code principal}），因为这里存的是**归属键**
+     * （{@link SessionKeys#ownerOf}），它的含义比"用户名"宽：换角色/换权限时它会变，
+     * 而 {@code principal} 容易被读成"这个人"。
+     */
+    public static final String OWNER_ATTRIBUTE = "owner";
+
     private volatile DataSource sessionDataSource;
 
     /**
@@ -94,6 +107,9 @@ public class SessionMemoryConfiguration implements DisposableBean {
                 // 事务必须落在这个池上：会话的"读事件 + 追加事件"要在同一个事务里，
                 // 否则两轮对话并发时会互相覆盖事件版本号。
                 .transactionManager(new DataSourceTransactionManager(pooled))
+                // 只给归属键建索引：侧边栏"我的会话"按它查（findByMetadata），
+                // 而 metadata 里其余字段从不作为查询条件，多建一份是白写一份。
+                .indexedAttributes(Set.of(OWNER_ATTRIBUTE))
                 .build();
     }
 
@@ -124,40 +140,66 @@ public class SessionMemoryConfiguration implements DisposableBean {
      * {@code AgentAutoConfiguration#chatClient} 的 {@code defaultAdvisors} 收走，
      * 调用方不需要知道有记忆这回事。
      *
-     * <p>压缩由它自己做（2026-11-25，票 01）：{@code compactionTrigger} 在整轮结束、且这一轮
-     * 没请求工具调用时判一次。此前是 {@code SessionCompactor} 在进模型之前压，两边都开会一轮
-     * 压两次——现在只留框架这一条。
+     * <p>2.1 起它只做记忆：{@code before} 把历史拼进提示词，{@code after} 把这一轮的事件落库。
+     * 压缩不再挂在这里，而是 {@link #sessionTurnAdvisor}（见那个方法的说明）。
      *
      * <p>order 见 {@link AdvisorOrder#SESSION_MEMORY}：排在入站拦截之后、其余一切之前，
      * 于是 {@code after} 它最后收尾——写进会话表的才是脱敏之后的文本。
      *
      * @param sessionService 会话服务
-     * @param properties 压缩参数：窗口、阈值比例、保留条数
-     * @param chatModel 生成摘要用的模型
-     * @param catalog 模型目录，可能为 null（这个部署没装配模型层）
      * @return 记忆 Advisor
      */
     @Bean
     @ConditionalOnMissingBean(SessionMemoryAdvisor.class)
-    public SessionMemoryAdvisor sessionMemoryAdvisor(SessionService sessionService,
-                                                     SessionMemoryProperties properties,
-                                                     ChatModel chatModel,
-                                                     ObjectProvider<ModelCatalog> catalog) {
-        ChatClient summaryClient = ChatClient.builder(chatModel).build();
+    public SessionMemoryAdvisor sessionMemoryAdvisor(SessionService sessionService) {
+        return SessionMemoryAdvisor.builder(sessionService)
+                .order(AdvisorOrder.SESSION_MEMORY)
+                .build();
+    }
+
+    /**
+     * 轮次 Advisor（2.1 新增）：一轮的开始与收尾、没答完的工具调用怎么补，以及压缩。
+     *
+     * <p>为什么压缩搬到这里：2.1 把"记忆"与"轮次"拆成两个 advisor，{@code compactionTrigger}
+     * 只留在轮次那个上。这不是换个名字——轮次 advisor 知道"这一轮结束了没有"，压缩本来就该在
+     * 那个时刻判；挂在记忆上时，它要么在工具循环中途压，要么靠"这一轮有没有工具调用"猜。
+     *
+     * <p>策略换成 {@link WindowCompactionStrategy}：0.10 的
+     * {@code RecursiveSummarizationCompactionStrategy} 在 2.1 里没有对应类，窗口式是官方给的
+     * 等价物——保留最近 {@code eventsToKeep} 条，更早的交给 {@link ChatModelSummarizer} 折成摘要。
+     * 摘要失败只记日志（与本仓库原来的口径一致）：压不动就这一轮不压，不影响回答。
+     *
+     * <p>order 见 {@link AdvisorOrder#SESSION_TURN}：比记忆更外层，与官方两个
+     * {@code DEFAULT_ORDER} 的相对关系同向。
+     *
+     * @param sessionService 会话服务
+     * @param properties 压缩参数：窗口、阈值比例、保留条数
+     * @param chatModel 生成摘要用的模型
+     * @param catalog 模型目录，可能为 null（这个部署没装配模型层）
+     * @return 轮次 Advisor
+     */
+    @Bean
+    @ConditionalOnMissingBean(SessionTurnAdvisor.class)
+    public SessionTurnAdvisor sessionTurnAdvisor(SessionService sessionService,
+                                                 SessionMemoryProperties properties,
+                                                 ChatModel chatModel,
+                                                 ObjectProvider<ModelCatalog> catalog) {
         int window = contextWindowOf(catalog.getIfAvailable(), properties.contextWindow());
         log.info("会话压缩已启用：窗口 {} token、到 {} 触发（{}%）、保留最近 {} 条事件",
                 window, properties.compactionThreshold(window),
                 Math.round(properties.triggerRatio() * 100), properties.eventsToKeep());
-        return SessionMemoryAdvisor.builder(sessionService)
-                .order(AdvisorOrder.SESSION_MEMORY)
+        return SessionTurnAdvisor.builder(sessionService)
+                .order(AdvisorOrder.SESSION_TURN)
                 .compactionTrigger(TokenCountTrigger.builder()
                         .threshold(properties.compactionThreshold(window))
                         .build())
-                .compactionStrategy(RecursiveSummarizationCompactionStrategy.builder(summaryClient)
-                        .maxEventsToKeep(properties.eventsToKeep())
-                        .onSummarizationFailure(request -> log.warn(
-                                "摘要生成失败，会话 {} 这一轮不压：{}",
-                                request.session().id(), request.currentEventCount()))
+                .compactionStrategy(WindowCompactionStrategy.builder()
+                        .lastEvents(properties.eventsToKeep())
+                        .summarizer(ChatModelSummarizer.builder(chatModel)
+                                .onSummarizationFailure(request -> log.warn(
+                                        "摘要生成失败，会话 {} 这一轮不压：覆盖 {} 条事件",
+                                        request.session().id(), request.covered().size()))
+                                .build())
                         .build())
                 .build();
     }

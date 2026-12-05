@@ -1,11 +1,16 @@
 package io.github.claw4j.agent.cache;
 
 import io.github.claw4j.agent.advisor.AdvisorOrder;
+import io.github.claw4j.domain.ContextKeys;
+import io.github.claw4j.domain.principal.Principal;
 import io.github.claw4j.model.config.EmbeddingAutoConfiguration;
 import io.github.claw4j.model.config.QwenModelCondition;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.ai.chat.cache.semantic.SemanticCache;
 import org.springframework.ai.chat.cache.semantic.SemanticCacheAdvisor;
+import org.springframework.ai.chat.client.ChatClientRequest;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.redis.RedisVectorStore;
 import org.springframework.ai.vectorstore.redis.cache.semantic.DefaultSemanticCache;
@@ -19,6 +24,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import reactor.core.scheduler.Schedulers;
 import redis.clients.jedis.RedisClient;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.Objects;
 
 /**
  * 语义缓存的装配（M3-05）。
@@ -97,6 +108,58 @@ public class CacheAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(SemanticCacheAdvisor.class)
     public SemanticCacheAdvisor semanticCacheAdvisor(SemanticCache cache) {
-        return new SemanticCacheAdvisor(cache, AdvisorOrder.SEMANTIC_CACHE, Schedulers.boundedElastic());
+        return SemanticCacheAdvisor.builder()
+                .cache(cache)
+                // 2.1 把"上下文哈希"换成了一个显式的范围：不给就会 NPE（框架在
+                // extractContextHash 里直接调它，没有 null 检查）。语义见 scopeOf。
+                .scopeResolver(CacheAutoConfiguration::scopeOf)
+                .order(AdvisorOrder.SEMANTIC_CACHE)
+                .scheduler(Schedulers.boundedElastic())
+                .build();
+    }
+
+    /**
+     * 一条缓存条目属于谁：同一个人 + 同一份系统提示词。
+     *
+     * <p>两部分都要。只按人分，改了提示词（换了模型、改了权限范围、换了人格）之后旧答案仍会命中，
+     * 而提示词里恰好写着"你能看哪些数据"；只按提示词分，两个权限不同但提示词相同的人会互相看到
+     * 对方的答案——现在提示词里有数据范围，这种情况少，但少不等于没有。
+     *
+     * <p>无身份时给一个固定值而不是 {@code null}：框架把空范围当成"没有上下文哈希"，
+     * 退化成全局命中，那是最坏的一种。本仓库的通道在入口就认人，这一档只是兜底。
+     *
+     * @param request 这一轮的请求
+     * @return 范围串
+     */
+    private static String scopeOf(ChatClientRequest request) {
+        Object candidate = request.context().get(ContextKeys.PRINCIPAL);
+        String owner = candidate instanceof Principal principal && principal.userId() != null
+                && !principal.userId().isBlank()
+                ? principal.userId()
+                : "anonymous";
+        StringBuilder system = new StringBuilder();
+        for (Message message : request.prompt().getInstructions()) {
+            if (message.getMessageType() == MessageType.SYSTEM) {
+                system.append(Objects.requireNonNullElse(message.getText(), ""));
+            }
+        }
+        return owner + "|" + sha256(system.toString());
+    }
+
+    /**
+     * SHA-256 的十六进制串。
+     *
+     * @param text 原文
+     * @return 64 位十六进制
+     */
+    private static String sha256(String text) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(text.getBytes(StandardCharsets.UTF_8)));
+        }
+        catch (NoSuchAlgorithmException impossible) {
+            // 每个 JVM 都必须有 SHA-256；没有的话整个进程都不该继续。
+            throw new IllegalStateException("JVM 里没有 SHA-256", impossible);
+        }
     }
 }

@@ -143,6 +143,12 @@ class MeasuredSemanticCacheTest {
             entries.put(queryHash + "|" + contextHash, response);
         }
 
+        /** 2.1 新增的四参写入：这里只关心"被调用了一次"，落的键与三参版本相同。 */
+        @Override
+        public void set(String queryHash, ChatResponse response, String contextHash, Duration ttl) {
+            entries.put(queryHash + "|" + contextHash, response);
+        }
+
         @Override
         public Optional<ChatResponse> get(String queryHash) {
             return Optional.ofNullable(entries.get(queryHash));

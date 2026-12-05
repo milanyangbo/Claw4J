@@ -45,6 +45,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import io.github.claw4j.exec.ExecProperties;
+import io.github.claw4j.exec.sandbox.SandboxProperties;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
@@ -185,7 +190,7 @@ class SemanticCacheTest {
         AgentProperties properties = new AgentProperties(agents.toString(), "sales", null, null, 0, 0, null);
         AgentAutoConfiguration configuration = new AgentAutoConfiguration();
         PersonaCatalog.Catalog catalog = configuration.personaCatalog(properties);
-        AgentContextAdvisor advisor = configuration.agentContextAdvisor(catalog, properties);
+        AgentContextAdvisor advisor = configuration.agentContextAdvisor(catalog, properties, noSandbox(), noExec());
 
         AtomicReference<String> systemPrompt = new AtomicReference<>();
         advisor.adviseCall(
@@ -227,7 +232,7 @@ class SemanticCacheTest {
         AgentProperties properties = new AgentProperties(agents.toString(), "sales", null, null, 0, 0, null);
         AgentAutoConfiguration configuration = new AgentAutoConfiguration();
         AgentContextAdvisor advisor = configuration.agentContextAdvisor(
-                configuration.personaCatalog(properties), properties);
+                configuration.personaCatalog(properties), properties, noSandbox(), noExec());
 
         AtomicReference<String> systemPrompt = new AtomicReference<>();
         advisor.adviseStream(
@@ -289,9 +294,14 @@ class SemanticCacheTest {
         private final ChatClientAgentPort port;
 
         Fixture() {
-            SemanticCacheAdvisor advisor = new SemanticCacheAdvisor(cache,
-                    AdvisorOrder.SEMANTIC_CACHE,
-                    reactor.core.scheduler.Schedulers.boundedElastic());
+            // 2.1 把"上下文哈希"换成一个显式的范围：这一份用例验的是命中/未命中，
+            // 所有请求共用一个固定范围就够了；范围本身怎么算由 CacheAutoConfiguration#scopeOf 管。
+            SemanticCacheAdvisor advisor = SemanticCacheAdvisor.builder()
+                    .cache(cache)
+                    .scopeResolver(request -> "test")
+                    .order(AdvisorOrder.SEMANTIC_CACHE)
+                    .scheduler(reactor.core.scheduler.Schedulers.boundedElastic())
+                    .build();
             ChatClient chat = ChatPipelineTest.clientBuilder(model)
                     .defaultAdvisors(contextAdvisor(), advisor)
                     .build();
@@ -394,6 +404,12 @@ class SemanticCacheTest {
             // 没有上下文就不写。
         }
 
+        /** 2.1 新增的四参写入：范围与 TTL 一起给，替身同样要求有范围。 */
+        @Override
+        public void set(String query, ChatResponse response, String contextHash, Duration timeToLive) {
+            set(query, response, contextHash);
+        }
+
         @Override
         public void clear() {
             byContext.clear();
@@ -487,5 +503,14 @@ class SemanticCacheTest {
                 .map(message -> ((SystemMessage) message).getText())
                 .reduce((left, right) -> left + "\n\n" + right)
                 .orElse("");
+    }
+
+    /** 这些用例不关心沙箱：给一个"没人提供"的 provider，等价于这个部署没开沙箱。 */
+    private static ObjectProvider<SandboxProperties> noSandbox() {
+        return new DefaultListableBeanFactory().getBeanProvider(SandboxProperties.class);
+    }
+
+    private static ObjectProvider<ExecProperties> noExec() {
+        return new DefaultListableBeanFactory().getBeanProvider(ExecProperties.class);
     }
 }

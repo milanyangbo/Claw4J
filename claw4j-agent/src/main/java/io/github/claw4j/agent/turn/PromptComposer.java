@@ -9,6 +9,7 @@ import io.github.claw4j.agent.intent.StandingIntent;
 import io.github.claw4j.agent.intent.StandingIntents;
 import io.github.claw4j.agent.progress.ProgressCardCallback;
 import io.github.claw4j.agent.progress.ProgressCards;
+import io.github.claw4j.agent.session.SessionMemoryConfiguration;
 import io.github.claw4j.tool.ToolCatalog;
 import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.domain.port.InboundMessage;
@@ -257,7 +258,10 @@ final class PromptComposer {
                             .param(ContextKeys.USER_TEXT, masked)
                             // 外键用归属键而不是裸 userId：跨会话召回走 user_id 精确匹配，
                             // 传裸 userId 的话"换角色即换会话"在召回那条路上等于没做（见 SessionKeys）。
-                            .param(SessionMemoryAdvisor.USER_ID_CONTEXT_KEY, owner);
+                            // 2.1 起会话行上没有 user_id 列，归属改存 metadata，并由仓储
+                            // 按 OWNER_ATTRIBUTE 建一份索引——侧边栏的"我的会话"查的就是它。
+                            .param(SessionMemoryAdvisor.SESSION_METADATA_CONTEXT_KEY,
+                                    Map.of(SessionMemoryConfiguration.OWNER_ATTRIBUTE, owner));
                     // 审批那一层读的是这份上下文，不是 ToolContext（README 的那条接缝）：
                     // 它要写"这条请求来自哪段对话"，于是这三个键两边都要有。
                     // 少了它们的表现是"批准之后说找不到来处"，而不是报错。

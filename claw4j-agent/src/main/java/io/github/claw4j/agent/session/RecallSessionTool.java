@@ -6,7 +6,6 @@ import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.model.ToolContext;
-import org.springframework.ai.session.EventFilter;
 import org.springframework.ai.session.SessionEvent;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
@@ -19,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 把"回忆刚才说过什么"接成模型手上的工具 {@code recall_session}（M3-03）。
@@ -62,7 +62,7 @@ public final class RecallSessionTool implements ToolCallback {
     /**
      * 单次召回最多取几条。
      *
-     * <p>框架默认 {@code EventFilter.DEFAULT_PAGE_SIZE} 是 10，这里压到 5：召回是一段额外塞进
+     * <p>框架默认 {@code EventQuery.DEFAULT_PAGE_SIZE} 是 10，这里压到 5：召回是一段额外塞进
      * 提示词的上下文，换来的通常只有一两条有用，取多了是每轮都付这份钱。
      */
     static final int MAX_PAGE_SIZE = 5;
@@ -186,7 +186,7 @@ public final class RecallSessionTool implements ToolCallback {
         }
         Map<String, Object> input = parse(toolInput);
         try {
-            return render(scope.events(sessionId, filterOf(input)), scope.visibility());
+            return render(scope.events(sessionId, searchOf(input)), scope.visibility());
         }
         catch (IllegalArgumentException bad) {
             // 参数问题回给模型让它自己改，不要抛出去变成整轮 500：
@@ -199,23 +199,22 @@ public final class RecallSessionTool implements ToolCallback {
     }
 
     /**
-     * 按入参拼过滤条件；范围（哪一段会话）不在这里，由 {@code getEvents} 的第一个参数决定。
+     * 按入参拼查询条件；范围（哪一段会话）不在这里，由 {@code events} 的第一个参数决定。
      *
-     * <p>不设 {@code excludeArchived}：它默认 false，归档的照样查得到。压缩把早期事件归档或
-     * 折成摘要之后，被压掉的那句原话正是召回唯一的价值来源，排除掉就只剩"没找到"。
+     * <p>不设"排除压缩过的事件"：2.1 的事件表里压缩只是插了一条边界事件，被压掉的原文仍在
+     * 表里——那正是召回唯一的价值来源，排掉就只剩"没找到"。
      *
-     * <p>设 {@code excludeSynthetic(true)}：钉住的系统提示词与压缩生成的摘要都不是"我说过的
+     * <p>{@code synthetic} 由实现固定排除：钉住的系统提示词与压缩生成的摘要都不是"我说过的
      * 话"，每轮都有一条，召回它们只是白占上下文。
      */
-    private static EventFilter filterOf(Map<String, Object> input) {
-        return EventFilter.builder()
-                .keywords(keywordsOf(text(input, "query")))
-                .matchMode(matchModeOf(text(input, "match_mode")))
-                .from(instantOf(text(input, "since")))
-                .page(pageOf(input))
-                .pageSize(MAX_PAGE_SIZE)
-                .excludeSynthetic(true)
-                .build();
+    private static CrossSessionEvents.Search searchOf(Map<String, Object> input) {
+        return new CrossSessionEvents.Search(
+                keywordsOf(text(input, "query")),
+                matchModeOf(text(input, "match_mode")),
+                instantOf(text(input, "since")),
+                Set.of(),
+                pageOf(input),
+                MAX_PAGE_SIZE);
     }
 
     /**
@@ -246,16 +245,16 @@ public final class RecallSessionTool implements ToolCallback {
         return keywords;
     }
 
-    private static EventFilter.MatchMode matchModeOf(String mode) {
+    private static CrossSessionEvents.Search.MatchMode matchModeOf(String mode) {
         if (mode == null || mode.isBlank()) {
-            return EventFilter.MatchMode.ANY;
+            return CrossSessionEvents.Search.MatchMode.ANY;
         }
         String normalized = mode.strip();
         if ("any".equalsIgnoreCase(normalized)) {
-            return EventFilter.MatchMode.ANY;
+            return CrossSessionEvents.Search.MatchMode.ANY;
         }
         if ("all".equalsIgnoreCase(normalized)) {
-            return EventFilter.MatchMode.ALL;
+            return CrossSessionEvents.Search.MatchMode.ALL;
         }
         throw new IllegalArgumentException("match_mode 只能是 any 或 all，收到的是 " + mode);
     }

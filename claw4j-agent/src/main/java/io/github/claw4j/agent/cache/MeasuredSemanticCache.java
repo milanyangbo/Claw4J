@@ -95,6 +95,23 @@ final class MeasuredSemanticCache implements SemanticCache {
         store();
     }
 
+    /**
+     * 2.1 新增的四参写入：范围与 TTL 一起给。
+     *
+     * <p>照上面的约定直接委托，不自己拆成"先 set 再 set ttl"：那是两次写入，
+     * 命中一次、写两次，计数器会翻倍。
+     *
+     * @param queryHash   问题哈希
+     * @param response    要缓存的回答
+     * @param contextHash 上下文哈希
+     * @param ttl         存活多久
+     */
+    @Override
+    public void set(String queryHash, ChatResponse response, String contextHash, Duration ttl) {
+        delegate.set(queryHash, response, contextHash, ttl);
+        store();
+    }
+
     @Override
     public void clear() {
         delegate.clear();

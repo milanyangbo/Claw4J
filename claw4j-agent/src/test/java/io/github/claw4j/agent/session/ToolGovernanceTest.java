@@ -34,6 +34,7 @@ import org.springframework.ai.session.CreateSessionRequest;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.util.JsonHelper;
 import org.springframework.ai.session.EventFilter;
+import org.springframework.ai.session.EventQuery;
 import org.springframework.ai.session.Session;
 import org.springframework.ai.session.SessionEvent;
 import org.springframework.ai.session.SessionService;
@@ -309,7 +310,7 @@ class ToolGovernanceTest {
         int to = sessionId.indexOf(SessionKeys.SESSION_SEPARATOR, from);
         sessions.create(CreateSessionRequest.builder()
                 .id(sessionId)
-                .userId(sessionId.substring(from, to))
+                .metadata(SessionMemoryConfiguration.OWNER_ATTRIBUTE, sessionId.substring(from, to))
                 .build());
     }
 
@@ -547,30 +548,28 @@ class ToolGovernanceTest {
         public Session create(CreateSessionRequest request) {
             Session session = Session.builder()
                     .id(request.id())
-                    .userId(request.userId())
+                    .metadata(request.metadata())
                     .createdAt(Instant.now())
                     .build();
             sessions.put(session.id(), session);
             return session;
         }
 
-        void append(String sessionId, String text) {
-            append(sessionId, text, false);
-        }
-
-        /** 压缩归档过的事件：{@code excludeArchived} 默认 false，所以它们必须还能被召回。 */
+        /**
+         * 压缩边界之前的旧事件。2.1 的压缩不删事件、也没有 archived 列：被压掉的原文仍在表里，
+         * 所以这里与 {@link #append} 是同一条路径——这正是"召回拿得回原文"的前提。
+         */
         void appendArchived(String sessionId, String text) {
-            append(sessionId, text, true);
+            append(sessionId, text);
         }
 
-        private void append(String sessionId, String text, boolean archived) {
+        void append(String sessionId, String text) {
             events.computeIfAbsent(sessionId, key -> new ArrayList<>())
                     .add(SessionEvent.builder()
                             .id("e-" + (++eventSequence))
                             .sessionId(sessionId)
                             .timestamp(Instant.now().plusSeconds(eventSequence))
                             .message(new UserMessage(text))
-                            .archived(archived)
                             .build());
         }
 
@@ -580,8 +579,10 @@ class ToolGovernanceTest {
         }
 
         @Override
-        public List<Session> findByUserId(String userId) {
-            return sessions.values().stream().filter(s -> s.userId().equals(userId)).toList();
+        public List<Session> findByMetadata(String name, String value) {
+            return sessions.values().stream()
+                    .filter(session -> value.equals(String.valueOf(session.metadata().get(name))))
+                    .toList();
         }
 
         @Override
@@ -612,17 +613,26 @@ class ToolGovernanceTest {
          * 证明的是跨用户也查得到。照它分组的话，交叉可见那条会因为替身先按用户筛过而绿，
          * 红不了真的回退。
          */
-        List<SessionEvent> allEvents(EventFilter filter) {
-            return filter.apply(events.values().stream().flatMap(List::stream).toList());
+        List<SessionEvent> allEvents(CrossSessionEvents.Search search) {
+            EventQuery query = new EventQuery(search.keywords(),
+                    search.matchMode() == CrossSessionEvents.Search.MatchMode.ALL
+                            ? EventQuery.MatchMode.ALL
+                            : EventQuery.MatchMode.ANY,
+                    search.messageTypes().isEmpty() ? null : search.messageTypes(),
+                    search.since(), search.page(), search.pageSize());
+            return query.apply(events.values().stream().flatMap(List::stream).toList());
+        }
+
+
+        @Override
+        public boolean appendEvents(String sessionId, List<SessionEvent> newEvents, long expectedVersion) {
+            events.computeIfAbsent(sessionId, key -> new ArrayList<>()).addAll(newEvents);
+            return true;
         }
 
         @Override
-        public List<SessionEvent> findEventsByUserId(String userId, EventFilter filter) {
-            List<SessionEvent> mine = sessions.values().stream()
-                    .filter(session -> userId.equals(session.userId()))
-                    .flatMap(session -> events.getOrDefault(session.id(), List.of()).stream())
-                    .toList();
-            return filter.apply(mine);
+        public long getEventVersion(String sessionId) {
+            return events.getOrDefault(sessionId, List.of()).size();
         }
 
         /** 压缩与本票无关：测试不压，但接口要求有实现。 */
@@ -723,11 +733,12 @@ class ToolGovernanceTest {
 
         assertThat(tool.calls()).isZero();
         assertThat(stop.approvalId()).as("编号是用户唯一能拿去批的凭据").isEqualTo("ap-1");
-        assertThat(stop.buildGeneration().getOutput().getText())
-                .as("这一轮用户看到的就是这句：没执行、有编号、批了才执行")
-                .contains("没有执行")
+        assertThat(stop.getMessage())
+                .as("这一轮用户看到的就是这句：已提交、有编号、批准后框架执行并回结果")
+                .contains("已提交审批")
                 .contains("ap-1")
-                .contains("现在不用重复发起");
+                .contains("不要再发这条命令")
+                .doesNotContain("没有执行");
         assertThat(gate.asked).isEqualTo(1);
         assertThat(gate.lastAsk.owner()).isEqualTo("u-mailer");
         assertThat(gate.lastAsk.toolName()).isEqualTo(TOOL);
@@ -964,6 +975,12 @@ class ToolGovernanceTest {
         @Override
         public Optional<Pending> find(String approvalId) {
             return Optional.empty();
+        }
+
+        /** 这张用例只验"有没有去问"，不验列表。 */
+        @Override
+        public List<Pending> pending(PendingQuery query) {
+            return List.of();
         }
     }
 }

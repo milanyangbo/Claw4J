@@ -62,6 +62,19 @@ public final class AdvisorOrder {
     public static final int SESSION_MEMORY = GUARD + 1;
 
     /**
+     * 会话轮次（框架的 {@link org.springframework.ai.session.advisor.SessionTurnAdvisor}）。
+     *
+     * <p>2.1 把"一轮怎么开始、没答完的工具调用怎么补、什么时候压缩"从记忆 advisor 里拆了出来，
+     * 单独成了一个 advisor。位置照官方默认的相对关系：它是外层（官方 {@code DEFAULT_ORDER}
+     * 比记忆那个更小），于是 {@code before} 先把会话摆好、记忆再往里拼历史，{@code after}
+     * 记忆先收尾、轮次最后判一次压缩。
+     *
+     * <p>用 {@code SESSION_MEMORY - 1} 而不是重排后面一串：这一格在 guard 与记忆之间，
+     * {@link #AGENT_CONTEXT} 起的整条链是相对引用，改这里不会平移它们。
+     */
+    public static final int SESSION_TURN = SESSION_MEMORY - 1;
+
+    /**
      * 系统提示词拼装（{@code AgentContextAdvisor}）。
      *
      * <p>必须在语义缓存之前：缓存的上下文键是 {@code SHA-256(整份系统提示词)}。排在它后面的话，
