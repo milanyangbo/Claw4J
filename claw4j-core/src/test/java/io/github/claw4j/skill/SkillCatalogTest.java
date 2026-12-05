@@ -127,7 +127,7 @@ class SkillCatalogTest {
     }
 
     @Test
-    @DisplayName("仓库里那六份示例技能真的加载得出来：目录形状与审批标记都对得上")
+    @DisplayName("仓库里那七份示例技能真的加载得出来：目录形状与审批标记都对得上")
     void exampleSkillsLoadWithTheirApprovalMarkers() {
         Path examples = repositoryFile("examples/skills");
 
@@ -135,8 +135,8 @@ class SkillCatalogTest {
         // 对应的技能就会从这里消失。示例是给人照抄的，"看着像能加载"不算。
         assertThat(AgentSkills.names(examples))
                 .containsExactlyInAnyOrder("summarize", "weather-forecast", "xurl", "weekly-sales",
-                        // 演示用的两份：退货判定（带脚本）与值班采集（带脚本）
-                        "refund-triage", "incident-brief");
+                        // 演示用的三份：退货判定（带脚本）、值班采集（带脚本）、对账差异排查（带脚本）
+                        "refund-triage", "incident-brief", "reconcile-triage");
 
         String body = AgentSkills.callback(examples, null, true).call("{\"command\":\"summarize\"}");
         assertThat(body)

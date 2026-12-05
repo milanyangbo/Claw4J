@@ -140,22 +140,65 @@ public final class ExecPolicy {
     }
 
     /**
-     * 白名单：整条命令等于某一项，或以"某一项 + 空格"开头，并且整条命令里不许有 shell 控制符。
+     * 白名单：把命令按顶层分隔符切开，**每一段**都命中某一项才放行。
      *
-     * <p>后半条是这条白名单的价值所在。只做前缀匹配时 {@code ls; curl … | sh} 与
-     * {@code ls -la; rm -rf …} 都能过——它们的开头确实是 {@code ls}。控制符一票否决之后，
-     * "一条白名单命令"就真的只是那一条命令。
+     * <p>逐段而不是整条，是上游两家的共同口径：Claude Code 的规则「每个子命令都必须获得允许，
+     * 复合命令才能不经提示即执行」；OpenClaw 的规则「除非每个顶层分段都满足允许列表，
+     * 否则会拒绝命令串联」。整条匹配会误伤合法勘察（{@code head -2 a; cat a} 两段都在名单里），
+     * 而一次审批会把当前这一轮结束掉（ADR-0053 裁决 1），长任务因此被打散。
      *
-     * <p>代价要认：{@code ls | wc -l}、{@code grep x f > out} 在白名单档里也不能跑（含 {@code |}
-     * 与 {@code >}）。要管道就配 {@code ask} 或 {@code full}。引号里的分号（{@code echo "a;b"}）
-     * 同样会被拒：这一层不解析引号，宁可少放一条。
+     * <p><b>逐段不等于放松。</b>切出来的段里只要有一段不命中，整条就放行不了——
+     * {@code ls; rm -rf y} 的第二段没有任何条目能覆盖它。另外四类形态连"段"都不算，
+     * 直接不命中：{@link ShellText#redirectsOrBackgrounds 重定向与后台}
+     * （白名单覆盖不到它写向哪里）、命令替换（{@code $(…)} 与反引号能把任意命令塞进来）、
+     * 首尾是分隔符（切出来的段覆盖不了整条命令，本层读不懂就不放）。
+     *
+     * <p>每段匹配前先剥一层包装器（{@code timeout 30 cmd}）与开头的 {@code KEY=value}，
+     * 照 Claude Code 的剥离表——不剥的话 {@code timeout 30 python3 x.py} 的首 token 是
+     * {@code timeout}，明明在名单里的命令也要人点一次。
+     *
+     * <p><b>引号里的控制符只影响分段，不单独否决。</b>{@code grep 'a\|b' f} 那个竖线是正则的"或"，
+     * 不是管道。至于让 shell 带 {@code -c} 吃下一整段字符串——引号里那条命令确实会真的执行，
+     * 但它与"同样带 {@code -c}、字符串里没有分隔符"的那条是同一件事，后者本来就按可执行名放行。
+     * 所以"解释器内联求值"归 {@link #forceAsk} 按 {@code strictInlineEval} 判（上游的分工也是这样：
+     * 允许列表只认 argv 的可执行名，内联求值是另一档策略），白名单不在这里多判一次——
+     * 只挡带分隔符的那一半，挡的是形状而不是风险。
      *
      * @param allow 白名单条目，逐项 strip 后比较；{@code null} 项被跳过
      * @param command 模型给的整条命令
-     * @return 放行返回 {@code true}；命令为空、含控制符，或没命中任何一项时返回 {@code false}
+     * @return 放行返回 {@code true}；命令为空、有段没命中，或含上述"连段都不算"的形态时返回 {@code false}
      */
     public static boolean permits(java.util.List<String> allow, String command) {
-        if (command == null || command.isBlank() || hasControlOperator(command)) {
+        if (command == null || command.isBlank()) {
+            return false;
+        }
+        if (command.contains("$(") || command.contains("`")) {
+            // 命令替换能把任意命令塞进一次白名单调用，引号里也一样
+            return false;
+        }
+        if (ShellText.redirectsOrBackgrounds(command)) {
+            return false;
+        }
+        String trimmed = command.strip();
+        if (ShellText.separator(trimmed.charAt(0))
+                || ShellText.separator(trimmed.charAt(trimmed.length() - 1))) {
+            // 首尾是分隔符：切出来的段覆盖不了整条命令（`cat a &&`、`; cat a`）
+            return false;
+        }
+        java.util.List<String> segments = segments(command);
+        return !segments.isEmpty() && segments.stream().allMatch(segment -> permitted(allow, segment));
+    }
+
+    /**
+     * 一段命令是否命中白名单。
+     *
+     * @param allow 白名单条目
+     * @param segment 一段命令
+     * @return 命中返回 {@code true}
+     */
+    private static boolean permitted(java.util.List<String> allow, String segment) {
+        String effective = ShellText.withoutWrappers(segment);
+        if (effective.isEmpty()) {
             return false;
         }
         for (String entry : allow) {
@@ -166,20 +209,11 @@ public final class ExecPolicy {
             if (allowed.isEmpty()) {
                 continue;
             }
-            if (command.equals(allowed) || command.startsWith(allowed + " ")) {
+            if (effective.equals(allowed) || effective.startsWith(allowed + " ")) {
                 return true;
             }
         }
         return false;
-    }
-
-    private static boolean hasControlOperator(String command) {
-        for (char c : new char[]{';', '|', '&', '>', '<', '`', '\n', '\r'}) {
-            if (command.indexOf(c) >= 0) {
-                return true;
-            }
-        }
-        return command.contains("$(");
     }
 
     // ---------------------------------------------------------------------
@@ -492,9 +526,12 @@ public final class ExecPolicy {
      * 把一条命令按 shell 分隔符拆成段。{@code &&} / {@code ||} / {@code ;} / {@code |} / 换行 /
      * 单个 {@code &} 都算分隔符，空的段丢掉。
      *
-     * <p><b>不解析引号</b>：{@code echo "a;b"} 会被拆成 {@code echo "a} 与 {@code b"}。这是有意的——
-     * 与 {@link #permits} 同一个取向（宁可少放一条）。拆错的后果是第二段落不出可用的 pattern，
-     * 于是整条命令不落库、下次还问，而不是落一条过宽的。
+     * <p><b>认引号</b>：{@code echo "a;b"} 是一段，不是两段。这一条不只是为了好看——
+     * {@link #analysisOk} 拿它判"命令拆得开吗"，拆错的后果是引号里的竖线让整条命令
+     * {@code analysisOk=false}，于是 {@code ask=on-miss} 下永远要人批一次。
+     * 落放行表时也受益：{@code grep 'a|b' f} 只落一条 {@code grep}，不会落半截 {@code b'}。
+     *
+     * <p>拆不出来时仍然往"少放"的方向走：一段里取不到干净的可执行名，{@link #patternOf} 就返回空。
      *
      * @param command 整条命令，可以为 {@code null}
      * @return 段清单；命令为空时返回空清单
@@ -503,34 +540,7 @@ public final class ExecPolicy {
         if (command == null || command.isBlank()) {
             return java.util.List.of();
         }
-        java.util.List<String> out = new java.util.ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        for (int i = 0; i < command.length(); i++) {
-            char c = command.charAt(i);
-            if (c == ';' || c == '\n') {
-                addSegment(out, current);
-                continue;
-            }
-            if (c == '&' || c == '|') {
-                // && 与 || 当成一个分隔符，不拆出空段
-                if (i + 1 < command.length() && command.charAt(i + 1) == c) {
-                    i++;
-                }
-                addSegment(out, current);
-                continue;
-            }
-            current.append(c);
-        }
-        addSegment(out, current);
-        return java.util.List.copyOf(out);
-    }
-
-    private static void addSegment(java.util.List<String> out, StringBuilder current) {
-        String text = current.toString().strip();
-        if (!text.isEmpty()) {
-            out.add(text);
-        }
-        current.setLength(0);
+        return ShellText.segments(command);
     }
 
     /**

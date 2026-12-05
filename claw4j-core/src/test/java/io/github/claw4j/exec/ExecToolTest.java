@@ -404,11 +404,11 @@ class ExecToolTest {
                 () -> tools.bash("echo hi", null, "Echo hi", false), ApprovalPendingStop.class);
 
         assertThat(stop.approvalId()).as("编号是用户唯一能拿去批的凭据").isEqualTo("ap-7");
-        assertThat(stop.buildGeneration().getOutput().getText())
-                .as("用户这一轮看到的就是这句话：没执行、有编号、批了才执行")
-                .contains("没有执行")
+        assertThat(stop.getMessage())
+                .as("用户这一轮看到的就是这句话：已提交、有编号、批准后框架执行并回结果")
+                .contains("已提交审批")
                 .contains("ap-7")
-                .contains("现在不用重复发起");
+                .contains("不要再发这条命令");
         assertThat(port.asked).isEqualTo(1);
     }
 

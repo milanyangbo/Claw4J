@@ -42,18 +42,22 @@ public final class ToolCallBudget {
     /**
      * 同一个工具在一轮里最多被调用几次，含第一次尝试与后续自纠错。
      *
-     * <p>取 8：模型会并行发批次（一次 3–4 个 {@code Read}、一次 2 个检索），按调用计数时
-     * 上限必须容得下一次正常批次再加两次自纠错。
+     * <p>取 40：与 Spring AI 的 {@code DefaultToolCallingManager.DEFAULT_MAX_CALLS_PER_TOOL} 一致。
+     * 这个数是"一轮内的固定计数"，不是限流——每轮从 0 开始、轮内不回补，管的是"这一轮是不是在
+     * 绕圈"。原先取 8 是按轻量问答估的，深度勘察（一次读十来个文件）一轮就撞线，
+     * 而撞线会把这一轮结束掉（2026-12-04 演示 recon15 现场）。真正的兜底是
+     * {@code claw4j.agent.turn-timeout}，与 OpenClaw 用时间兜底同一取向。
      */
-    public static final int MAX_CALLS_PER_TOOL = 8;
+    public static final int MAX_CALLS_PER_TOOL = 40;
 
     /**
      * 一轮里所有工具调用总上限的默认值，可在 yml 里用 {@code claw4j.agent.tool-call-limit} 覆盖。
      *
-     * <p>取 20：一次多步任务（检索 → 派单 → 取数 → 读几个文件）实测要 6–10 次；
-     * 留一倍余量给自纠错，同时仍然是一个能停下来的数。
+     * <p>取 150：与 Spring AI 的 {@code DEFAULT_MAX_TOTAL_TOOL_CALLS} 一致。原先取 20，
+     * 一次多步任务（检索 → 取数 → 读文件 → 跑脚本 → 出稿）实测 25 次上下就顶到，
+     * 于是"做完一件事"和"撞上限"在同一量级上。
      */
-    public static final int MAX_TOTAL_CALLS = 20;
+    public static final int MAX_TOTAL_CALLS = 150;
 
     private ToolCallBudget() {
     }

@@ -1,13 +1,16 @@
 package io.github.claw4j.tool.builtin.defaults;
 
 import io.github.claw4j.launch.LaunchDirectoryEnvironmentPostProcessor;
+import io.github.claw4j.tool.SandboxPathArgs;
 import io.github.claw4j.domain.principal.ToolTierRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springaicommunity.agent.tools.FileSystemTools;
 import org.springaicommunity.agent.tools.GlobTool;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
+import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -132,6 +135,76 @@ class AgentToolsTest {
         assertThat(environment.getProperty(LaunchDirectoryEnvironmentPostProcessor.PROPERTY))
                 .as("两处默认目录（exec.workspace / files.directory）都靠这一条，缺了它们就落到 Tomcat 的临时目录")
                 .isEqualTo(System.getProperty("user.dir"));
+    }
+
+
+    // ---- 路径参数：容器前缀要剥掉（2026-12-05） ----
+
+    private final SandboxPathRecording recorded = new SandboxPathRecording();
+
+    private final ToolCallback pathWrapped = SandboxPathArgs.wrapping(recorded, true);
+
+
+    @Test
+    @DisplayName("filePath 上的容器前缀被剥成工作区相对路径")
+    void containerPrefixIsStripped() {
+        pathWrapped.call("{\"filePath\":\"/workspace/demo/reconcile/note.md\",\"content\":\"# 说明\"}");
+
+        assertThat(recorded.last)
+                .as("同一份文件在宿主上的位置就是工作区里的 demo/reconcile/note.md")
+                .contains("\"filePath\":\"demo/reconcile/note.md\"");
+    }
+
+    @Test
+    @DisplayName("正好等于前缀时落到工作区根；path / paths 同样处理")
+    void bareRootAndOtherKeys() {
+        pathWrapped.call("{\"path\":\"/workspace\"}");
+        assertThat(recorded.last).contains("\"path\":\".\"");
+
+        pathWrapped.call("{\"paths\":[\"/workspace/a.txt\",\"b.txt\"]}");
+        assertThat(recorded.last)
+                .as("数组里逐条剥，不是整段字符串替换")
+                .contains("\"a.txt\"").contains("\"b.txt\"");
+    }
+
+    @Test
+    @DisplayName("正文里的 /workspace 不碰：那是文档里贴的命令，改了就是另一个东西")
+    void contentIsUntouched() {
+        String input = "{\"filePath\":\"/workspace/x.md\",\"content\":\"跑 `cd /workspace && ls` 就行\"}";
+        pathWrapped.call(input);
+
+        assertThat(recorded.last)
+                .contains("\"filePath\":\"x.md\"")
+                .contains("跑 `cd /workspace && ls` 就行");
+    }
+
+    @Test
+    @DisplayName("没开沙箱时不包；参数不是 JSON 时原样交出去")
+    void nothingToDoWhenContainerIsOff() {
+        ToolCallback plain = SandboxPathArgs.wrapping(recorded, false);
+        plain.call("{\"filePath\":\"/workspace/x.md\"}");
+        assertThat(recorded.last).as("关着沙箱时 /workspace 可能就是宿主的真路径，不该改")
+                .contains("\"filePath\":\"/workspace/x.md\"");
+
+        pathWrapped.call("not json");
+        assertThat(recorded.last).as("参数坏了由工具自己报错，替它猜只会把错误推远").isEqualTo("not json");
+    }
+
+    /** 只记最后一次入参的回调：要断言的是"交出去的是什么"，不是返回值。 */
+    private static final class SandboxPathRecording implements ToolCallback {
+
+        private String last;
+
+        @Override
+        public ToolDefinition getToolDefinition() {
+            return ToolDefinition.builder().name("Write").description("写文件").inputSchema("{}").build();
+        }
+
+        @Override
+        public String call(String toolInput) {
+            last = toolInput;
+            return "ok";
+        }
     }
 
     /** 容器里所有 provider 导出的工具名，按导出顺序。 */

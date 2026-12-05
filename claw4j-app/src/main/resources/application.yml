@@ -96,11 +96,12 @@ claw4j:
     # 同一段对话排队：等上一位说完最多这么久，超时回一句"现在有点忙"。0 = 不排队。
     lane-wait: 60s
     # 一轮最多调几次工具（所有工具合计），到点就停。它是熔断，不是 token 额度。
-    # 20：一次多步任务（检索 → 派单 → 取数 → 读几个文件）实测 6–10 次，留一倍余量给自纠错。
-    tool-call-limit: 20
-    # 同一个工具一轮最多几次。8：模型会并行发批次（一次 3–4 个 Read、一次 2 个检索），
-    # 而计数按"每次调用"算，上限必须容得下一次正常批次。0 与不写都用默认值 8。
-    tool-call-limit-per-tool: 8
+    # 150：与 Spring AI 的 DEFAULT_MAX_TOTAL_TOOL_CALLS 对齐。20 时"做完一件事"和"撞上限"
+    # 在同一量级（一次深度勘察 25 次上下），上限成了拦路。
+    tool-call-limit: 150
+    # 同一个工具一轮最多几次，与框架的 DEFAULT_MAX_CALLS_PER_TOOL 对齐（40）。
+    # 计数按"每轮内每次调用"算：每轮从 0 开始、轮内不回补，不是限流。0 与不写都用默认值 40。
+    tool-call-limit-per-tool: 40
     # 一轮最多跑多久，到点就中止这一轮。工具次数管不住"某一次调用卡住"，由这条兜底。
     # 0 = 不设上限（长任务才这么配）。
     turn-timeout: 10m
@@ -263,7 +264,11 @@ claw4j:
       #
       # 代价：Ask 用错一次，这一轮会真的停下来等人（默认 900 秒，`claw4j.tools.ask.timeout-seconds`）。
       # 关掉它的部署（`claw4j.tools.ask.enabled=false`）记得把名字从下面这行删掉，否则每轮一条告警。
-      pinned: [Read, Grep, Glob, AskUserQuestionTool, TodoWrite]
+      # 2026-12-05：schedule_task 进常驻。理由与上面两条同族——"以后每月都这么走一遍"是控制流
+      # （把这件事交给时间，不是交给这一次回答），模型在收尾时说这句话，不会先去检索"有没有定时工具"。
+      # 实测：它在检索里（名字对得上），但没有一次去检索；结果是用户听到"以后每月我都会跑"，
+      # 库里一条任务都没有。
+      pinned: [Read, Grep, Glob, AskUserQuestionTool, TodoWrite, schedule_task]
       # 类别（namespace）→ 工具名。不配就按名字前缀推导（github_issue_list -> github）。
       # 模型可以通过检索工具的 categoryFilter 收窄到一组。**不写进提示词**：曾经把全量分组
       # 拼进 system 末尾当"能力清单"，结果是模型照着它点名没披露的工具；那份快照已删。
@@ -654,8 +659,10 @@ claw4j:
       # gte-rerank-v2、bge-reranker-v2-m3、qwen3.7-text-rerank——前两个的价格与上限不同，
       # 换之前先确认单条文档的长度上限（见 docs/design/knowledge-retrieval.md 第六节）。
       model: ${CLAW4J_RAG_RERANK_MODEL:qwen3-rerank}
-      # 它在每轮检索的路上，用户等的是首字。
-      timeout: 2s
+      # 它在每轮检索的路上，用户等的是首字，所以默认只给 2 秒。但这 2 秒同时又是**整轮失败**的
+      # 引信（下面的 on-failure 默认 fail）：本机网络抖一下、或百炼那边慢半拍，这一轮就没了。
+      # 演示与本机验收要的是"抖动不杀整轮"，需要时用环境变量放宽，不要改默认值给自己留坑。
+      timeout: ${CLAW4J_RAG_RERANK_TIMEOUT:2s}
       # 重排分下限，低于它的段落不进提示词。0 = 显式关掉剔除。
       # 默认 0.5 是行业默认值：Cohere Rerank 5 公布的跨域校准区间是 0.47–0.53
       # （BRIGHT / NanoBEIR / ViDoRe V3，Pro 与 Fast 相差不到 0.05），取中点。
@@ -779,11 +786,24 @@ claw4j:
         input: 1.32
         cache-read: 0.044
         output: 3.96
+      # 通义向量模型（语义缓存与知识库共用，见 claw4j.model.embedding）。
+      # 没有输出侧：embedding 只吃输入。cache-read 与 input 同价 = 明确没有缓存折扣，
+      # 不是"忘了配"。没有错峰价——所以下面 off-peak 窗口的 models 里刻意不列它。
+      # 出处：阿里云百炼价格页（国际站明码 $0.07 / 百万输入 token；北京站 0.5 元/百万同档）。
+      # 不配这一条也能跑，只是嵌入的成本空着——空着比算错好，但能配对的时候还是配对。
+      text-embedding-v4:
+        input: 0.07
+        cache-read: 0.07
+        output: 0
     # 命中哪个窗口，这一轮的三档单价整体乘 factor。区间左闭右开；`to` 省略表示到当天结束。
     # 跨午夜的窗口要拆成两段，写成一段会在启动期报错。
     pricing-windows:
       - label: off-peak
         factor: 0.5
+        # 只对这两个模型生效。不写 models 就是对全部模型——那会把通义 embedding 也按半价算，
+        # 而它根本没有错峰价。名单里写了 pricing 里不存在的名字，启动就失败（拼错不会报错，
+        # 只会让这一档永远不生效）。
+        models: [deepseek-flash, deepseek-v4-pro]
         utc:
           # 星期写全名：Spring 绑定枚举是按 enum 常量名精确匹配的，写 MON 会在启动期报错。
           - days: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY]

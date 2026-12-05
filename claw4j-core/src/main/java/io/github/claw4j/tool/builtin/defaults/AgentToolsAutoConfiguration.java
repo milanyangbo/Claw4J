@@ -7,12 +7,15 @@ import io.github.claw4j.domain.principal.ToolTierRegistry;
 import io.github.claw4j.domain.untrusted.ExternalContent;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springaicommunity.agent.tools.BraveWebSearchTool;
+import org.springaicommunity.agent.common.workspace.Workspace;
+import org.springaicommunity.agent.exec.docker.DockerCliExecBackend;
 import org.springaicommunity.agent.tools.FileSystemTools;
 import org.springaicommunity.agent.tools.GlobTool;
 import org.springaicommunity.agent.tools.GrepTool;
 import org.springaicommunity.agent.tools.TodoWriteTool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import io.github.claw4j.tool.SandboxPathArgs;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
@@ -80,6 +83,28 @@ public class AgentToolsAutoConfiguration {
     public static final String SEARCH_TOOL_NAME = "WebSearch";
 
     /**
+     * 文件/搜索工具看到的那份工作区。
+     *
+     * <p>库的原话是 {@code file/search tools operate host-side through the mount}：文件工具不进容器，
+     * 它读宿主目录，而那个目录正是挂进容器工作目录的同一份文件。把
+     * {@code DockerCliExecBackend#workspace()} 交给它们，两边的根才是同一个——不接的时候
+     * {@code Glob} 打出来的绝对路径与 {@code Bash} 要的容器路径之间差着一段前缀，模型只能靠猜。
+     *
+     * <p>没有容器后端（沙箱关着、或 exec 没装配）时退回文件工具自己的边界目录：那时两边本来就是同一个根。
+     *
+     * @param container 容器后端，可能不存在
+     * @param properties 文件工具的边界目录
+     * @return 工作区
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public Workspace agentWorkspace(ObjectProvider<DockerCliExecBackend> container,
+                                    FileToolsProperties properties) {
+        DockerCliExecBackend backend = container.getIfAvailable();
+        return backend != null ? backend.workspace() : Workspace.local(properties.absoluteDirectory());
+    }
+
+    /**
      * 文件工具。一个对象上挂着三个 {@code @Tool}（Read / Write / Edit），拆不开——所以下面
      * 按名字从导出结果里筛，同一份实例外提供两个 provider。
      *
@@ -89,13 +114,15 @@ public class AgentToolsAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    public FileSystemTools fileSystemTools(FileToolsProperties properties, WebToolsProperties webTools) {
+    public FileSystemTools fileSystemTools(FileToolsProperties properties, WebToolsProperties webTools,
+                                           Workspace workspace) {
         Path root = properties.absoluteDirectory();
         // 边界目录进启动日志：它决定了模型能看哪里，读不到文件时第一个要核对的就是这一行。
-        log.info("文件工具的边界目录：{}；Write / Edit {}；WebSearch {}", root,
+        log.info("文件工具的边界目录：{}，工作目录：{}；Write / Edit {}；WebSearch {}", root, workspace.root(),
                 properties.writeEnabled() ? "已开" : "未开（claw4j.tools.files.write-enabled）",
                 webTools.hasSearchApiKey() ? "已装" : "未配 key，未装");
-        return FileSystemTools.builder().allowedDirectory(root).build();
+        // workspace(...) 给的是"与容器工作目录同一份"的那个根（库的 file/search tools 在宿主侧读它）
+        return FileSystemTools.builder().workspace(workspace).allowedDirectory(root).build();
     }
 
     /**
@@ -109,9 +136,9 @@ public class AgentToolsAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    public GrepTool grepTool(FileToolsProperties properties) {
+    public GrepTool grepTool(FileToolsProperties properties, Workspace workspace) {
         Path root = properties.absoluteDirectory();
-        return GrepTool.builder().workingDirectory(root).allowedDirectory(root).build();
+        return GrepTool.builder().workspace(workspace).allowedDirectory(root).build();
     }
 
     /**
@@ -122,9 +149,9 @@ public class AgentToolsAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    public GlobTool globTool(FileToolsProperties properties) {
+    public GlobTool globTool(FileToolsProperties properties, Workspace workspace) {
         Path root = properties.absoluteDirectory();
-        return GlobTool.builder().workingDirectory(root).allowedDirectory(root).build();
+        return GlobTool.builder().workspace(workspace).allowedDirectory(root).build();
     }
 
     /**
@@ -138,11 +165,12 @@ public class AgentToolsAutoConfiguration {
      * @return 只含 {@code Read} / {@code Grep} / {@code Glob} 的 provider
      */
     @Bean
-    public ToolCallbackProvider readFileTools(FileSystemTools files, GrepTool grep, GlobTool glob) {
+    public ToolCallbackProvider readFileTools(FileSystemTools files, GrepTool grep, GlobTool glob,
+                                              ObjectProvider<DockerCliExecBackend> container) {
         ToolCallbackProvider exported = MethodToolCallbackProvider.builder()
                 .toolObjects(files, grep, glob)
                 .build();
-        return subset(exported, READ_ONLY_TOOL_NAMES);
+        return subset(exported, READ_ONLY_TOOL_NAMES, containerized(container));
     }
 
     /**
@@ -156,9 +184,10 @@ public class AgentToolsAutoConfiguration {
      */
     @Bean
     @ConditionalOnProperty(prefix = "claw4j.tools.files", name = "write-enabled")
-    public ToolCallbackProvider writeFileTools(FileSystemTools files) {
+    public ToolCallbackProvider writeFileTools(FileSystemTools files,
+                                               ObjectProvider<DockerCliExecBackend> container) {
         ToolCallbackProvider exported = MethodToolCallbackProvider.builder().toolObjects(files).build();
-        return subset(exported, WRITE_TOOL_NAMES);
+        return subset(exported, WRITE_TOOL_NAMES, containerized(container));
     }
 
     /**
@@ -234,11 +263,27 @@ public class AgentToolsAutoConfiguration {
      * @param names 要留下的名字
      * @return 只含这些名字的 provider
      */
-    private static ToolCallbackProvider subset(ToolCallbackProvider exported, List<String> names) {
+    private static ToolCallbackProvider subset(ToolCallbackProvider exported, List<String> names,
+                                               boolean containerized) {
         ToolCallback[] kept = Arrays.stream(exported.getToolCallbacks())
                 .filter(callback -> names.contains(callback.getToolDefinition().name()))
+                .map(callback -> SandboxPathArgs.wrapping(callback, containerized))
                 .toArray(ToolCallback[]::new);
         return ToolCallbackProvider.from(kept);
+    }
+
+    /**
+     * 命令是不是真的跑在容器里。
+     *
+     * <p>决定要不要把 {@code /workspace} 前缀从路径参数上剥掉：没开沙箱时工作区的根就是宿主上那个
+     * 目录，剥了反而把一个真路径改成相对路径。判定与 {@link #agentWorkspace} 同一个来源——
+     * 两个地方各判一次是"文件工具和容器看到不同的根"的来路。
+     *
+     * @param container 容器后端
+     * @return 有容器后端时为 {@code true}
+     */
+    private static boolean containerized(ObjectProvider<DockerCliExecBackend> container) {
+        return container.getIfAvailable() != null;
     }
 
     /**

@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springaicommunity.agent.common.exec.ExecBackend;
 import org.springaicommunity.agent.exec.LocalExecBackend;
+import org.springaicommunity.agent.exec.docker.DockerCliExecBackend;
 import org.springaicommunity.agent.tools.ShellTools;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
@@ -89,6 +90,27 @@ public class ExecAutoConfiguration {
     }
 
     /**
+     * 容器后端：沙箱关着时是 {@code null}。
+     *
+     * <p>单独一个 bean 而不是在 {@link #shellTools} 里就地造：库把
+     * {@link DockerCliExecBackend#workspace()} 放在这个实现类上，文件/搜索工具要的那份
+     * {@link Workspace} 只能从这里拿。就地造的话，要么再造一个容器（{@code build()} 会真的起容器），
+     * 要么自己拼一个 {@code Workspace}——后者是自研。
+     *
+     * @param properties {@code claw4j.tools.exec} 的配置，取工作区
+     * @param sandboxProperties 沙箱配置，可能不存在
+     * @return 容器后端；{@code mode=off} 时为 {@code null}
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public DockerCliExecBackend sandboxExecBackend(ExecProperties properties,
+                                                   ObjectProvider<SandboxProperties> sandboxProperties) {
+        SandboxProperties sandbox = sandboxProperties.getIfAvailable(SandboxProperties::defaults);
+        return SandboxBackends.execContainer(sandbox,
+                properties.workspace().toAbsolutePath().normalize());
+    }
+
+    /**
      * 工具对象：库的 {@link ShellTools}，执行后端换成带了判定的这一份。
      *
      * <p>审批端口与复核器从容器里取（票 05）：端口实现在 agent 侧（它要落库、要发卡片），
@@ -111,10 +133,10 @@ public class ExecAutoConfiguration {
     public ShellTools shellTools(ExecProperties properties, ExecBackend execHostBackend,
                                  ObjectProvider<ExecApprovalPort> approvals,
                                  ObjectProvider<ExecReviewer> reviewer,
-                                 ObjectProvider<SandboxProperties> sandboxProperties) {
+                                 ObjectProvider<SandboxProperties> sandboxProperties,
+                                 ObjectProvider<DockerCliExecBackend> containerBackend) {
         SandboxProperties sandbox = sandboxProperties.getIfAvailable(SandboxProperties::defaults);
-        ExecBackend container = SandboxBackends.execContainer(sandbox,
-                properties.workspace().toAbsolutePath().normalize());
+        ExecBackend container = containerBackend.getIfAvailable();
         if (container != null && sandbox.workspaceAccess() == SandboxProperties.WorkspaceAccess.RO) {
             log.warn("claw4j.tools.sandbox.workspace-access=ro 目前不生效：exec 侧的挂载由 "
                     + "DockerCliExecBackend 管理，只支持读写。只读根归 P17b（等上游加限额参数），"

@@ -28,11 +28,16 @@ public final class SandboxBackends {
     /**
      * exec 侧的容器后端：{@code mode=off} 时返回 {@code null}，表示继续跑在宿主上。
      *
+     * <p>返回具体类型而不是 {@link ExecBackend}：库把 {@code workspace()} 放在这个实现类上
+     * （{@code ExecBackend} 接口只有 {@code run}/{@code start}），而文件/搜索工具要的正是它——
+     * 库的原话是 {@code file/search tools operate host-side through the mount}。
+     * 拿不到具体类型就得自己拼一个 {@code Workspace}，那是自研。
+     *
      * @param properties {@code claw4j.tools.sandbox} 的配置
      * @param workspace  宿主上的工作区，挂进容器的 {@value SandboxProperties#CONTAINER_WORKDIR}
      * @return 容器后端；{@code mode=off} 时为 {@code null}
      */
-    public static ExecBackend execContainer(SandboxProperties properties, Path workspace) {
+    public static DockerCliExecBackend execContainer(SandboxProperties properties, Path workspace) {
         Objects.requireNonNull(properties, "properties");
         properties.requireUsable();
         if (!properties.containerized()) {
