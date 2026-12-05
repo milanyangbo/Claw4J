@@ -106,10 +106,10 @@ public final class PendingQuestions implements QuestionGate {
     }
 
     @Override
-    public boolean answer(String channel, String chatRef, Principal who, String text) {
+    public AnswerResult answer(String channel, String chatRef, Principal who, String text) {
         Pending pending = byChat.get(key(channel, chatRef));
         if (pending == null) {
-            return false;
+            return AnswerResult.notWaiting();
         }
         if (who == null || !pending.creator.equals(who.userId())) {
             // 不吞掉：这句照常走一轮，提问人手里那个决定不该被别人代答。
@@ -118,18 +118,23 @@ public final class PendingQuestions implements QuestionGate {
             log.warn("答复的人不是提问的人，这句不当答案：channel={} chat={} asker={} answerer={}",
                     channel, chatRef, pending.ask.creator().userId(), who == null ? null : who.userId());
             count("rejected", channel);
-            return false;
+            return AnswerResult.notWaiting();
         }
-        Map<String, List<String>> parsed = parse(text, pending.ask.questions());
-        if (parsed == null) {
-            // 多题但拆不开：立刻放开那一轮，别让人在错误的格式上等到超时。
-            log.warn("答复拆不成 {} 个答案，按没答处理：channel={} chat={}", pending.ask.questions().size(),
-                    channel, chatRef);
-            pending.settle(Outcome.noAnswer());
-            return true;
+        Parsed parsed = parse(text, pending.ask.questions());
+        if (!parsed.ok()) {
+            // 拆不开：立刻放开那一轮，别让人在错误的格式上等到超时。
+            // 但告诉模型的是"格式不对"，不是"没人答"——混成后者，它会带着一个没人做过的选择
+            // 往下走（ADR-0074）。
+            String note = "这轮有 " + parsed.expected() + " 个问题，答复只拆出 " + parsed.actual()
+                    + " 段。请按顺序分行回答，一题一行。";
+            log.warn("答复拆不成 {} 个答案，按格式不对处理：channel={} chat={} 实收 {} 段",
+                    parsed.expected(), channel, chatRef, parsed.actual());
+            count("malformed", channel);
+            pending.settle(Outcome.invalid(note));
+            return AnswerResult.malformed(note);
         }
-        pending.settle(Outcome.answered(parsed));
-        return true;
+        pending.settle(Outcome.answered(parsed.answers()));
+        return AnswerResult.accepted();
     }
 
     @Override
@@ -215,25 +220,45 @@ public final class PendingQuestions implements QuestionGate {
      *
      * @param text 用户说的话
      * @param questions 这次的问题
-     * @return 按问题 {@code id} 分组的答案；多题但拆不开时为 {@code null}
+     * @return 拆分结果：成功时带答案，失败时带"期望几题、实收几段"
      */
-    static Map<String, List<String>> parse(String text, List<Question> questions) {
+    static Parsed parse(String text, List<Question> questions) {
         String trimmed = text == null ? "" : text.strip();
         if (trimmed.isEmpty()) {
-            return null;
+            return new Parsed(null, questions.size(), 0);
         }
         if (questions.size() == 1) {
-            return Map.of(questions.get(0).id(), valuesOf(trimmed, questions.get(0)));
+            return new Parsed(Map.of(questions.get(0).id(), valuesOf(trimmed, questions.get(0))),
+                    questions.size(), 1);
         }
         List<String> parts = splitAnswers(trimmed);
         if (parts.size() != questions.size()) {
-            return null;
+            return new Parsed(null, questions.size(), parts.size());
         }
         Map<String, List<String>> answers = new LinkedHashMap<>();
         for (int i = 0; i < questions.size(); i++) {
             answers.put(questions.get(i).id(), valuesOf(parts.get(i), questions.get(i)));
         }
-        return answers;
+        return new Parsed(answers, questions.size(), parts.size());
+    }
+
+    /**
+     * 拆分结果的两种样子：拆成了，或者拆不成并说清差在哪。
+     *
+     * @param answers 按问题 {@code id} 分组的答案；拆不成时为 {@code null}
+     * @param expected 这轮有几个问题
+     * @param actual 实际拆出几段
+     */
+    record Parsed(Map<String, List<String>> answers, int expected, int actual) {
+
+        /**
+         * 拆成了没有。
+         *
+         * @return 有答案时为 {@code true}
+         */
+        boolean ok() {
+            return answers != null;
+        }
     }
 
     private static List<String> valuesOf(String raw, Question question) {

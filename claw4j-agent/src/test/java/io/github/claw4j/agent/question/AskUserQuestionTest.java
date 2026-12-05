@@ -63,9 +63,9 @@ class AskUserQuestionTest {
         Future<QuestionGate.Outcome> outcome = askInBackground(gate, singleChoiceAsk(Duration.ofSeconds(5)));
         awaitPushed("chat-1");
 
-        assertThat(gate.answer("feishu", "chat-1", asker(), "2"))
+        assertThat(gate.answer("feishu", "chat-1", asker(), "2").verdict())
                 .as("这句话该被当成答案消费掉")
-                .isTrue();
+                .isEqualTo(QuestionGate.Verdict.ACCEPTED);
 
         assertThat(outcome.get(3, TimeUnit.SECONDS).answers())
                 .as("数字 2 要换成选项名：模型拿到的该是人在选的那个东西，不是一个序号")
@@ -85,9 +85,9 @@ class AskUserQuestionTest {
         Future<QuestionGate.Outcome> outcome = askInBackground(gate, singleChoiceAsk(Duration.ofMillis(400)));
         awaitPushed("chat-1");
 
-        assertThat(gate.answer("feishu", "chat-1", other(), "1"))
+        assertThat(gate.answer("feishu", "chat-1", other(), "1").verdict())
                 .as("别人一句话就能替提问人做决定，等于绕过他手里那个选择")
-                .isFalse();
+                .isEqualTo(QuestionGate.Verdict.NOT_WAITING);
 
         assertThat(outcome.get(3, TimeUnit.SECONDS).status())
                 .isEqualTo(QuestionGate.Status.NO_ANSWER);
@@ -130,7 +130,7 @@ class AskUserQuestionTest {
                 List.of(question("还要问一句？", "是", "否")), Duration.ofSeconds(5)));
 
         assertThat(second.status()).isEqualTo(QuestionGate.Status.NO_ANSWER);
-        assertThat(gate.answer("feishu", "chat-1", asker(), "2"))
+        assertThat(gate.answer("feishu", "chat-1", asker(), "2").consumed())
                 .as("第二个问题不能把第一个挤掉：挤掉的话，先那一轮永远等不到答案")
                 .isTrue();
         assertThat(first.get(3, TimeUnit.SECONDS).status()).isEqualTo(QuestionGate.Status.ANSWERED);
@@ -147,19 +147,80 @@ class AskUserQuestionTest {
         Future<QuestionGate.Outcome> ok = askInBackground(gate, new QuestionGate.Ask(
                 "feishu", "chat-1", asker(), "run-1", questions, Duration.ofSeconds(5)));
         awaitPushed("chat-1");
-        assertThat(gate.answer("feishu", "chat-1", asker(), "2\n1")).isTrue();
+        assertThat(gate.answer("feishu", "chat-1", asker(), "2\n1").consumed()).isTrue();
         assertThat(ok.get(3, TimeUnit.SECONDS).answers())
                 .containsEntry("deploy_env", List.of("预发"))
                 .containsEntry("notify", List.of("要"));
 
-        pushed.clear();
+    }
+
+    @Test
+    @DisplayName("多题拆不开：结局是 invalid 并说清差几段，不是 no_answer")
+    void wrongLineCountIsInvalidNotNoAnswer() throws Exception {
+        PendingQuestions gate = gate();
+        List<QuestionGate.Question> questions = List.of(
+                question("deploy_env", "部署到哪个环境？", "生产", "预发"),
+                question("notify", "要不要通知业务方？", "要", "不要"));
+
         Future<QuestionGate.Outcome> bad = askInBackground(gate, new QuestionGate.Ask(
                 "feishu", "chat-1", asker(), "run-3", questions, Duration.ofSeconds(5)));
         awaitPushed("chat-1");
-        assertThat(gate.answer("feishu", "chat-1", asker(), "两个都行")).isTrue();
-        assertThat(bad.get(3, TimeUnit.SECONDS).status())
-                .as("拆不开就按没答继续：让模型带着一个没人做过的选择往下走更糟")
-                .isEqualTo(QuestionGate.Status.NO_ANSWER);
+
+        QuestionGate.AnswerResult result = gate.answer("feishu", "chat-1", asker(), "两个都行");
+
+        assertThat(result.verdict())
+                .as("这是\"格式不对\"，不是\"没人答\"：模型按没人答继续，会拿一个没人做过的选择往下走")
+                .isEqualTo(QuestionGate.Verdict.MALFORMED);
+        assertThat(result.note())
+                .as("回执要说清期望几题、实收几段，只说\"格式不对\"等于让人再猜一次")
+                .contains("2 个问题")
+                .contains("1 段");
+        assertThat(bad.get(3, TimeUnit.SECONDS).status()).isEqualTo(QuestionGate.Status.INVALID);
+    }
+
+    @Test
+    @DisplayName("单题随便一句话仍然算答了：不许把\"格式不对\"变成过拒")
+    void singleQuestionAnyTextIsStillAnswered() throws Exception {
+        PendingQuestions gate = gate();
+        Future<QuestionGate.Outcome> outcome = askInBackground(gate, singleChoiceAsk(Duration.ofSeconds(5)));
+        awaitPushed("chat-1");
+
+        assertThat(gate.answer("feishu", "chat-1", asker(), "你看着办").verdict())
+                .as("单题没有\"行数对不上\"这回事")
+                .isEqualTo(QuestionGate.Verdict.ACCEPTED);
+        assertThat(outcome.get(3, TimeUnit.SECONDS).answers())
+                .containsEntry("deploy_target", List.of("你看着办"));
+    }
+
+    @Test
+    @DisplayName("格式不对这件事要传到模型那里：工具结果是 invalid，不是 no_answer")
+    void invalidOutcomeReachesTheModelAsInvalid() {
+        String note = "这轮有 4 个问题，答复只拆出 3 段。请按顺序分行回答，一题一行。";
+        QuestionGate refusing = new QuestionGate() {
+
+            @Override
+            public Outcome ask(Ask ask) {
+                return Outcome.invalid(note);
+            }
+
+            @Override
+            public AnswerResult answer(String channel, String chatRef, Principal who, String text) {
+                return AnswerResult.notWaiting();
+            }
+        };
+        ToolContext context = new ToolContext(Map.of(
+                ContextKeys.PRINCIPAL, asker(),
+                ContextKeys.CHAT_REF, "chat-1",
+                ContextKeys.CHANNEL, "feishu"));
+
+        String result = new AskUserTool(refusing).askUserQuestion(List.of(
+                new AskUserTool.Question("scope", "跑哪个月", "统计哪个月？", List.of(), false)), context);
+
+        assertThat(result)
+                .as("说成 no_answer 的话，模型会以为人什么都没说，于是自己拍板")
+                .contains("\"status\":\"invalid\"")
+                .contains("4 个问题")
+                .doesNotContain("no_answer");
     }
 
     @Test
@@ -173,7 +234,7 @@ class AskUserQuestionTest {
         Future<QuestionGate.Outcome> outcome = askInBackground(gate, new QuestionGate.Ask(
                 "feishu", "chat-1", asker(), "run-1", questions, Duration.ofSeconds(5)));
         awaitPushed("chat-1");
-        assertThat(gate.answer("feishu", "chat-1", asker(), "1\n2")).isTrue();
+        assertThat(gate.answer("feishu", "chat-1", asker(), "1\n2").consumed()).isTrue();
 
         assertThat(outcome.get(3, TimeUnit.SECONDS).answers())
                 .as("按题目原文当键的话，两题会写进同一个格子——后一个覆盖前一个，模型拿到两个一样的答案")
@@ -194,8 +255,8 @@ class AskUserQuestionTest {
             }
 
             @Override
-            public boolean answer(String channel, String chatRef, Principal who, String text) {
-                return false;
+            public AnswerResult answer(String channel, String chatRef, Principal who, String text) {
+                return AnswerResult.notWaiting();
             }
         };
         ToolContext context = new ToolContext(Map.of(

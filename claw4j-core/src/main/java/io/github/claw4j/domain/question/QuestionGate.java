@@ -44,16 +44,20 @@ public interface QuestionGate {
      * 有人在某段对话里说了一句话：这是不是在回答那个待答问题？
      *
      * <p>不阻塞。回答的人必须与提问的人权限一致（OpenClaw："when your current permissions match the
-     * creator's"），不一致时<b>不当答案</b>、返回 {@code false}，那条消息照常走一轮——
+     * creator's"），不一致时<b>不当答案</b>、返回 {@link Verdict#NOT_WAITING}，那条消息照常走一轮——
      * 让别人的一句话把问题答掉，等于绕过提问人手里的那个决定。
+     *
+     * <p>三种结果必须分得开（ADR-0074）：「当答案用了」「有人答了但格式不对」「没人在等」。
+     * 前两种都算把这句消费掉，但它们对模型说的话完全不同——把"格式不对"说成"没人回答"，
+     * 模型会带着一个没人做过的选择往下走。
      *
      * @param channel 通道标识
      * @param chatRef 通道内的会话地址
      * @param who 说话的人
      * @param text 说的那句话
-     * @return 消费掉了这句时 {@code true}（调用方别再把它当新的一轮）
+     * @return 那句的结果，永不返回 {@code null}
      */
-    boolean answer(String channel, String chatRef, Principal who, String text);
+    AnswerResult answer(String channel, String chatRef, Principal who, String text);
 
     /**
      * 这段对话里正在等答案的问题。没有推送面的通道（HTTP）靠它轮询。
@@ -82,10 +86,74 @@ public interface QuestionGate {
             }
 
             @Override
-            public boolean answer(String channel, String chatRef, Principal who, String text) {
-                return false;
+            public AnswerResult answer(String channel, String chatRef, Principal who, String text) {
+                return AnswerResult.notWaiting();
             }
         };
+    }
+
+    /**
+     * 一句话被当成答复处理的结果。
+     *
+     * @param verdict 三种结果之一
+     * @param note 给人看的一句话：只有 {@link Verdict#MALFORMED} 时非空，
+     *             内容是"这轮有几题、实际拆出几段"（通道用它回执，HTTP 用它填 {@code ProblemDetail}）
+     */
+    record AnswerResult(Verdict verdict, String note) {
+
+        public AnswerResult {
+            Objects.requireNonNull(verdict, "verdict");
+        }
+
+        /**
+         * 当答案用了。
+         *
+         * @return 结果
+         */
+        public static AnswerResult accepted() {
+            return new AnswerResult(Verdict.ACCEPTED, null);
+        }
+
+        /**
+         * 有人答了，但拆不成每题一个答案。
+         *
+         * @param note 期望几题、实收几段、该怎么答
+         * @return 结果
+         */
+        public static AnswerResult malformed(String note) {
+            return new AnswerResult(Verdict.MALFORMED, Objects.requireNonNull(note, "note"));
+        }
+
+        /**
+         * 这段对话没有在等答案（或答的人不是提问的人）。
+         *
+         * @return 结果
+         */
+        public static AnswerResult notWaiting() {
+            return new AnswerResult(Verdict.NOT_WAITING, null);
+        }
+
+        /**
+         * 这句被消费掉了没有（前两种都算消费掉：调用方别再把它当新的一轮）。
+         *
+         * @return 不是 {@link Verdict#NOT_WAITING} 时为 {@code true}
+         */
+        public boolean consumed() {
+            return verdict != Verdict.NOT_WAITING;
+        }
+    }
+
+    /** 一句话的三种结果。 */
+    enum Verdict {
+
+        /** 当答案用了。 */
+        ACCEPTED,
+
+        /** 有人答了，但格式拆不开：模型该知道这是"格式不对"，不是"没人答"。 */
+        MALFORMED,
+
+        /** 没人在等，或者答的人不是提问的人。 */
+        NOT_WAITING
     }
 
     /**
@@ -144,10 +212,11 @@ public interface QuestionGate {
     /**
      * 一次提问的结局。
      *
-     * @param status 三种结局之一
+     * @param status 四种结局之一
      * @param answers 按<b>问题 {@code id}</b> 分组的答案；非 {@link Status#ANSWERED} 时为空表
+     * @param note 给人看的一句话；只有 {@link Status#INVALID} 时非空
      */
-    record Outcome(Status status, Map<String, List<String>> answers) {
+    record Outcome(Status status, Map<String, List<String>> answers, String note) {
 
         public Outcome {
             Objects.requireNonNull(status, "status");
@@ -161,7 +230,7 @@ public interface QuestionGate {
          * @return 结局
          */
         public static Outcome answered(Map<String, List<String>> answers) {
-            return new Outcome(Status.ANSWERED, answers);
+            return new Outcome(Status.ANSWERED, answers, null);
         }
 
         /**
@@ -170,7 +239,20 @@ public interface QuestionGate {
          * @return 结局
          */
         public static Outcome noAnswer() {
-            return new Outcome(Status.NO_ANSWER, Map.of());
+            return new Outcome(Status.NO_ANSWER, Map.of(), null);
+        }
+
+        /**
+         * 有人答了，但格式拆不开。
+         *
+         * <p>与 {@link #noAnswer()} 分开：那是"没人答"，这是"答了但不对"。混成一个，
+         * 模型会以为人什么都没说（ADR-0074）。
+         *
+         * @param note 期望几题、实收几段、该怎么答
+         * @return 结局
+         */
+        public static Outcome invalid(String note) {
+            return new Outcome(Status.INVALID, Map.of(), Objects.requireNonNull(note, "note"));
         }
 
         /**
@@ -179,7 +261,7 @@ public interface QuestionGate {
          * @return 结局
          */
         public static Outcome unsupported() {
-            return new Outcome(Status.UNSUPPORTED, Map.of());
+            return new Outcome(Status.UNSUPPORTED, Map.of(), null);
         }
 
         /**
@@ -192,7 +274,7 @@ public interface QuestionGate {
         }
     }
 
-    /** 三种结局。 */
+    /** 四种结局。 */
     enum Status {
 
         /** 人答了。 */
@@ -200,6 +282,9 @@ public interface QuestionGate {
 
         /** 等了超时时间没人答，或者这一轮被中止了。模型按自己的判断继续。 */
         NO_ANSWER,
+
+        /** 有人答了，但格式拆不开（比如四题只给了三段）。同上：别当成没人答。 */
+        INVALID,
 
         /** 这个通道没有提问面：改用普通文字问。 */
         UNSUPPORTED
