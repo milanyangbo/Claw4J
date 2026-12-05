@@ -1,4 +1,4 @@
-Status: in progress
+Status: resolved
 
 # 成本与嵌入的计量出口
 
@@ -21,8 +21,9 @@ Status: in progress
 
 | 票 | 事 | 依赖 | 状态 |
 | --- | --- | --- | --- |
-| 01 | 成本进 Counter；价格表补 `text-embedding-v4` | — | in progress |
-| 02 | 嵌入两条标准指标 + 语义缓存 hit/miss | — | pending |
+| 01 | 成本进 Counter | — | resolved |
+| 02 | 嵌入两条标准指标 + 语义缓存 hit/miss | — | resolved |
+| 03 | 错峰窗口按模型绑定，嵌入价这才敢填 | 01 | resolved |
 
 ## 不做什么
 

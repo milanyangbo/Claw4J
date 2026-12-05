@@ -13,6 +13,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
+import java.util.TreeSet;
 
 /**
  * trace 导出的配置（P14）：通用的一个 OTLP HTTP 出口，加一组关于怎么导的旋钮，外加可选的 Langfuse 出口。
@@ -116,6 +117,18 @@ public record ObservabilityProperties(Boolean enabled,
                 ? DEFAULT_PROVIDER_NAME : providerName.strip();
         pricing = pricing == null ? Map.of() : Map.copyOf(pricing);
         pricingWindows = pricingWindows == null ? List.of() : List.copyOf(pricingWindows);
+        // 窗口里点名的模型必须在价格表里（ADR-0071）。拼错一个名字不会报错，只会让那一档永远不匹配，
+        // 症状是"账单一倍"——没有人会想到配置。
+        for (PricingWindow window : pricingWindows) {
+            for (String model : window.models()) {
+                if (!pricing.containsKey(model)) {
+                    throw new IllegalStateException(
+                            "pricing-windows 里窗口 " + window.label() + " 声明了模型 " + model
+                                    + "，但 pricing 下没有它。拼错名字只会让这一档永远不生效，"
+                                    + "不会报错。当前价格表：" + knownModels(pricing));
+                }
+            }
+        }
         logsEndpoint = logsEndpoint == null ? "" : logsEndpoint.strip();
         quality = quality == null ? Quality.disabled() : quality;
         // 没写就是开：这一条是「本机排障能不能一眼看到 span」的开关，默认关掉的话，
@@ -164,7 +177,7 @@ public record ObservabilityProperties(Boolean enabled,
         double cost = (inputTokens - cached) * price.input()
                 + cached * cacheReadPrice
                 + outputTokens * price.output();
-        return OptionalDouble.of(cost * factorAt(at) / 1_000_000.0);
+        return OptionalDouble.of(cost * factorAt(model, at) / 1_000_000.0);
     }
 
     /**
@@ -173,19 +186,34 @@ public record ObservabilityProperties(Boolean enabled,
      * <p>按配置顺序取**第一个**命中的窗口；都不命中就是 1.0（标价）。一律按 UTC 判断：
      * 供应商的峰谷表本来就是 UTC 的，按服务器时区判断会在换机器时静默错两个小时。
      *
-     * @param at 时刻，可为 null（返回 1.0）
+     * <p>先按模型筛、再比时段：不带 {@code models} 的窗口对所有模型生效，带了就只对名单里的生效。
+     * 于是"一条规则覆盖所有模型"仍然是最省事的写法，只是不再是唯一写法。
+     *
+     * @param model 模型名；null 表示只认不带名单的窗口
+     * @param at    时刻，可为 null（返回 1.0）
      * @return 折扣因子
      */
-    public double factorAt(Instant at) {
+    public double factorAt(String model, Instant at) {
         if (at == null) {
             return 1.0;
         }
         for (PricingWindow window : pricingWindows) {
-            if (window.covers(at)) {
+            if (window.covers(model, at)) {
                 return window.factor();
             }
         }
         return 1.0;
+    }
+
+    /**
+     * 价格表里的模型名，排序后拼成一句。报错时读的人要能一眼看出"我拼的是哪个、有的是哪些"；
+     * 排序是为了同一条错配每次都打印同一句话，日志里能直接 grep。
+     *
+     * @param pricing 价格表
+     * @return 可读的模型名列表
+     */
+    private static String knownModels(Map<String, ModelPrice> pricing) {
+        return pricing.isEmpty() ? "（空）" : String.join("、", new TreeSet<>(pricing.keySet()));
     }
 
     /**
@@ -316,20 +344,44 @@ public record ObservabilityProperties(Boolean enabled,
      * <p>为什么是因子而不是另写一套价：提供商的政策通常是「错峰一律半价」，一条规则覆盖所有模型；
      * 每个模型抄三档价，改价那天就会漏掉一个。
      *
+     * <p>{@code models} 是后加的（ADR-0071）：那条假设不总成立——DeepSeek 有错峰价，通义的 embedding
+     * 没有。不带名单的窗口对全部模型生效（与加这个字段之前完全一样）；带了名单就只对那些模型生效。
+     * 名单里写了 {@code pricing} 里没有的模型名会在启动期失败：拼错一个名字不会报错、只会让那一档
+     * 永远不匹配，症状是"账单一倍"，而没人会想到配置。
+     *
      * @param label  名字，只用来让人读懂（{@code off-peak}）
      * @param factor 因子，{@code 0.5} 表示半价；null 当 1.0
      * @param utc    命中的时间段（UTC）；空表示永不命中
+     * @param models 只对哪些模型生效；空表示全部
      */
-    public record PricingWindow(String label, Double factor, List<UtcRange> utc) {
+    public record PricingWindow(String label, Double factor, List<UtcRange> utc, List<String> models) {
 
         public PricingWindow {
             label = label == null || label.isBlank() ? "unnamed" : label.strip();
             factor = factor == null ? 1.0 : Math.max(0.0, factor);
             utc = utc == null ? List.of() : List.copyOf(utc);
+            models = models == null ? List.of() : models.stream()
+                    .filter(name -> name != null && !name.isBlank())
+                    .map(String::strip)
+                    .toList();
         }
 
         /**
-         * 这个时刻在其一时段里吗。
+         * 这个时刻、这个模型，命中这个窗口吗。
+         *
+         * @param model 模型名；为 null 时只有不带名单的窗口命中
+         * @param at    时刻
+         * @return 命中为真
+         */
+        boolean covers(String model, Instant at) {
+            if (!models.isEmpty() && (model == null || !models.contains(model))) {
+                return false;
+            }
+            return covers(at);
+        }
+
+        /**
+         * 这个时刻在其一时段里吗（不看模型）。
          *
          * @param at 时刻
          * @return 命中为真

@@ -313,7 +313,12 @@ class GenAiMetricsTest {
         return properties(model, input, output, cacheRead, List.of());
     }
 
-    /** DeepSeek 的错峰：工作日 00:00–01:00 与周末整天（这里只取足以区分的两段）。 */
+    /**
+     * DeepSeek 的错峰：工作日 00:00–01:00 与周末整天（这里只取足以区分的两段）。
+     *
+     * <p>不带 {@code models}：这一组用例测的是"时段怎么算"，与"窗口绑定哪个模型"分开
+     * （后者在 {@code PricingWindowTest}）。
+     */
     private static ObservabilityProperties.PricingWindow offPeak() {
         return new ObservabilityProperties.PricingWindow("off-peak", 0.5, List.of(
                 new ObservabilityProperties.PricingWindow.UtcRange(
@@ -321,7 +326,8 @@ class GenAiMetricsTest {
                                 DayOfWeek.THURSDAY, DayOfWeek.FRIDAY),
                         LocalTime.MIDNIGHT, LocalTime.of(1, 0)),
                 new ObservabilityProperties.PricingWindow.UtcRange(
-                        List.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), LocalTime.MIDNIGHT, null)));
+                        List.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), LocalTime.MIDNIGHT, null)),
+                List.of());
     }
 
     private static ObservabilityProperties properties(String model, double input, double output,

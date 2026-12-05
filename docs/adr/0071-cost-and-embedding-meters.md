@@ -57,9 +57,16 @@ output × 输出价` 再乘峰谷因子。价格表在 `application.yml` 的 `ob
 所以嵌入的"总量"靠直方图的 `_sum`，不另发明一个 Counter 然后自称标准。标签沿用 chat 那套
 （`gen_ai.operation.name=embeddings` / `gen_ai.provider.name` / `gen_ai.request.model`）。
 
-嵌入成本走同一个 `costOf`：价格表加一条 `text-embedding-v4`，输出价为 0。单价 `$0.07/1M`
-出自阿里云百炼价格页（国际站明码 `$0.07`/百万输入 token，与北京站 0.5 元/百万同档换算一致）；
-写进 yml 的是**标价**，错峰因子对它也生效。
+嵌入成本走同一个 `costOf`：价格表加一条 `text-embedding-v4`（`$0.07`/百万输入 token，阿里云百炼
+价格页；北京站 0.5 元/百万同档），输出价为 0。
+
+一开始没敢配：`pricing-windows` 原来是全局的，`factorAt` 只看时刻、不看模型，夜里那条通义 embedding
+会按 DeepSeek 的错峰价减半——错的数比没有更坏。后来补了 `PricingWindow.models`：空表示对所有模型
+生效（与加这个字段之前完全一样），填了就只对名单里的生效。于是 `off-peak` 只点名两个 DeepSeek 模型，
+嵌入按标价。
+
+窗口里出现价格表没有的模型名 → 启动失败。拼错一个名字不会报错、只会让那一档永远不匹配，症状是
+"账单一倍"，而没人会想到配置。
 
 ### 三、语义缓存用 `claw4j.*` 前缀，装饰 `SemanticCache` 一层
 
