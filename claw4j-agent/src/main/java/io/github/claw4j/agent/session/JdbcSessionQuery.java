@@ -113,8 +113,11 @@ public final class JdbcSessionQuery implements SessionQuery {
     private SessionQuery.Summary summarize(Session session) {
         List<SessionEvent> tail = sessions.getEvents(session.id(), EventFilter.lastN(1));
         Instant lastActivityAt = tail.isEmpty() ? session.createdAt() : tail.getLast().getTimestamp();
-        return new SessionQuery.Summary(session.id(), session.createdAt(), lastActivityAt,
-                titleOf(firstUserText(session.id())));
+        // 改过名就用那个名字，并且不再去查首条消息——标题是"给人认的"，
+        // 人已经认过一次了，没有理由每翻一页都重算一遍。
+        String named = SessionMetadata.titleOf(session);
+        String title = named != null ? named : titleOf(firstUserText(session.id()));
+        return new SessionQuery.Summary(session.id(), session.createdAt(), lastActivityAt, title);
     }
 
     /**
@@ -156,16 +159,15 @@ public final class JdbcSessionQuery implements SessionQuery {
      * 这条会话的归属键。
      *
      * <p>2.1 起归属不在会话行上，在 metadata 里（键见
-     * {@link SessionMemoryConfiguration#OWNER_ATTRIBUTE}）。取不到就是空——那种行不属于任何人，
-     * 侧边栏与逐轮读都不该认。
+     * {@link SessionMemoryConfiguration#OWNER_ATTRIBUTE}）。判它在 {@link SessionMetadata}，
+     * 写入口（{@link JdbcSessionAdmin}）用的是同一份判据——两处各写一遍，
+     * 改一处就有一条路认错人。
      *
      * @param session 框架那一行
      * @return 归属键；没有这一格时是空串
      */
     private static String ownerOf(Session session) {
-        Object owner = session.metadata() == null ? null : session.metadata().get(
-                SessionMemoryConfiguration.OWNER_ATTRIBUTE);
-        return owner == null ? "" : owner.toString();
+        return SessionMetadata.ownerOf(session);
     }
 
     /**

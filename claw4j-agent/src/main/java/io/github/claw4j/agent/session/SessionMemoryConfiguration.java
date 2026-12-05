@@ -219,6 +219,21 @@ public class SessionMemoryConfiguration implements DisposableBean {
     }
 
     /**
+     * 会话的写入口：改名与删除。
+     *
+     * <p>与 {@link #sessionQuery} 同一个包、同一份归属判据，但两个 bean：只读那一层
+     * 不该为了让这里多一个方法而变成"可以写"。
+     *
+     * @param repository 会话仓储，框架装配的是 JDBC 实现
+     * @return 写入口
+     */
+    @Bean
+    @ConditionalOnMissingBean(io.github.claw4j.domain.port.SessionAdmin.class)
+    public io.github.claw4j.domain.port.SessionAdmin sessionAdmin(SessionRepository repository) {
+        return new JdbcSessionAdmin(repository);
+    }
+
+    /**
      * 过期会话清理的调度入口（票 01）。判据在框架那一侧（{@code expires_at}），
      * 这里只负责"什么时候跑"——删掉自己那套判据之后，如果连调度也不留，TTL 就只是一列没人读的时间。
      *

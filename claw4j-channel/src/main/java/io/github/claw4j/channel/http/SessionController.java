@@ -1,6 +1,7 @@
 package io.github.claw4j.channel.http;
 
 import io.github.claw4j.channel.spi.PrincipalRejectedException;
+import io.github.claw4j.domain.port.SessionAdmin;
 import io.github.claw4j.domain.port.SessionQuery;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -9,8 +10,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -32,6 +36,9 @@ import java.util.List;
  * 第二个必然漏。
  *
  * <p>没有装配查询时回 404 而不是 500：能力不在场，与 {@code /api/audit} 同一个判断。
+ *
+ * <p>改名与删除（{@code PATCH} / {@code DELETE}）走的是另一个 port（{@link SessionAdmin}）：
+ * 读与写分开，只读那一层的定性（ADR-0029）不因为这里多两个端点而松动。
  */
 @RestController
 @RequestMapping("/api/sessions")
@@ -41,10 +48,14 @@ public class SessionController {
 
     private final ObjectProvider<SessionQuery> queries;
 
+    private final ObjectProvider<SessionAdmin> admins;
+
     private final HttpPrincipalResolver principalResolver;
 
-    public SessionController(ObjectProvider<SessionQuery> queries, HttpPrincipalResolver principalResolver) {
+    public SessionController(ObjectProvider<SessionQuery> queries, ObjectProvider<SessionAdmin> admins,
+                             HttpPrincipalResolver principalResolver) {
         this.queries = queries;
+        this.admins = admins;
         this.principalResolver = principalResolver;
     }
 
@@ -75,7 +86,8 @@ public class SessionController {
         catch (IllegalArgumentException notACursor) {
             return ResponseEntity.badRequest().body(new Problem(notACursor.getMessage()));
         }
-        List<SessionView> sessions = page.sessions().stream().map(SessionView::of).toList();
+        List<SessionView> sessions = page.sessions().stream()
+                .map(summary -> SessionView.of(summary, owner)).toList();
         return ResponseEntity.ok(new SessionListView(sessions, page.nextCursor()));
     }
 
@@ -109,6 +121,63 @@ public class SessionController {
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
+    /**
+     * 给一条会话改个名。
+     *
+     * <p>标题是"给人认的"，改它不动 id、不动事件、不动归属——所以这里只收一个字段。
+     *
+     * @param id 会话 id
+     * @param user 请求头里的用户标识
+     * @param request 新标题，1–{@link SessionAdmin#TITLE_MAX_LENGTH} 个字
+     * @return 204 改好了；400 标题为空或太长；404 没有这条会话或者不是你的
+     */
+    @PatchMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<?> rename(@PathVariable("id") String id,
+                                    @RequestHeader(value = HttpPrincipalResolver.USER_HEADER,
+                                            required = false) String user,
+                                    @RequestBody RenameRequest request) {
+        String owner = principalResolver.resolve(user).userId();
+        SessionAdmin admin = admins.getIfAvailable();
+        if (admin == null) {
+            log.debug("没有装配会话写入口，PATCH /api/sessions 一律 404");
+            return ResponseEntity.notFound().build();
+        }
+        String title = request == null || request.title() == null ? "" : request.title().trim();
+        int length = title.codePointCount(0, title.length());
+        if (length == 0 || length > SessionAdmin.TITLE_MAX_LENGTH) {
+            return ResponseEntity.badRequest()
+                    .body(new Problem("标题要 1–" + SessionAdmin.TITLE_MAX_LENGTH + " 个字"));
+        }
+        return admin.rename(owner, id, title)
+                ? ResponseEntity.noContent().build()
+                : ResponseEntity.notFound().build();
+    }
+
+    /**
+     * 删掉一条会话。
+     *
+     * <p>删的是真数据，没有回收站（照 OpenClaw 的 {@code sessions.delete}）。
+     * 确认由页面负责：这不是"服务端该替人决定"的事，但服务端也不该在删完之后还留着半条。
+     *
+     * @param id 会话 id
+     * @param user 请求头里的用户标识
+     * @return 204 删掉了；404 没有这条会话或者不是你的
+     */
+    @DeleteMapping(path = "/{id}")
+    public ResponseEntity<Void> remove(@PathVariable("id") String id,
+                                       @RequestHeader(value = HttpPrincipalResolver.USER_HEADER,
+                                               required = false) String user) {
+        String owner = principalResolver.resolve(user).userId();
+        SessionAdmin admin = admins.getIfAvailable();
+        if (admin == null) {
+            log.debug("没有装配会话写入口，DELETE /api/sessions 一律 404");
+            return ResponseEntity.notFound().build();
+        }
+        return admin.remove(owner, id)
+                ? ResponseEntity.noContent().build()
+                : ResponseEntity.notFound().build();
+    }
+
     /** 认人失败是"不该进来"，回 401；与聊天、审批同一口径。 */
     @ExceptionHandler(PrincipalRejectedException.class)
     public ResponseEntity<ErrorResponse> onPrincipalRejected(PrincipalRejectedException exception) {
@@ -132,11 +201,23 @@ public class SessionController {
      * @param lastActivityAt 最后一条消息的时刻；一条消息都没有时等于 {@code createdAt}
      * @param title 显示名：首条用户消息截断 40 字，没有消息时是"新对话"
      */
-    public record SessionView(String id, Instant createdAt, Instant lastActivityAt, String title) {
+    public record SessionView(String id, Instant createdAt, Instant lastActivityAt, String title,
+                              String chat) {
 
-        static SessionView of(SessionQuery.Summary summary) {
+        /**
+         * 一条会话，外加"这段话该发到哪"。
+         *
+         * <p>{@code chat} 是给这个页面用的：点一条历史会话要能接着聊，就得知道往哪个
+         * {@code X-Claw4j-Chat-Id} 发。它可为 null——{@code dm-scope: main} 的聚合会话、
+         * 非 HTTP 通道、定时任务都没有可续聊的地址，页面据此把输入框关掉，而不是猜一个。
+         *
+         * @param summary 查询回来的那一行
+         * @param owner 归属键，用来剥会话 id 的前缀
+         * @return 视图
+         */
+        static SessionView of(SessionQuery.Summary summary, String owner) {
             return new SessionView(summary.id(), summary.createdAt(), summary.lastActivityAt(),
-                    summary.title());
+                    summary.title(), SessionChatRefs.chatIdOf(summary.id(), owner));
         }
     }
 
@@ -169,6 +250,14 @@ public class SessionController {
         static TurnView of(SessionQuery.Turn turn) {
             return new TurnView(turn.id(), turn.at(), turn.role(), turn.text());
         }
+    }
+
+    /**
+     * 改名的请求体。
+     *
+     * @param title 新标题；null 与空白都会被当成空，回 400 而不是悄悄存一个空名字
+     */
+    public record RenameRequest(String title) {
     }
 
     /**

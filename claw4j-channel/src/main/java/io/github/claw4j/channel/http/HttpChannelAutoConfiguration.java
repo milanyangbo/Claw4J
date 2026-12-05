@@ -165,7 +165,8 @@ public class HttpChannelAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public SessionController sessionController(ObjectProvider<SessionQuery> queries,
+                                               ObjectProvider<io.github.claw4j.domain.port.SessionAdmin> admins,
                                                HttpPrincipalResolver principalResolver) {
-        return new SessionController(queries, principalResolver);
+        return new SessionController(queries, admins, principalResolver);
     }
 }

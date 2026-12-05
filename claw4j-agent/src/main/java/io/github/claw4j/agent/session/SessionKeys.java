@@ -48,8 +48,13 @@ import java.util.Objects;
  */
 public final class SessionKeys {
 
-    /** 会话 id 的命名空间。换会话维度时改这里加后缀，不要在这里去掉通道与会话 id。 */
-    public static final String PREFIX = "claw4j:user:";
+    /**
+     * 会话 id 的命名空间。换会话维度时改这里加后缀，不要在这里去掉通道与会话 id。
+     *
+     * <p>字面量放在 {@link SessionKeyFormat}（ADR-0057）：HTTP 通道要反向还原这个键，而它不依赖
+     * agent 模块。这里只是引用，不是第二份定义。
+     */
+    public static final String PREFIX = SessionKeyFormat.USER_PREFIX;
 
     /** 通道与 chatId 之间的分隔，以及缺 chatId 时的占位。 */
     static final String SESSION_SEPARATOR = ":";
