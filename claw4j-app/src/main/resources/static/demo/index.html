@@ -56,6 +56,17 @@
                   background: #10131a; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
   #ask .bar { display: flex; gap: 10px; align-items: center; }
   #ask .err { color: var(--bad); font-size: 13px; }
+  /* 审批卡：与提问卡同一块位置、同一套形状，只是按钮不同（批准 / 以后都放行 / 拒绝） */
+  #approve { display: none; position: fixed; left: 0; right: 0; bottom: 62px; max-height: 58vh; overflow: auto;
+             background: var(--panel); border-top: 1px solid var(--warn); padding: 14px 16px; }
+  #approve.on { display: block; }
+  #approve .card { max-width: 900px; margin: 0 auto; }
+  #approve .q { margin-bottom: 12px; }
+  #approve .q .h { font-weight: 600; color: var(--warn); }
+  #approve .q .t { color: var(--muted); margin: 2px 0 6px; word-break: break-all; }
+  #approve .opts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  #approve input { width: 100%; margin-top: 6px; }
+  #approve .err { color: var(--bad); font-size: 13px; min-height: 18px; }
 </style>
 </head>
 <body>
@@ -71,6 +82,7 @@
 <main id="log"></main>
 
 <div id="ask" aria-live="polite"></div>
+<div id="approve" aria-live="polite"></div>
 
 <footer>
   <input id="text" type="text" placeholder="说一句话交给它（长任务也行，提交之后就可以走开）">
@@ -80,7 +92,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const state = { chat: 'demo', user: 'demo', sessionId: null, runStart: null, timer: null, tools: new Map() };
+const state = { chat: 'demo', user: 'demo', approver: '', sessionId: null, runStart: null, timer: null, tools: new Map() };
 
 function headers() {
   return { 'Content-Type': 'application/json', 'X-Claw4j-User': state.user, 'X-Claw4j-Chat-Id': state.chat };
@@ -148,7 +160,7 @@ function onTool(event) {
 }
 
 // ---- 提问卡 ----
-// 这一轮挂在模型调用里等人回话时，SSE 不会推"有题了"，所以这里每 2 秒问一次
+// 有题了由服务端推 question.pending，这时才拉一次名单；不再定时轮询
 // GET /api/chat/questions。答案必须按题序逐行拼（ADR-0074：拆不开就是 invalid）。
 const ask = { key: '', areas: [] };
 
@@ -224,7 +236,7 @@ async function submitAnswers() {
   askError('提交失败：HTTP ' + res.status);
 }
 
-async function pollQuestions() {
+async function checkQuestions() {
   try {
     const res = await fetch('/api/chat/questions', { headers: headers() });
     if (res.ok) {
@@ -237,9 +249,113 @@ async function pollQuestions() {
       }
     }
   } catch (ignored) {
-    // 断线由 subscribe() 那条路管，这里安静等下一轮
+    // 断线由 subscribe() 那条路管，这里安静等下一次
   }
-  setTimeout(pollQuestions, 2000);
+}
+
+// ---- 审批卡 ----
+// approval.pending 只报"哪个工具在等你批"，编号要从待批列表拿（GET /api/approvals?chat=）。
+// 批准人由这一栏填：后端按请求头认人，发起人自己批自己会被 SELF_APPROVAL 拦下——这条规矩
+// 得在页面上看得见，所以它不默认成当前用户。
+const approve = { count: 0 };
+
+async function openApprovals(attempt = 0) {
+  const res = await fetch('/api/approvals?chat=' + encodeURIComponent(state.chat), { headers: headers() });
+  if (!res.ok) return;                       // 这个部署没装审批（404）就什么都不显示
+  const list = (await res.json()) || [];
+  // 事件与库里的那条行不是一次写的：事件偶尔比行先到，空列表就再看一眼（最多三次）。
+  if (!list.length && attempt < 3) {
+    setTimeout(() => openApprovals(attempt + 1), 300);
+    return;
+  }
+  renderApprovals(list);
+}
+
+function renderApprovals(list) {
+  const box = $('approve');
+  box.innerHTML = '';
+  approve.count = list.length;
+  if (!list.length) { box.classList.remove('on'); return; }
+  const card = el('div', 'card');
+  list.forEach((view) => {
+    const item = el('div', 'q');
+    item.appendChild(el('div', 'h', (view.toolName || '工具') + (view.expired ? ' · 已过期' : ' · 等你批')));
+    item.appendChild(el('div', 't', (view.argsSummary || '') + (view.owner ? '　发起人 ' + view.owner : '')));
+
+    const who = document.createElement('input');
+    who.type = 'text';
+    who.placeholder = '以谁的名义批（要不在发起人里，按后端的审批人名单）';
+    who.value = state.approver || '';
+    const why = document.createElement('input');
+    why.type = 'text';
+    why.placeholder = '理由（拒绝时原样回给模型；批准可以不填）';
+
+    const opts = el('div', 'opts');
+    const yes = el('button', 'primary', '批准');
+    yes.onclick = () => decide(view, item, yes, { approved: true, always: false,
+      reason: why.value.trim() }, who.value.trim());
+    opts.appendChild(yes);
+    if (view.allowAlways) {
+      const always = el('button', '', '以后都放行');
+      always.onclick = () => decide(view, item, always, { approved: true, always: true,
+        reason: why.value.trim() }, who.value.trim());
+      opts.appendChild(always);
+    }
+    const no = el('button', '', '拒绝');
+    no.onclick = () => decide(view, item, no, { approved: false, always: false,
+      reason: why.value.trim() }, who.value.trim());
+    opts.appendChild(no);
+
+    item.appendChild(opts);
+    item.appendChild(who);
+    item.appendChild(why);
+    item.appendChild(el('div', 'err', ''));
+    card.appendChild(item);
+  });
+  box.appendChild(card);
+  box.classList.add('on');
+}
+
+function closeApprove() {
+  const box = $('approve');
+  box.classList.remove('on');
+  box.innerHTML = '';
+  approve.count = 0;
+}
+
+async function decide(view, item, button, body, approver) {
+  const err = item.querySelector('.err');
+  if (!approver) {
+    err.textContent = '先填批准人：后端按请求头认人，发起人不能批自己这一次。';
+    return;
+  }
+  button.disabled = true;
+  const res = await fetch('/api/approvals/' + encodeURIComponent(view.id), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Claw4j-User': approver, 'X-Claw4j-Chat-Id': state.chat },
+    body: JSON.stringify(body),
+  }).catch(() => null);
+  button.disabled = false;
+  if (!res) { err.textContent = '提交失败：网络不通。'; return; }
+  if (res.ok) {
+    item.querySelector('.h').textContent = (view.toolName || '工具') + (body.approved ? ' · 已批准' : ' · 已拒绝');
+    item.querySelector('.opts').remove();
+    setStatus('running', body.approved ? '已批准，继续跑' : '已拒绝', state.runStart || Date.now());
+    return;
+  }
+  const problem = await res.json().catch(() => ({}));
+  const detail = problem.detail ? '：' + problem.detail : '';
+  if (res.status === 403) {
+    err.textContent = '不是审批人，或者不能批自己发起的这次调用（403）' + detail;
+  } else if (res.status === 409) {
+    err.textContent = '这一条已经批过、或者已经过期（409）' + detail;
+    openApprovals();
+  } else if (res.status === 404) {
+    err.textContent = '这条请求已经不在了（404）';
+    openApprovals();
+  } else {
+    err.textContent = '提交失败：HTTP ' + res.status + detail;
+  }
 }
 
 // 断线重连：自己实现（EventSource 不能带请求头，而这里的身份在请求头里）。
@@ -275,9 +391,13 @@ function handle(event) {
     case 'run.snapshot':
       if (event.text === 'idle') {
         setStatus('idle', '空闲');
+        closeAsk();
+        openApprovals();
       } else {
         state.runStart = Date.parse(event.at);
         setStatus('running', event.text === 'executing' ? '正在做' : '准备中', state.runStart);
+        // 刷新回来时这一轮可能正停在提问上：快照说在跑，补看一次有没有题。
+        checkQuestions();
       }
       break;
     case 'run.started':
@@ -298,8 +418,13 @@ function handle(event) {
       row.appendChild(el('span', 'name', event.text || '等你批'));
       box.appendChild(row);
       setStatus('running', '等你批', state.runStart || Date.now());
+      openApprovals();
       break;
     }
+    case 'question.pending':
+      checkQuestions();
+      setStatus('running', '等你答', state.runStart || Date.now());
+      break;
     case 'run.finished': {
       const bubble = $('log').querySelector('.turn.assistant.streaming');
       if (bubble) {
@@ -313,11 +438,16 @@ function handle(event) {
         box.querySelector('summary').textContent = '工具调用 · ' + box.querySelectorAll('.row').length + ' 次';
       }
       setStatus('idle', '空闲');
+      closeAsk();
+      // 审批不随这一轮结束：它落库了，还在等人。刷新一次列表，批过的自然消失。
+      openApprovals();
       reloadHistory();
       break;
     }
     case 'run.failed':
       setStatus('error', '失败了');
+      closeAsk();
+      openApprovals();
       addTurn('assistant', '这一轮失败了：' + (event.text || '原因不明'));
       break;
   }
@@ -373,14 +503,27 @@ $('sessions').onchange = (e) => { state.sessionId = e.target.value; reloadHistor
   const params = new URLSearchParams(location.search);
   state.chat = params.get('chat') || 'demo';
   state.user = params.get('user') || 'demo';
+  state.approver = params.get('approver') || '';
   $('chat').value = state.chat;
   $('user').value = state.user;
-  $('chat').onchange = () => { state.chat = $('chat').value; state.sessionId = null; loadSessions().then(reloadHistory); };
-  $('user').onchange = () => { state.user = $('user').value; state.sessionId = null; loadSessions().then(reloadHistory); };
+  $('chat').onchange = () => {
+    state.chat = $('chat').value;
+    state.sessionId = null;
+    closeAsk();
+    closeApprove();
+    loadSessions().then(reloadHistory);
+  };
+  $('user').onchange = () => {
+    state.user = $('user').value;
+    state.sessionId = null;
+    closeAsk();
+    closeApprove();
+    loadSessions().then(reloadHistory);
+  };
   await loadSessions();
   await reloadHistory();
   subscribe();
-  pollQuestions();
+  // 不再定时轮询：有题由 question.pending 推过来，订阅建立时若在跑，快照那条会补看一次。
 })();
 </script>
 </body>
