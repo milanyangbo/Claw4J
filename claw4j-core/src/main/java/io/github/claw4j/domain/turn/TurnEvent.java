@@ -54,6 +54,14 @@ public record TurnEvent(String chatId, long seq, String type, String text, Strin
     /** 有工具在等人批。{@code text} 是那一句给人看的等待说明。 */
     public static final String APPROVAL_PENDING = "approval.pending";
 
+    /**
+     * 有题在等人答。{@code text} 是"N 个问题 · 等你答"。
+     *
+     * <p>只报"有题了"，不带题面：题面走 {@code GET /api/chat/questions}，答复的形状校验
+     * （ADR-0074 的 invalid 那一套）也在那条路上，搬一份到事件里等于两处判同一件事。
+     */
+    public static final String QUESTION_PENDING = "question.pending";
+
     /** 空闲：没有活动的一轮。 */
     public static final String IDLE = "idle";
 

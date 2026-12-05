@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.domain.principal.Principal;
 import io.github.claw4j.domain.question.QuestionGate;
+import io.github.claw4j.domain.turn.TurnEvent;
+import io.github.claw4j.domain.turn.TurnEventSink;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.model.ToolContext;
@@ -55,11 +57,25 @@ public final class AskUserTool {
 
     private final QuestionGate gate;
 
+    /** 会话事件流。没有汇时提问照旧，只是页面得靠轮询知道有题了。 */
+    private final TurnEventSink events;
+
     /**
+     * 不带事件流：headless、定时任务、以及不需要页面的部署走这个。
+     *
      * @param gate 提问登记表
      */
     public AskUserTool(QuestionGate gate) {
+        this(gate, null);
+    }
+
+    /**
+     * @param gate 提问登记表
+     * @param events 会话事件流，可为 null
+     */
+    public AskUserTool(QuestionGate gate, TurnEventSink events) {
         this.gate = gate;
+        this.events = events;
     }
 
     /**
@@ -115,6 +131,7 @@ public final class AskUserTool {
         }
         QuestionGate.Ask ask = new QuestionGate.Ask(call.channel(), call.chatRef(), call.who(),
                 call.executionId(), normalized, null);
+        announce(call, normalized.size());
         QuestionGate.Outcome outcome;
         try {
             outcome = gate.ask(ask);
@@ -125,6 +142,24 @@ public final class AskUserTool {
             return render(QuestionGate.Outcome.noAnswer());
         }
         return render(outcome);
+    }
+
+    /**
+     * 告诉页面"有题待答"。
+     *
+     * <p>对应 {@code approval.pending}：同一件事（这一轮停下来等人），同一个出口。有了这一条，
+     * 页面不必再定时来问；没有汇的时候什么都不发，提问本身不受影响。
+     *
+     * <p>正文只报题数：题面仍在 {@code GET /api/chat/questions} 那一条路上，答复的形状校验也在那里。
+     *
+     * @param call 这一轮的地址
+     * @param count 这次问了几题
+     */
+    private void announce(Call call, int count) {
+        if (events == null || call.chatRef() == null || call.chatRef().isBlank()) {
+            return;
+        }
+        events.emit(call.chatRef(), TurnEvent.QUESTION_PENDING, count + " 个问题 · 等你答", call.executionId());
     }
 
     /**

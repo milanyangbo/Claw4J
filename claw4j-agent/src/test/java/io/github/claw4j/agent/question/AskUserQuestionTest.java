@@ -4,6 +4,8 @@ import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.domain.port.OutboundDelivery;
 import io.github.claw4j.domain.principal.Principal;
 import io.github.claw4j.domain.question.QuestionGate;
+import io.github.claw4j.domain.turn.TurnEvent;
+import io.github.claw4j.domain.turn.TurnEventSink;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ToolContext;
@@ -13,6 +15,7 @@ import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -306,6 +309,68 @@ class AskUserQuestionTest {
                 .contains("Do not list the options as plain text in your reply")
                 .contains("Do not use it to ask whether you may continue")
                 .contains("(Recommended)");
+    }
+
+    @Test
+    @DisplayName("问人的那一刻往会话事件流发一条：页面靠它知道有题了，不用定时来问")
+    void questionIsAnnouncedOnTheSessionEventStream() {
+        List<TurnEvent> events = new ArrayList<>();
+        TurnEventSink sink = (chatId, type, text, executionId) ->
+                events.add(new TurnEvent(chatId, events.size(), type, text, executionId, Instant.now()));
+        QuestionGate answering = new QuestionGate() {
+
+            @Override
+            public Outcome ask(Ask ask) {
+                return Outcome.noAnswer();
+            }
+
+            @Override
+            public AnswerResult answer(String channel, String chatRef, Principal who, String text) {
+                return AnswerResult.notWaiting();
+            }
+        };
+        ToolContext context = new ToolContext(Map.of(
+                ContextKeys.PRINCIPAL, asker(),
+                ContextKeys.CHAT_REF, "http:chat-1",
+                ContextKeys.CHANNEL, "http",
+                ContextKeys.EXECUTION_ID, "run-1"));
+
+        new AskUserTool(answering, sink).askUserQuestion(List.of(
+                new AskUserTool.Question("scope", "跑哪个月", "统计哪个月？", List.of(), false)), context);
+
+        assertThat(events)
+                .as("没有这一条，页面只能每 2 秒去问一次 /api/chat/questions（空闲也在问）")
+                .hasSize(1);
+        assertThat(events.getFirst().type()).isEqualTo(TurnEvent.QUESTION_PENDING);
+        assertThat(events.getFirst().chatId()).as("会话键要与 ChatEventBus 用的是同一个")
+                .isEqualTo("http:chat-1");
+        assertThat(events.getFirst().text()).isEqualTo("1 个问题 · 等你答");
+    }
+
+    @Test
+    @DisplayName("没装事件流时提问照旧：headless 与定时任务不该因为没人看就失败")
+    void askingWorksWithoutAnEventSink() {
+        QuestionGate refusing = new QuestionGate() {
+
+            @Override
+            public Outcome ask(Ask ask) {
+                return Outcome.noAnswer();
+            }
+
+            @Override
+            public AnswerResult answer(String channel, String chatRef, Principal who, String text) {
+                return AnswerResult.notWaiting();
+            }
+        };
+        ToolContext context = new ToolContext(Map.of(
+                ContextKeys.PRINCIPAL, asker(),
+                ContextKeys.CHAT_REF, "http:chat-1",
+                ContextKeys.CHANNEL, "http"));
+
+        String result = new AskUserTool(refusing).askUserQuestion(List.of(
+                new AskUserTool.Question("scope", "跑哪个月", "统计哪个月？", List.of(), false)), context);
+
+        assertThat(result).contains("no_answer");
     }
 
     private static QuestionGate.Question question(String id, String text, String... labels) {

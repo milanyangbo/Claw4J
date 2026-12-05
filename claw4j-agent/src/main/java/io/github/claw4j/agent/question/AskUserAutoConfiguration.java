@@ -4,6 +4,7 @@ import io.github.claw4j.domain.port.OutboundDelivery;
 import io.github.claw4j.domain.principal.ToolTier;
 import io.github.claw4j.domain.principal.ToolTierRegistry;
 import io.github.claw4j.domain.question.QuestionGate;
+import io.github.claw4j.domain.turn.TurnEventSink;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
@@ -69,14 +70,19 @@ public class AskUserAutoConfiguration {
     /**
      * 工具本身。
      *
+     * <p>带上会话事件流：有它页面才知道"有题待答"，不然只能定时来问（`question.pending`）。
+     * 通道那边没有这条流时（headless、定时任务、只跑接口的部署）传 null，提问照旧。
+     *
      * @param gate 登记表
+     * @param events 会话事件流，可能不存在
      * @return 名为 {@link #TOOL_NAME} 的工具回调
      */
     @Bean
     @ConditionalOnProperty(prefix = "claw4j.tools.ask", name = "enabled", matchIfMissing = true)
-    public ToolCallback askUserToolCallback(QuestionGate gate) {
+    public ToolCallback askUserToolCallback(QuestionGate gate,
+                                            ObjectProvider<TurnEventSink> events) {
         return MethodToolCallbackProvider.builder()
-                .toolObjects(new AskUserTool(gate))
+                .toolObjects(new AskUserTool(gate, events.getIfAvailable()))
                 .build()
                 .getToolCallbacks()[0];
     }
