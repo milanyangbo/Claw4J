@@ -9,12 +9,17 @@ import io.github.claw4j.domain.NotifyPolicy;
 import io.github.claw4j.domain.port.AgentPort;
 import io.github.claw4j.domain.port.InboundMessage;
 import io.github.claw4j.domain.port.OutboundMessage;
+import io.github.claw4j.domain.question.QuestionGate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
@@ -24,8 +29,10 @@ import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 控制器的对外形状：SSE 的两个事件发得出去，三个错误各回各的码。
@@ -155,6 +162,96 @@ class HttpChatControllerTest {
         assertEquals(0, agent.received.size(), "拼错的请求不该先跑一遍再报错");
     }
 
+    /**
+     * 客户端离开不等于这一轮该停（ADR-0072）。
+     *
+     * <p>这条判的是"钱有没有白花"：原来 {@code onCompletion} 与 {@code onError} 也 {@code cancel(true)}，
+     * 用户切个页面就把正在跑的模型调用打断，token 已经计费、结论一个字没留。
+     *
+     * <p>为什么用子类接回调：{@code emitter.complete()} 在单测里**不会**触发 {@code onCompletion}
+     * ——那是 MVC 容器在连接收尾时做的。直接调 complete 只有"看起来测了"，把 cancel 加回去照样绿。
+     * 这里把三条回调截下来自己按真实顺序跑一遍：连接结束 → 任务必须还活着；超时到点 → 必须取消。
+     */
+    @Test
+    @DisplayName("客户端离开不中断任务，只有超时该杀它（ADR-0072）")
+    void leavingDoesNotCancelTheTurn() {
+        CompletableFuture<Void> agent = new CompletableFuture<>();
+        RecordingEmitter emitter = new RecordingEmitter();
+
+        HttpChatController.bindLifecycle(emitter, agent);
+
+        // 容器在连接收尾时依次跑这两个：客户端正常关页面走 completion，断网走 error。
+        if (emitter.completion != null) {
+            emitter.completion.run();
+        }
+        if (emitter.error != null) {
+            emitter.error.accept(new java.io.IOException("客户端断开"));
+        }
+        assertFalse(agent.isCancelled(), "连接走了不该把这一轮带走：结论还没落进会话");
+
+        assertNotNull(emitter.timeout, "超时这一路不再取消任务，等于卡住的调用可以一直烧钱");
+        emitter.timeout.run();
+        assertTrue(agent.isCancelled(), "超时到了还没取消，那条止损就没了");
+    }
+
+    @Test
+    @DisplayName("答复拆不开回 422 并写清差在哪：回 204 的话调用方会以为答上了")
+    void malformedAnswerIs422WithReason() {
+        String note = "这轮有 4 个问题，答复只拆出 3 段。请按顺序分行回答，一题一行。";
+        HttpChatController controller = controller(new ScriptedAgent(), Runnable::run,
+                answering(QuestionGate.AnswerResult.malformed(note)));
+
+        ResponseEntity<?> response = controller.answer(
+                new HttpChatController.AnswerRequest("上一个自然月\n每月 1 日 09:00\n推一条给我"),
+                "u-1", "chat-1");
+
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, response.getStatusCode(),
+                "拆不开不是\"收下了\"：204 让调用方以为这句被当成答案用了");
+        assertNotNull(response.getBody(), "没有正文，调用方不知道差在哪");
+        assertTrue(response.getBody() instanceof ProblemDetail, "语义错误按 RFC 9457 回，不另造形状");
+        assertEquals(note, ((ProblemDetail) response.getBody()).getDetail());
+    }
+
+    @Test
+    @DisplayName("没人在等时仍是 409：不许把\"格式不对\"的 422 用在\"没人等\"上")
+    void answerWithoutPendingQuestionIs409() {
+        HttpChatController controller = controller(new ScriptedAgent(), Runnable::run,
+                answering(QuestionGate.AnswerResult.notWaiting()));
+
+        ResponseEntity<?> response = controller.answer(
+                new HttpChatController.AnswerRequest("随便说一句"), "u-1", "chat-1");
+
+        assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+    }
+
+    /** 把三条回调截下来，好在测试里按容器的方式触发它们。 */
+    private static final class RecordingEmitter extends SseEmitter {
+
+        private Runnable completion;
+
+        private Runnable timeout;
+
+        private Consumer<Throwable> error;
+
+        @Override
+        public void onCompletion(Runnable callback) {
+            this.completion = callback;
+            super.onCompletion(callback);
+        }
+
+        @Override
+        public void onTimeout(Runnable callback) {
+            this.timeout = callback;
+            super.onTimeout(callback);
+        }
+
+        @Override
+        public void onError(Consumer<Throwable> callback) {
+            this.error = callback;
+            super.onError(callback);
+        }
+    }
+
     // ---------------------------------------------------------------- 装配
 
     private static HttpChatController controller(AgentPort agent, Executor executor) {
@@ -165,6 +262,52 @@ class HttpChatControllerTest {
                 new HttpPrincipalResolver(properties),
                 properties,
                 null);
+    }
+
+    /**
+     * 带提问闸门的控制器。
+     *
+     * <p>{@code ObjectProvider} 用真的（不是手写的桩）：控制器对它的调用就 {@code getIfAvailable()}
+     * 一个，而"注入的是不是同一个实例"正是 {@code /answer} 那条路要验的。
+     *
+     * @param agent 假 Agent
+     * @param executor 执行器
+     * @param gate 提问闸门
+     * @return 控制器
+     */
+    private static HttpChatController controller(AgentPort agent, Executor executor, QuestionGate gate) {
+        HttpChannelProperties properties = new HttpChannelProperties();
+        properties.setUsers(java.util.Set.of("u-1"));
+        DefaultListableBeanFactory factory = new DefaultListableBeanFactory();
+        factory.registerSingleton("questions", gate);
+        return new HttpChatController(
+                new HttpChatChannel(agent, executor),
+                new HttpPrincipalResolver(properties),
+                properties,
+                factory.getBeanProvider(QuestionGate.class));
+    }
+
+    /**
+     * 结局由用例指定的闸门：这几条测的是传输（状态码与正文），不是登记表的解析规则。
+     *
+     * @param result 这一句的结局
+     * @return 闸门
+     */
+    private static QuestionGate answering(QuestionGate.AnswerResult result) {
+        return new QuestionGate() {
+
+            @Override
+            public QuestionGate.Outcome ask(QuestionGate.Ask ask) {
+                return QuestionGate.Outcome.noAnswer();
+            }
+
+            @Override
+            public QuestionGate.AnswerResult answer(String channel, String chatRef,
+                                                     io.github.claw4j.domain.principal.Principal who,
+                                                     String text) {
+                return result;
+            }
+        };
     }
 
     /** 按脚本回块，并记录"推给调用方的回调一共被调了几次"。 */

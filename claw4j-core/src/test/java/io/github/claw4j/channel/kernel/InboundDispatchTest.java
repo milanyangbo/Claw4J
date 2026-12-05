@@ -8,8 +8,10 @@ import io.github.claw4j.domain.inbound.QueuedInbound;
 import io.github.claw4j.domain.inbound.Retention;
 
 import io.github.claw4j.domain.principal.Principal;
+import io.github.claw4j.domain.question.QuestionGate;
 import io.github.claw4j.domain.port.AgentPort;
 import io.github.claw4j.domain.port.InboundMessage;
+import io.github.claw4j.domain.port.MessageAudit;
 import io.github.claw4j.domain.port.OutboundMessage;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -110,6 +112,33 @@ class InboundDispatchTest {
         assertEquals(EVENT_ID, delivered.eventId());
         assertEquals(List.of("答复"), sender.texts());
         assertEquals(CONVERSATION, sender.sent.get(0).conversationId());
+    }
+
+    @Test
+    @DisplayName("答复拆不开：回的是\"差在哪\"，那句不再开新一轮")
+    void malformedAnswerRepliesWithoutStartingANewTurn() {
+        String note = "这轮有 2 个问题，答复只拆出 1 段。请按顺序分行回答，一题一行。";
+        QuestionGate gate = new QuestionGate() {
+
+            @Override
+            public Outcome ask(Ask ask) {
+                return Outcome.noAnswer();
+            }
+
+            @Override
+            public AnswerResult answer(String channel, String chatRef, Principal who, String text) {
+                return AnswerResult.malformed(note);
+            }
+        };
+        InboundDispatcher dispatcher = new InboundDispatcher(agent, Runnable::run, this::lookup, sender,
+                PLATFORM, QUEUE, null, null, gate, MessageAudit.NONE);
+
+        dispatcher.accept(event(EVENT_ID, "两个都行"));
+
+        assertEquals(List.of(note), sender.texts(),
+                "回\"收到你的回答\"是骗人：那句没被当成答案，而且人得知道该怎么改");
+        assertTrue(agent.received.isEmpty(),
+                "这句已经被这一轮吃掉了，再开一轮等于把同一句拿去答非所问");
     }
 
     @Test

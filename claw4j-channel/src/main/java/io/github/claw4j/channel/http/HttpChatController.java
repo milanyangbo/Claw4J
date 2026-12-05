@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,7 +20,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -114,32 +114,66 @@ public class HttpChatController {
         InboundMessage inbound = inbound(request, user, chatId);
 
         SseEmitter emitter = new SseEmitter(properties.getStreamTimeout().toMillis());
+        Connection connection = new Connection(emitter, inbound.chatId());
         CompletableFuture<Void> agent;
         try {
-            agent = channel.stream(inbound, chunk -> sendChunk(emitter, chunk));
+            agent = channel.stream(inbound, chunk -> sendChunk(connection, chunk));
         } catch (RejectedExecutionException exception) {
             // 池满是同步拒绝：提交那一刻就抛，emitter 还没交出去，按过载而不是按请求错误处理
             log.warn("流式线程池已满，拒绝 chatId={}", inbound.chatId());
             throw new TooBusyException();
         }
 
-        emitter.onTimeout(() -> agent.cancel(true));
-        emitter.onError(error -> agent.cancel(true));
-        emitter.onCompletion(() -> agent.cancel(true));
+        // 只有超时中断任务（ADR-0072）。超时是我们自己定的止损：这个数是配置，不是意外，
+        // 到点就该停，否则一次卡住的调用会一直烧钱。
+        //
+        // 客户端离开（onError / onCompletion）**不**中断：用户切个页面、刷新一次、网络抖一下，
+        // 都不是"这一轮该停"的理由。断线之后这一轮照样跑完，结论落进会话，客户端回来时
+        // 用 GET /api/sessions/{id}/messages 读得到。
+        //
+        // 代价：没人在看的时候 token 照烧。这是解耦的必然结果；比"断一根网线就让这轮的钱全白花"划算。
+        bindLifecycle(emitter, agent);
 
         agent.whenComplete((ignored, error) -> {
             if (error instanceof CancellationException) {
-                return; // 我们自己取消的（客户端已走），emitter 已由容器收尾
+                return; // 超时那一路已经取消，emitter 由容器收尾
             }
             if (error != null) {
                 log.warn("流式回答失败，chatId={}", inbound.chatId(), error);
-                emitter.completeWithError(error);
+                connection.fail(error);
                 return;
             }
-            emitter.complete();
+            if (connection.broken()) {
+                // 客户端半路走了，任务照跑完了（ADR-0072）。结论在会话里，人回来看得到；
+                // 但这一行必须留：审计记的是"交付给通道"，不是"写进了连接"，
+                // 对账时"这条送到没有"要能凭这一行说清。
+                log.info("客户端在回答结束前离开，结论已落进会话，chatId={}", inbound.chatId());
+            }
+            connection.finish();
         });
 
         return emitter;
+    }
+
+    /**
+     * 一条连接和一轮任务的关系（ADR-0072）。
+     *
+     * <p>只有<b>超时</b>会中断任务：那个数是我们自己配的止损，到点就该停，否则一次卡住的调用
+     * 一直烧钱。客户端离开（{@code onError} / {@code onCompletion}）不中断——用户切个页面、
+     * 刷新一次、网线抖一下，都不是"这一轮该停"的理由。断线之后这一轮照样跑完，结论落进会话，
+     * 客户端回来时用 {@code GET /api/sessions/{id}/messages} 读得到。
+     *
+     * <p>代价：没人在看的时候 token 照烧。这是"任务与连接解耦"的必然结果，比"断一根网线就让
+     * 这一轮的钱全白花"划算。
+     *
+     * <p>抽成方法而不是写三行，是因为这个判断错了没有任何报错：连接断得干干净净，日志里一行
+     * 错误都没有，只是这一轮的结论永远不出现。得有用例能钉住它。
+     *
+     * @param emitter 这一轮的连接
+     * @param agent   这一轮的任务
+     */
+    static void bindLifecycle(SseEmitter emitter, CompletableFuture<Void> agent) {
+        emitter.onTimeout(() -> agent.cancel(true));
     }
 
     /**
@@ -172,22 +206,42 @@ public class HttpChatController {
      * <p>与 IM 那条路走同一个 {@link QuestionGate#answer}：认人、比对权限、解析答案都在登记表里，
      * 这里只做传输。答复的人与提问的人权限不一致时返回 403——那句话不会被当成答案。
      *
+     * <p>三种结果三种码（ADR-0074）：{@code 204} 当答案用了；{@code 422} 有人答了但格式拆不开，
+     * 正文用 {@link ProblemDetail} 写清"期望几题、实收几段"；{@code 409} 这段对话没人在等。
+     * 拆不开不能回 204——那是"收下了"，调用方会以为答上了，而模型那边收到的是"格式不对"。
+     *
      * @param request 说了什么
      * @param user 请求头里的用户标识
      * @param chatId 请求头里的会话标识
-     * @return 204：这个答复已被那一轮收下。409：这段对话没有在等答案的问题
+     * @return 204 / 422 / 409
      */
     @PostMapping(path = "/answer", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<Void> answer(@RequestBody AnswerRequest request,
-                                       @RequestHeader(value = HttpPrincipalResolver.USER_HEADER, required = false) String user,
-                                       @RequestHeader(value = HttpPrincipalResolver.CHAT_ID_HEADER, required = false) String chatId) {
+    public ResponseEntity<?> answer(@RequestBody AnswerRequest request,
+                                    @RequestHeader(value = HttpPrincipalResolver.USER_HEADER, required = false) String user,
+                                    @RequestHeader(value = HttpPrincipalResolver.CHAT_ID_HEADER, required = false) String chatId) {
         if (request == null || request.text() == null || request.text().isBlank()) {
             throw new InvalidRequestException("text 不能为空");
         }
         var principal = principalResolver.resolve(user);
         String chatRef = principalResolver.chatId(principal.userId(), chatId);
-        boolean consumed = gate().answer(CHANNEL, chatRef, principal, request.text());
-        return consumed ? ResponseEntity.noContent().build() : ResponseEntity.status(HttpStatus.CONFLICT).build();
+        QuestionGate.AnswerResult result = gate().answer(CHANNEL, chatRef, principal, request.text());
+        return switch (result.verdict()) {
+            case ACCEPTED -> ResponseEntity.noContent().build();
+            case MALFORMED -> ResponseEntity.unprocessableEntity().body(problemOf(result));
+            case NOT_WAITING -> ResponseEntity.status(HttpStatus.CONFLICT).build();
+        };
+    }
+
+    /**
+     * 答复与问题对不上时回给调用方的那段话（RFC 9457）。
+     *
+     * @param result 三态结果
+     * @return 带 {@code detail} 的问题详情
+     */
+    private static ProblemDetail problemOf(QuestionGate.AnswerResult result) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, result.note());
+        problem.setTitle("答复和问题对不上");
+        return problem;
     }
 
     /** 没有提问设施时按"没有人在等"处理，两个接口都不会因此 500。 */
@@ -233,63 +287,90 @@ public class HttpChatController {
     }
 
     private InboundMessage inbound(AskRequest request, String user, String chatId) {
-        if (request == null || request.text() == null || request.text().isBlank()) {
-            throw new InvalidRequestException("text 不能为空");
-        }
-        var principal = principalResolver.resolve(user);
-        return new InboundMessage(
-                principal,
-                principalResolver.chatId(principal.userId(), chatId),
-                request.text(),
-                Instant.now(),
-                null,
-                // 通道名进去之后，审批卡片与结果才知道"送回哪儿"（ADR-0027）。
-                // HTTP 自己不能推（连接早断了）：它的结果由轮询取回去。
-                CHANNEL,
-                notifyPolicyOf(request));
+        // 翻译只有一份（ChatInbound）：/send 那条路要用同一份，两份迟早会对不上
+        return ChatInbound.of(principalResolver, request, user, chatId);
     }
 
-    /**
-     * 请求里点名的通知策略。
-     *
-     * <p>拼错就 400，不静默退回默认：{@code silent} 与 {@code done_only} 的差别是要不要去找人，
-     * 静默退回的方向是该说的一次没说，而那种错事后表现为结果去哪了，
-     * 没人会想到是请求里少写一个字母。
-     */
-    private static NotifyPolicy notifyPolicyOf(AskRequest request) {
-        String asked = request == null ? null : request.notifyPolicy();
-        if (asked == null || asked.isBlank()) {
-            return NotifyPolicy.DEFAULT;
-        }
-        try {
-            return NotifyPolicy.fromColumn(asked.strip());
-        } catch (IllegalArgumentException unknown) {
-            throw new InvalidRequestException("未知的 notifyPolicy：" + asked.strip()
-                    + "（可选 done_only / silent / state_changes）");
-        }
-    }
-
-    private static void sendChunk(SseEmitter emitter, OutboundMessage chunk) {
+    private static void sendChunk(Connection connection, OutboundMessage chunk) {
         if (chunk.finalChunk()) {
             // 契约：finalChunk 是唯一正常结束信号（文本可能为空），done 事件在这里发。
             // 连接本身交给 future 收尾，异常路径同样由 future 负责
-            sendEvent(emitter, "done", "");
+            connection.send("done", "");
             return;
         }
         if (!chunk.text().isEmpty()) {
-            sendEvent(emitter, "chunk", chunk.text());
+            connection.send("chunk", chunk.text());
         }
     }
 
     /**
-     * 客户端可能已经断开，那时 send 会抛异常。抛出去会让后续块全部中断、连接吊到超时，
-     * 所以这里吞掉并结束 emitter——连接已经没了，没有更好的处理。
+     * 一条 SSE 连接，以及"它还活着吗"这一个事实。
+     *
+     * <p>断开之后 {@code send} 会抛异常。原来每次都 {@code completeWithError}，等于每一块都往日志里
+     * 打一行——而客户端早就走了，那些行只会把真正的错误埋掉。所以第一块失败就把状态置死，
+     * 后续直接丢弃。
+     *
+     * <p>这个类只负责"写不出去就别写了"，不负责停任务：停任务是超时那一路的事（ADR-0072）。
      */
-    private static void sendEvent(SseEmitter emitter, String name, String data) {
-        try {
-            emitter.send(SseEmitter.event().name(name).data(data));
-        } catch (Exception exception) {
-            emitter.completeWithError(exception);
+    private final class Connection {
+
+        private final SseEmitter emitter;
+
+        private final String chatId;
+
+        private final java.util.concurrent.atomic.AtomicBoolean open =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+
+        private Connection(SseEmitter emitter, String chatId) {
+            this.emitter = emitter;
+            this.chatId = chatId;
+        }
+
+        private void send(String name, String data) {
+            if (!open.get()) {
+                return;
+            }
+            try {
+                emitter.send(SseEmitter.event().name(name).data(data));
+            } catch (Exception exception) {
+                if (open.compareAndSet(true, false)) {
+                    log.debug("流式连接已经断了，后续块丢弃，chatId={}", chatId);
+                }
+            }
+        }
+
+        /**
+         * 连接是在任务跑完之前断的吗。
+         *
+         * <p>用来区分"这一轮正常结束"与"人走了但活干完了"——后者结论在会话里，
+         * 前者结论在连接上，对账时读的不是同一个地方。
+         *
+         * @return 写出失败过为真
+         */
+        private boolean broken() {
+            return !open.get();
+        }
+
+        private void finish() {
+            if (!open.get()) {
+                return; // 客户端已经走了，没有连接需要收尾
+            }
+            try {
+                emitter.complete();
+            } catch (Exception alreadyGone) {
+                open.set(false);
+            }
+        }
+
+        private void fail(Throwable error) {
+            if (!open.get()) {
+                return;
+            }
+            try {
+                emitter.completeWithError(error);
+            } catch (Exception alreadyGone) {
+                open.set(false);
+            }
         }
     }
 

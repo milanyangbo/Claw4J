@@ -33,9 +33,24 @@ public class HttpChannelProperties {
     private Set<String> users = new LinkedHashSet<>();
 
     /**
-     * 一次 SSE 连接的最长存活时间。超时即断开，避免客户端半途消失后连接吊着。
+     * 一次 SSE 连接的最长存活时间。
+     *
+     * <p><b>超时不是"断开但结果还在"</b>：{@code HttpChatController} 在 {@code onTimeout} 里
+     * {@code cancel(true)}，中断直接传到模型调用。所以这个值是"一轮最多花多久"，设短了的代价是
+     * 那一轮已经烧掉的 token 与结果一起丢掉，客户端只看到一个 503。
+     *
+     * <p>30 分钟的由来是可以推的，不是拍的：一轮里"等人回答"最多 {@code claw4j.tools.ask.timeout-seconds}
+     * 秒（默认 900，照 OpenClaw 的 {@code ask_user}），而等人之外还有工具循环本身（实测一次循环
+     * 30–60 秒，多轮会到几分钟）。900 秒等人 + 900 秒干活，取 1800。
+     *
+     * <p>下限由启动校验兜：比提问超时还短的组合会直接拒（见 {@code claw4j-app} 的
+     * {@code StreamTimeoutCheck}），因为那种配置下"人还没答、连接先断"是必然，不是概率。
+     *
+     * <p>要更长就配，但两件事得知道：前面的反向代理多半到不了这个数（nginx 默认
+     * {@code proxy_read_timeout} 60 秒，云负载均衡常见 60–900 秒）；而且连接一断这一轮就没了，
+     * 没有续传——真要跑几十分钟，该做的是把任务与连接解耦，不是把这个数继续调大。
      */
-    private Duration streamTimeout = Duration.ofSeconds(60);
+    private Duration streamTimeout = Duration.ofSeconds(1800);
 
     public Set<String> getUsers() {
         return users;

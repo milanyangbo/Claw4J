@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claw4J · 一轮长任务</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #262b36; --text: #e6e9ef;
+    --muted: #8b93a7; --accent: #4f8cff; --ok: #3fb950; --warn: #d29922; --bad: #f85149;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  header { display: flex; gap: 12px; align-items: center; padding: 12px 16px;
+           border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; }
+  header .grow { flex: 1; }
+  input, button, select { font: inherit; color: var(--text); background: #10131a;
+           border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #status { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  #dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  #dot.running { background: var(--ok); animation: pulse 1.2s infinite; }
+  #dot.idle { background: var(--muted); }
+  #dot.error { background: var(--bad); }
+  @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .3 } }
+  main { max-width: 900px; margin: 0 auto; padding: 20px 16px 120px; }
+  .turn { margin: 18px 0; }
+  .turn .who { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .turn .body { white-space: pre-wrap; word-break: break-word; }
+  .turn.user .body { background: #1b2029; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .tools { margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .tools summary { cursor: pointer; padding: 8px 12px; background: #141821; color: var(--muted); }
+  .tools .row { padding: 6px 12px; border-top: 1px solid var(--line); display: flex; gap: 10px; }
+  .tools .row .name { flex: 1; }
+  .tools .row .failed { color: var(--bad); }
+  footer { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel);
+           border-top: 1px solid var(--line); padding: 10px 16px; display: flex; gap: 10px; }
+  footer input[type=text] { flex: 1; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .tools .row.pending { color: var(--warn); }
+  /* 提问卡：它停在等人回话的那一轮，卡片盖在输入框上方；答完就收起来 */
+  #ask { display: none; position: fixed; left: 0; right: 0; bottom: 62px; max-height: 58vh; overflow: auto;
+         background: var(--panel); border-top: 1px solid var(--line); padding: 14px 16px; }
+  #ask.on { display: block; }
+  #ask .card { max-width: 900px; margin: 0 auto; }
+  #ask .q { margin-bottom: 12px; }
+  #ask .q .h { font-weight: 600; }
+  #ask .q .t { color: var(--muted); margin: 2px 0 6px; }
+  #ask .opts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  #ask .opts button { font-size: 13px; padding: 4px 10px; }
+  #ask .opts button.sel { border-color: var(--accent); color: var(--accent); }
+  #ask textarea { width: 100%; min-height: 36px; resize: vertical; font: inherit; color: var(--text);
+                  background: #10131a; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  #ask .bar { display: flex; gap: 10px; align-items: center; }
+  #ask .err { color: var(--bad); font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Claw4J</strong>
+  <span class="hint">会话</span><input id="chat" size="8" value="demo">
+  <span class="hint">用户</span><input id="user" size="8" value="demo">
+  <select id="sessions" title="这个人的会话"></select>
+  <span class="grow"></span>
+  <span id="status"><span id="dot" class="idle"></span><span id="phase">空闲</span><span id="timer"></span></span>
+</header>
+
+<main id="log"></main>
+
+<div id="ask" aria-live="polite"></div>
+
+<footer>
+  <input id="text" type="text" placeholder="说一句话交给它（长任务也行，提交之后就可以走开）">
+  <button class="primary" id="send">发送</button>
+  <button id="abort" title="停掉这个会话正在跑的那一轮">停</button>
+</footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const state = { chat: 'demo', user: 'demo', sessionId: null, runStart: null, timer: null, tools: new Map() };
+
+function headers() {
+  return { 'Content-Type': 'application/json', 'X-Claw4j-User': state.user, 'X-Claw4j-Chat-Id': state.chat };
+}
+
+function setStatus(kind, text, since) {
+  const dot = $('dot');
+  dot.className = kind;
+  $('phase').textContent = text;
+  clearInterval(state.timer);
+  state.timer = null;
+  if (since) {
+    const tick = () => { $('timer').textContent = '· ' + Math.floor((Date.now() - since) / 1000) + 's'; };
+    tick();
+    state.timer = setInterval(tick, 1000);
+  } else {
+    $('timer').textContent = '';
+  }
+}
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function addTurn(role, text) {
+  const wrap = el('div', 'turn ' + role);
+  wrap.appendChild(el('div', 'who', role === 'user' ? '你' : '它'));
+  wrap.appendChild(el('div', 'body', text));
+  $('log').appendChild(wrap);
+  wrap.scrollIntoView({ block: 'end' });
+  return wrap;
+}
+
+function streamBubble() {
+  let bubble = $('log').querySelector('.turn.assistant.streaming');
+  if (!bubble) {
+    bubble = addTurn('assistant', '');
+    bubble.classList.add('streaming');
+  }
+  return bubble.querySelector('.body');
+}
+
+function toolsBox() {
+  let box = $('log').querySelector('.tools.running');
+  if (!box) {
+    const wrap = el('details', 'tools running');
+    wrap.open = true;
+    wrap.appendChild(el('summary', '', '工具调用'));
+    $('log').appendChild(wrap);
+    box = wrap;
+  }
+  return box;
+}
+
+function onTool(event) {
+  const box = toolsBox();
+  const row = el('div', 'row');
+  row.appendChild(el('span', 'name', event.text || '(工具)'));
+  row.appendChild(el('span', 'cost', ''));
+  box.appendChild(row);
+  state.tools.set(event.text, row);
+}
+
+// ---- 提问卡 ----
+// 这一轮挂在模型调用里等人回话时，SSE 不会推"有题了"，所以这里每 2 秒问一次
+// GET /api/chat/questions。答案必须按题序逐行拼（ADR-0074：拆不开就是 invalid）。
+const ask = { key: '', areas: [] };
+
+function markSelected(group, picked) {
+  group.querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b === picked));
+}
+
+function renderAsk(list) {
+  const box = $('ask');
+  box.innerHTML = '';
+  const card = el('div', 'card');
+  ask.areas = list.map((q, i) => {
+    const item = el('div', 'q');
+    item.appendChild(el('div', 'h', (q.header || '问题') + (list.length > 1 ? `（${i + 1}/${list.length}）` : '')));
+    item.appendChild(el('div', 't', q.question || ''));
+    const area = document.createElement('textarea');
+    area.rows = 1;
+    area.placeholder = '写一句，或点上面的选项';
+    if ((q.options || []).length) {
+      const opts = el('div', 'opts');
+      q.options.forEach((o) => {
+        const b = el('button', '', o.label);
+        if (o.description) b.title = o.description;
+        b.onclick = () => { area.value = o.label; markSelected(opts, b); };
+        opts.appendChild(b);
+      });
+      item.appendChild(opts);
+    }
+    item.appendChild(area);
+    card.appendChild(item);
+    return area;
+  });
+  const bar = el('div', 'bar');
+  const go = el('button', 'primary', '回复');
+  go.onclick = submitAnswers;
+  bar.appendChild(go);
+  bar.appendChild(el('span', 'err', ''));
+  card.appendChild(bar);
+  box.appendChild(card);
+  box.classList.add('on');
+}
+
+function closeAsk() {
+  const box = $('ask');
+  box.classList.remove('on');
+  box.innerHTML = '';
+  ask.key = '';
+  ask.areas = [];
+}
+
+function askError(text) {
+  const node = $('ask').querySelector('.err');
+  if (node) node.textContent = text;
+}
+
+async function submitAnswers() {
+  const lines = ask.areas.map((a) => a.value.trim());
+  if (lines.some((l) => !l)) { askError('每题都要填一句，按题目顺序逐条回。'); return; }
+  const res = await fetch('/api/chat/answer', {
+    method: 'POST', headers: headers(), body: JSON.stringify({ text: lines.join('\n') }),
+  });
+  if (res.status === 204) {
+    addTurn('user', lines.join('\n'));
+    closeAsk();
+    return;
+  }
+  if (res.status === 422) {
+    const problem = await res.json().catch(() => ({}));
+    askError(problem.detail || '答复和问题对不上。');
+    return;
+  }
+  if (res.status === 409) { closeAsk(); return; }
+  askError('提交失败：HTTP ' + res.status);
+}
+
+async function pollQuestions() {
+  try {
+    const res = await fetch('/api/chat/questions', { headers: headers() });
+    if (res.ok) {
+      const list = (await res.json()).questions || [];
+      if (!list.length) {
+        if (ask.key) closeAsk();
+      } else {
+        const key = JSON.stringify(list);
+        if (key !== ask.key) { ask.key = key; renderAsk(list); }
+      }
+    }
+  } catch (ignored) {
+    // 断线由 subscribe() 那条路管，这里安静等下一轮
+  }
+  setTimeout(pollQuestions, 2000);
+}
+
+// 断线重连：自己实现（EventSource 不能带请求头，而这里的身份在请求头里）。
+// 重连只重订阅，不重放提交动作——与 OpenClaw 的 Control UI 同一个规矩。
+async function subscribe() {
+  try {
+    const res = await fetch('/api/chat/events', { headers: headers() });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let cut;
+      while ((cut = buffer.indexOf('\n\n')) >= 0) {
+        const frame = buffer.slice(0, cut);
+        buffer = buffer.slice(cut + 2);
+        const line = frame.split('\n').find((l) => l.startsWith('data:'));
+        if (!line) continue;
+        try { handle(JSON.parse(line.slice(5).trim())); } catch (ignored) {}
+      }
+    }
+  } catch (error) {
+    setStatus('error', '重连中');
+  }
+  setTimeout(subscribe, 1500);
+}
+
+function handle(event) {
+  switch (event.type) {
+    case 'run.snapshot':
+      if (event.text === 'idle') {
+        setStatus('idle', '空闲');
+      } else {
+        state.runStart = Date.parse(event.at);
+        setStatus('running', event.text === 'executing' ? '正在做' : '准备中', state.runStart);
+      }
+      break;
+    case 'run.started':
+      state.runStart = Date.now();
+      setStatus('running', '准备中', state.runStart);
+      break;
+    case 'text.delta':
+      setStatus('running', '正在做', state.runStart || Date.now());
+      streamBubble().textContent += event.text;
+      break;
+    case 'tool.started':
+    case 'tool.finished':
+      onTool(event);
+      break;
+    case 'approval.pending': {
+      const box = toolsBox();
+      const row = el('div', 'row pending');
+      row.appendChild(el('span', 'name', event.text || '等你批'));
+      box.appendChild(row);
+      setStatus('running', '等你批', state.runStart || Date.now());
+      break;
+    }
+    case 'run.finished': {
+      const bubble = $('log').querySelector('.turn.assistant.streaming');
+      if (bubble) {
+        if (event.text) bubble.querySelector('.body').textContent = event.text;
+        bubble.classList.remove('streaming');
+      }
+      const box = $('log').querySelector('.tools.running');
+      if (box) {
+        box.classList.remove('running');
+        box.open = false;
+        box.querySelector('summary').textContent = '工具调用 · ' + box.querySelectorAll('.row').length + ' 次';
+      }
+      setStatus('idle', '空闲');
+      reloadHistory();
+      break;
+    }
+    case 'run.failed':
+      setStatus('error', '失败了');
+      addTurn('assistant', '这一轮失败了：' + (event.text || '原因不明'));
+      break;
+  }
+}
+
+async function loadSessions() {
+  const res = await fetch('/api/sessions?limit=20', { headers: headers() });
+  if (!res.ok) return;
+  const page = await res.json();
+  const select = $('sessions');
+  select.innerHTML = '';
+  page.sessions.forEach((session) => {
+    const option = el('option', '', (session.title || '(无题)') + ' · ' + session.id.slice(-12));
+    option.value = session.id;
+    select.appendChild(option);
+  });
+  if (page.sessions.length && !state.sessionId) {
+    state.sessionId = page.sessions[0].id;
+    select.value = state.sessionId;
+  }
+}
+
+async function reloadHistory() {
+  if (!state.sessionId) return;
+  const res = await fetch('/api/sessions/' + state.sessionId + '/messages?limit=30', { headers: headers() });
+  if (!res.ok) return;
+  const view = await res.json();
+  $('log').innerHTML = '';
+  view.turns.forEach((turn) => addTurn(turn.role, turn.text));
+}
+
+async function send() {
+  const text = $('text').value.trim();
+  if (!text) return;
+  $('text').value = '';
+  addTurn('user', text);
+  const res = await fetch('/api/chat/send', { method: 'POST', headers: headers(), body: JSON.stringify({ text }) });
+  if (res.status === 409) { addTurn('assistant', '这个会话还有一轮在跑，等它结束或者先点停。'); return; }
+  if (!res.ok) { addTurn('assistant', '提交失败：HTTP ' + res.status); }
+}
+
+async function abort() {
+  const res = await fetch('/api/chat/abort', { method: 'POST', headers: headers() });
+  if (res.status === 404) { addTurn('assistant', '这一轮已经结束了。'); }
+}
+
+$('send').onclick = send;
+$('text').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+$('abort').onclick = abort;
+$('sessions').onchange = (e) => { state.sessionId = e.target.value; reloadHistory(); };
+
+(async function start() {
+  const params = new URLSearchParams(location.search);
+  state.chat = params.get('chat') || 'demo';
+  state.user = params.get('user') || 'demo';
+  $('chat').value = state.chat;
+  $('user').value = state.user;
+  $('chat').onchange = () => { state.chat = $('chat').value; state.sessionId = null; loadSessions().then(reloadHistory); };
+  $('user').onchange = () => { state.user = $('user').value; state.sessionId = null; loadSessions().then(reloadHistory); };
+  await loadSessions();
+  await reloadHistory();
+  subscribe();
+  pollQuestions();
+})();
+</script>
+</body>
+</html>

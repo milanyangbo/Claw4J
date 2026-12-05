@@ -3,6 +3,7 @@ package io.github.claw4j.agent;
 import io.github.claw4j.agent.advisor.AdvisorOrder;
 import io.github.claw4j.agent.advisor.AgentContextAdvisor;
 import io.github.claw4j.agent.advisor.PiiRedactionAdvisor;
+import io.github.claw4j.agent.advisor.SandboxPromptSection;
 import io.github.claw4j.governance.approval.ApprovalProperties;
 import io.github.claw4j.governance.approval.ApprovalRequiredToolCallback;
 import io.github.claw4j.governance.approval.ApprovalRequiredTools;
@@ -13,6 +14,7 @@ import io.github.claw4j.agent.channel.ConversationDelivery;
 import io.github.claw4j.model.config.ModelConfiguration;
 import io.github.claw4j.model.config.ModelProperties;
 import io.github.claw4j.agent.observability.MeteredToolCallback;
+import io.github.claw4j.agent.observability.ToolEventObservationHandler;
 import io.github.claw4j.observability.MeteredToolIndex;
 import io.github.claw4j.tool.untrusted.UntrustedToolCallback;
 import io.github.claw4j.agent.persona.AgentProperties;
@@ -29,6 +31,7 @@ import io.github.claw4j.model.routing.ModelRoles;
 import io.github.claw4j.toolaccess.ToolsProperties;
 import io.github.claw4j.agent.turn.ChatClientAgentPort;
 import io.github.claw4j.agent.turn.ConversationLane;
+import io.github.claw4j.exec.ExecProperties;
 import io.github.claw4j.exec.sandbox.SandboxProperties;
 import io.github.claw4j.tool.ToolCatalog;
 import io.github.claw4j.domain.port.AgentPort;
@@ -37,10 +40,12 @@ import io.github.claw4j.domain.principal.ToolPolicyContext;
 import io.github.claw4j.domain.principal.ToolPolicyPipeline;
 import io.github.claw4j.domain.principal.ToolProfile;
 import io.github.claw4j.domain.principal.ToolTier;
+import io.github.claw4j.domain.turn.TurnEventSink;
 import io.github.claw4j.domain.principal.ToolTierRegistry;
 import io.github.claw4j.persona.Persona;
 import io.github.claw4j.persona.PersonaCatalog;
 import io.github.claw4j.persona.PromptComposition;
+import io.github.claw4j.persona.PromptSection;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
@@ -57,6 +62,7 @@ import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.toolsearch.ToolIndex;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -123,10 +129,75 @@ public class AgentAutoConfiguration {
      * @return 人设与口径的拼装 Advisor
      */
     @Bean
-    public AgentContextAdvisor agentContextAdvisor(PersonaCatalog.Catalog personas, AgentProperties agent) {
+    public AgentContextAdvisor agentContextAdvisor(PersonaCatalog.Catalog personas, AgentProperties agent,
+                                                   ObjectProvider<SandboxProperties> sandbox,
+                                                   ObjectProvider<ExecProperties> exec) {
+        // 沙箱开着时多一段"你在容器里、工作区是容器的工作目录"。要不要附带白名单的形状，看执行配置。
+        // 加在这里而不是写进 house-rules.md：那句话只在沙箱开着时成立，写死之后关掉沙箱的部署
+        // 也会被告知"你在容器里"，模型就会去容器路径找本该在宿主上的文件。
+        List<PromptSection> sections = new ArrayList<>(personas.sections());
+        SandboxPromptSection.of(sandbox.getIfAvailable(), exec.getIfAvailable()).ifPresent(sections::add);
         // Clock 必须带时区：容器里默认通常是 UTC，晚上八点之后"今天"在模型那里是明天。
-        return new AgentContextAdvisor(personas.selected(), personas.sections(), personas.glossary(),
+        return new AgentContextAdvisor(personas.selected(), sections, personas.glossary(),
                 Clock.system(agent.zone()));
+    }
+
+    /**
+     * 工具执行变成会话事件（{@code tool.started} / {@code tool.finished}）。
+     *
+     * <p>消费的是 Spring AI 在 {@code DefaultToolCallingManager} 里自己开的那条 {@code spring.ai.tool}
+     * 观测，所以不包 {@code ToolCallback}、不碰工具执行；页面上那些"它在用什么"的卡片全靠它。
+     *
+     * <p>总线的实现（{@code ChatEventBus}）在通道模块、比这一层后装配，所以这里收的是
+     * {@link ObjectProvider}，发的时候才取——取不到就当没人看，什么都不发生。
+     *
+     * @param sinks 会话事件沉口，可能不存在（只起了 Agent 没起通道的部署）
+     * @return 这个 handler
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ToolEventObservationHandler toolEventObservationHandler(ObjectProvider<TurnEventSink> sinks) {
+        return new ToolEventObservationHandler((chatId, type, text, executionId) -> {
+            TurnEventSink sink = sinks.getIfAvailable();
+            if (sink != null) {
+                sink.emit(chatId, type, text, executionId);
+            }
+        });
+    }
+
+    /**
+     * 等单例全部就绪再把 handler 挂到观测注册表上。
+     *
+     * <p><b>不能</b>在 {@link #toolEventObservationHandler} 里直接挂：那样这个 bean 构造期就要
+     * {@code ObservationRegistry}，而注册表自己也在建，Spring 会判成循环依赖（app 模块 26 条上下文
+     * 用例一起红过）。{@link SmartInitializingSingleton} 跑在单例都就绪之后，那时取是安全的。
+     *
+     * <p>没有注册表时留一句 WARN：没有它，页面上"永远没有工具卡片"与"这一轮本来就没调工具"
+     * 长得一模一样。
+     *
+     * @param handler 要挂的 handler
+     * @param observations 观测注册表，可能不存在
+     * @param sinks 只用来判断"有没有人在收"，好决定 WARN 要不要打
+     * @return 挂钩动作
+     */
+    @Bean
+    public SmartInitializingSingleton toolEventsOnObservationRegistry(ToolEventObservationHandler handler,
+                                                                    ObjectProvider<ObservationRegistry> observations,
+                                                                    ObjectProvider<TurnEventSink> sinks) {
+        return () -> {
+            if (sinks.getIfAvailable() == null) {
+                log.debug("没有会话事件沉口，工具事件不会发");
+                return;
+            }
+            ObservationRegistry registry = observations.getIfAvailable();
+            if (registry == null || registry.isNoop()) {
+                log.warn("没有观测注册表，工具事件发不出来：页面上会只有正文、没有工具卡片");
+                return;
+            }
+            handler.attachTo(registry);
+            registry.observationConfig().observationHandler(handler);
+            log.debug("工具事件已挂到观测注册表：{}", registry.getClass().getSimpleName());
+        };
     }
 
     /**

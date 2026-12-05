@@ -75,6 +75,35 @@ public class HttpChannelAutoConfiguration {
     }
 
     /**
+     * 会话事件总线。进程内的，不落库（ADR-0072 裁决一：消息只有 {@code ai_session_event} 一份）。
+     *
+     * <p>做成 bean 而不是控制器自己 new：Agent 侧的工具事件也要往这里发，两边得是同一个实例。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ChatEventBus chatEventBus() {
+        return new ChatEventBus();
+    }
+
+    /**
+     * 提交与观察分开的那三个端点（{@code /send}、{@code /events}、{@code /abort}）。
+     *
+     * @param channel 通道
+     * @param bus 会话事件总线
+     * @param principalResolver 认人
+     * @param properties 订阅超时（与流式共用一个数）
+     * @return 事件流的入口
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ChatTurnController chatTurnController(HttpChatChannel channel,
+                                                 ChatEventBus bus,
+                                                 HttpPrincipalResolver principalResolver,
+                                                 HttpChannelProperties properties) {
+        return new ChatTurnController(channel, bus, principalResolver, properties);
+    }
+
+    /**
      * 对话入口。{@code questions} 走 {@code ObjectProvider}：没有提问设施（{@code claw4j.tools.ask.enabled=false}）
      * 时 {@code /questions} 与 {@code /answer} 仍在，只是永远"没人在等"——端点凭空消失比空表难查。
      *

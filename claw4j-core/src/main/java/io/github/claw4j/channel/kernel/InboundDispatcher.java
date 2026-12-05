@@ -437,23 +437,42 @@ public class InboundDispatcher {
         if (principal.isEmpty()) {
             return false;
         }
-        boolean consumed;
+        QuestionGate.AnswerResult result;
         try {
-            consumed = questions.answer(channel, conversationId, principal.get(), event.text());
+            result = questions.answer(channel, conversationId, principal.get(), event.text());
         }
         catch (RuntimeException error) {
             log.warn("答复处理失败，这句按普通消息继续：eventId={} {}", eventId, error.toString());
             return false;
         }
-        if (!consumed) {
+        if (!result.consumed()) {
             return false;
         }
-        log.info("这句话回答了一个待答问题：eventId={} user={} conversationId={}",
-                eventId, principal.get().userId(), conversationId);
+        log.info("这句话回答了一个待答问题：eventId={} user={} conversationId={} 结果={}",
+                eventId, principal.get().userId(), conversationId, result.verdict());
         // 回一句"收到"：那一轮拿到答案之后还要跑一会儿，中间不说话的话，用户看到的是
         // "我答了、它没动"。失败只记日志，答案早就交到那一轮手里了。
-        sendWithoutBlocking(conversationId, ANSWER_RECEIVED_REPLY);
+        // 格式拆不开时回的是"差在哪、该怎么答"：这类句子也被消费掉了（不再开新一轮），
+        // 但它没被当成答案，回"收到你的回答"就是骗人（ADR-0074）。
+        sendWithoutBlocking(conversationId, result.verdict() == QuestionGate.Verdict.MALFORMED
+                ? malformedReply(result.note())
+                : ANSWER_RECEIVED_REPLY);
         return true;
+    }
+
+    /**
+     * 答复拆不开时回的一句。
+     *
+     * <p>直接用登记表给的那句（"这轮有 4 个问题，答复只拆出 3 段…"）：只说"格式不对"
+     * 等于让人再猜一次该怎么改。
+     *
+     * @param note 登记表给的说明，可能为 {@code null}
+     * @return 回给用户的那句话
+     */
+    static String malformedReply(String note) {
+        return note == null || note.isBlank()
+                ? "这句没法当成答复：请按问题数量逐行回答，一题一行。"
+                : note;
     }
 
     /**
