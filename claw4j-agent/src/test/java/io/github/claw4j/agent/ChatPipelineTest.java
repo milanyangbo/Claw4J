@@ -207,7 +207,8 @@ class ChatPipelineTest {
                 .toList();
         assertThat(toolMessages).as("模型拿到的是一条工具结果，不是异常").hasSize(1);
         assertThat(toolMessages.get(0).getResponses().get(0).responseData())
-                .contains("不在这一轮的工具清单里");
+                .contains("不在这一轮的工具清单里")
+                .contains("名字要以本轮工具定义为准");
     }
 
     @Test
@@ -248,27 +249,28 @@ class ChatPipelineTest {
     }
 
     @Test
-    @DisplayName("三个工具轮着要也受总数上限约束：单个没超，总数照样截断")
+    @DisplayName("多个工具轮着要也受总数上限约束：单个没超，总数照样截断")
     void totalBudgetStopsAcrossDifferentTools() {
-        RecordingTool first = new RecordingTool("first", "1");
-        RecordingTool second = new RecordingTool("second", "2");
-        RecordingTool third = new RecordingTool("third", "3");
+        // 工具数要够多，否则先撞的是单工具上限：3 个工具 × 40 = 120 < 总数 150，
+        // 这条用例就变成在验单工具上限了。5 个工具 × 30 才让总数成为先到的那条线。
+        int tools = 5;
+        List<RecordingTool> recording = new ArrayList<>();
+        for (int i = 0; i < tools; i++) {
+            recording.add(new RecordingTool("t" + i, String.valueOf(i)));
+        }
         AtomicInteger turn = new AtomicInteger();
         FixedChatModel model = new FixedChatModel(
-                prompt -> switch (turn.getAndIncrement() % 3) {
-                    case 0 -> requestTool("first", "{}");
-                    case 1 -> requestTool("second", "{}");
-                    default -> requestTool("third", "{}");
-                },
+                prompt -> requestTool("t" + (turn.getAndIncrement() % tools), "{}"),
                 List.of());
 
-        port(model, List.of(first, second, third)).reply(message("chat-5", "轮着查"));
+        port(model, List.copyOf(recording)).reply(message("chat-5", "轮着查"));
 
-        int executed = first.calls() + second.calls() + third.calls();
-        assertThat(executed).isEqualTo(ToolCallBudget.MAX_TOTAL_CALLS);
-        assertThat(first.calls()).isLessThanOrEqualTo(ToolCallBudget.MAX_CALLS_PER_TOOL);
-        assertThat(second.calls()).isLessThanOrEqualTo(ToolCallBudget.MAX_CALLS_PER_TOOL);
-        assertThat(third.calls()).isLessThanOrEqualTo(ToolCallBudget.MAX_CALLS_PER_TOOL);
+        int executed = recording.stream().mapToInt(RecordingTool::calls).sum();
+        assertThat(executed)
+                .as("撞的是总数上限，不是单个工具那条线")
+                .isEqualTo(ToolCallBudget.MAX_TOTAL_CALLS);
+        assertThat(recording).allSatisfy(tool -> assertThat(tool.calls())
+                .isLessThanOrEqualTo(ToolCallBudget.MAX_CALLS_PER_TOOL));
     }
 
     /**
@@ -374,34 +376,57 @@ class ChatPipelineTest {
                 .defaultToolCallbacks(querySales)
                 .build();
 
-        String answer = new ChatClientAgentPort(chat)
-                .reply(new InboundMessage(
-                        new Principal("u-1"),
-                        "chat-real",
-                        "上周华东区成交额是多少？请调用 querySales 查一下，按 sum(order_item.amount) 算，"
-                                + "只算未取消的订单。"))
-                .text();
+        // 真模型不保证每一次都翻得全：同一条提示词，它有时给 `sum(...) where 上周`，有时只给
+        // `sum(...) from order_item`（把"上周"丢掉，等于把全表当成了上周）。判据不动，按 ADR-0011
+        // 的三招之一给**有限重试**——最多两次，第三次仍然漏时间窗才红，那才是真错。
+        AssertionError last = null;
+        for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
+            executedSql.clear();
+            String answer = new ChatClientAgentPort(chat)
+                    .reply(new InboundMessage(
+                            new Principal("u-1"),
+                            "chat-real",
+                            "上周华东区成交额是多少？请调用 querySales 查一下，按 sum(order_item.amount) 算，"
+                                    + "只算未取消的订单。"))
+                    .text();
+            try {
+                assertThat(executedSql)
+                        .as("模型没有调用 querySales：自然语言没有被翻成工具调用")
+                        .isNotEmpty();
+                assertTranslated(executedSql.getFirst());
+                assertThat(answer).isNotBlank();
+                return;
+            } catch (AssertionError e) {
+                last = e;
+            }
+        }
+        throw last;
+    }
 
-        assertThat(executedSql)
-                .as("模型没有调用 querySales：自然语言没有被翻成工具调用")
-                .isNotEmpty();
-        // 判据只认「翻译发生了」，不认某一种 SQL 写法。
-        //
-        // 「上周」在这个模型上有好几种同样正确的落地：`now() - interval '7 days'`、
-        // `date_trunc('week', current_date) - interval '7 days'`、直接写死两个日期字面量。
-        // 原先只认 interval，模型换一种写法这条就红——而它红的时候代码一行没改。
-        // 现在按语义等价类判：聚合口径 + 任意一种时间窗痕迹，漏掉时间窗仍然会红（那才是真错）。
-        // 不断言 sales_order / east 这类业务 schema 的写法——那是借了示例销售工具的描述，
-        // 而一个验链路装配的用例，不该由某份业务表的结构决定它红不红。
-        String sql = executedSql.getFirst().toLowerCase();
-        assertThat(sql)
-                .as("中文里的‘成交额’没有被翻成聚合；实际 SQL：%s", executedSql.getFirst())
+    /** ADR-0011：真模型用例的有限重试上限（第 1 次 + 2 次重试）。 */
+    private static final int ATTEMPTS = 3;
+
+    /**
+     * 判"这一句中文真的被翻成了查询"。
+     *
+     * <p>判据只认「翻译发生了」，不认某一种 SQL 写法。「上周」在这个模型上有好几种同样正确的落地：
+     * `now() - interval '7 days'`、`date_trunc('week', current_date) - interval '7 days'`、直接写死
+     * 两个日期字面量。原先只认 interval，模型换一种写法这条就红——而它红的时候代码一行没改。
+     *
+     * <p>现在按语义等价类判：聚合口径 + 任意一种时间窗痕迹，漏掉时间窗仍然会红（那才是真错）。
+     * 不断言 sales_order / east 这类业务 schema 的写法——那是借了示例销售工具的描述，而一个验链路
+     * 装配的用例，不该由某份业务表的结构决定它红不红。
+     *
+     * @param sql 模型交给工具的那条 SQL，原样
+     */
+    private static void assertTranslated(String sql) {
+        String lower = sql.toLowerCase();
+        assertThat(lower)
+                .as("中文里的‘成交额’没有被翻成聚合；实际 SQL：%s", sql)
                 .containsPattern("sum\\s*\\(");
-        assertThat(sql)
-                .as("中文里的‘上周’没有被翻成时间窗（缺时间条件就是把全表当成了上周）；实际 SQL：%s",
-                        executedSql.getFirst())
+        assertThat(lower)
+                .as("中文里的‘上周’没有被翻成时间窗（缺时间条件就是把全表当成了上周）；实际 SQL：%s", sql)
                 .containsPattern("interval|date_trunc|current_date|now\\s*\\(|between|'20\\d\\d-");
-        assertThat(answer).isNotBlank();
     }
 
     // ---------------------------------------------------------------- run（A01）
