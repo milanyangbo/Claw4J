@@ -1076,10 +1076,17 @@ function handle(event) {
         box.querySelector('summary').textContent = '工具调用 · ' + box.querySelectorAll('.row').length + ' 次';
       }
       const took = state.runStart ? Date.now() - state.runStart : 0;
+      // 本页看着跑完的轮次，正文是攒在气泡里的，`event.text` 收尾那一帧本来就是空串。
+      // 所以"有没有说话"要读气泡：空白就是这一轮什么都没说，别再写"答完了"报告一个不存在的回答。
+      // 别处发起的轮次不这么判——本页没参与过程，正文在历史里，说"没有产出"就是冤枉它。
+      const foreign = state.foreign;
+      const said = bubble && bubble.querySelector('.body')
+        ? bubble.querySelector('.body').textContent.replace(/\s/g, '')
+        : '';
       setRunning(false);
       // 一轮结束不是"空闲"，是轮到人说话了。写成"空闲"的话，刚看着它停下来的人
       // 分不出"答完了"和"卡住了"——而这个页面最不该让人猜的就是这一件事。
-      setStatus('idle', '答完了，等你');
+      setStatus('idle', foreign || said ? '答完了，等你' : '这一轮没有产出');
       closeAsk();
       closeThinking();
       // 审批不随这一轮结束：它落库了，还在等人。刷新一次列表，批过的自然消失。

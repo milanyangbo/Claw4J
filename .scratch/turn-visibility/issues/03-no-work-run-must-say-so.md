@@ -26,15 +26,29 @@
 `error_code` 是为失败准备的闭合词表，`reason_code` 与 `message_outcome` 两列至今只被消息投递用过
 （本库全空）。
 
+### 查代码之后的修正（2026-12-06 22:20）
+
+票面初稿写的是"收尾时数三个计数：模型调用次数、正文字符、工具行数"，**那不成立**：
+`TurnRecorder` 与 `ChatClientAgentPort` 的收尾处看不到工具循环（`TurnRecorder#closeTurn` 的注释
+原话是"这一层看不到工具循环里调了什么，猜一个填上去比留空更糟"）。能拿到的事实只有两个：
+正文串、以及 `lastResponse`（这一轮有没有拿到任何模型响应）。
+
+另外两条随之简化：
+
+- **事件流那条不用做**：`ChatTurnController:197` 发的 `run.finished` 带的就是收尾帧的正文，
+  空回答本来就是空串——前端早就能分辨，缺的是后端没在**审计**里说。
+- 已有的 `claw4j.answer.empty` 计数器（`recordEmptyAnswer`）已经在数"回答 trim 后为空"，
+  但它是指标、不分"有没有响应"，也没进审计。
+
 ## 做什么
 
-1. run 收尾时把三个已有的**事实**记下来：模型调用次数、产出正文字符数、工具行数。
-   不引入推断，三个都是当场能数的。
-2. 三个都是 0 时，在 `agent.run.finished` 那一行的 `reason_code` 上写 `no_work`。
-   这一列已存在、没有 check 约束，不需要迁移。
-3. 同一个判断下，事件流里 `run.finished` 的 `text` 给一句「这一轮没有可继续的事情」，
-   不留给空串——空串在前端与"说完了"同形。
-4. 页面：`run.finished` 没有正文时，状态条写「这一轮没有产出」，不要沿用「答完了，等你」。
+1. 收尾时判一次"这一轮有没有产出"：正文为空 **且** `lastResponse == null`（连一次模型响应都没拿到）。
+   两个都是当场能数的事实，不引入推断。
+2. 成立时，在 `agent.run.finished` 那一行的 `reason_code` 上写 `no_output`。
+   这一列已存在、没有 check 约束，不需要迁移；取值目前只有这一个，
+   语义写进列注释：**用户看不到任何产出**——工具执行不算产出，因为它没有回到用户面前。
+3. 页面：`run.finished` 没有正文时，状态条写「这一轮没有产出」，不要沿用「答完了，等你」。
+   注意"没有正文"要判 `event.text.trim()`，不是判 falsy——框架给命令回执时也可能只有空白。
 
 ## 不做什么
 
@@ -50,18 +64,24 @@
 
 | 判什么行为 | 用例 | 先红的样子 | 状态 |
 | --- | --- | --- | --- |
-| 空转的 run 在审计上留 `reason_code=no_work` | `TurnRecorderTest#noWorkRunCarriesReasonCode` | 只有 `succeeded`，什么都没有 | ⏳ |
-| 调过模型的一轮不写这个字段 | `TurnRecorderTest#answeredRunHasNoReasonCode` | 每轮都写，字段变成噪声 | ⏳ |
-| 事件流里空转的正文是那句话，不是空串 | `ChatTurnControllerTest#noWorkRunSaysSo` | 空串，前端以为说完了 | ⏳ |
-| 页面：没有正文的收尾写"这一轮没有产出" | 页面手验（无头浏览器比对状态条文本） | 写成"答完了，等你" | ⏳ |
+| 没有产出的一轮在审计上留 `reason_code=no_output` | `TurnRecorderTest#noOutputRunCarriesReasonCode` | 只有 `succeeded`，什么都没有 | ⏳ |
+| 拿到过模型响应的一轮不写这个字段 | `TurnRecorderTest#answeredRunHasNoReasonCode` | 每轮都写，字段变成噪声 | ⏳ |
+| 页面：没有正文的收尾写"这一轮没有产出" | 页面手验（无头浏览器比对状态条文本） | 写成"答完了，等你" | ✅ |
+| 有正文的收尾仍然写"答完了，等你" | 同上（`?user=demo` 发一句普通问题） | 两种收尾都写成一样 | ✅ |
 
 ## 实现说明
 
 - `reason_code` 在同一张表上还有一个用法（消息投递的 `MessageAudit`）。两者按 `kind` 分开读：
   现成的 `AuditQuery` 过滤都带 kind/direction，不会串。新增写法要在列注释里点明这一点。
-- 三个计数都在 `TurnRecorder` 收尾那一处能数到，不需要往链路里加参数。
+- 判据只在收尾那一处算一次，不往链路里加参数：`closeTurn` 多带一个"有没有响应"的布尔即可。
+- 前端这条**不依赖后端**：空正文的 `run.finished` 现在就会到页面，先把它写对。
 
 ## 复核
 
-未开工。开的时候先跑一次上面那张表里的三条 SQL（`prompt_archive` 左连接、`tool_action` 计数），
-拿现场再确认一遍"空转"的判据还成立。
+2026-12-06 22:2x：前端那两条已落地并验过——临时页把两种收尾各摆一次，读到
+`这一轮没有产出` 与 `答完了，等你`。判据读的是气泡里的正文（收尾帧的 `event.text` 本来就是空串，
+不能用它判）；别处发起的轮次仍写"答完了，等你"，因为正文在历史里，不是没有。
+
+审计那条未开工，卡在一个决定上：`reason_code` 的取值在代码里是闭合枚举 `MessageReason`，
+目前只服务消息投递。加 `no_output` 就是往一个共享词表里加值，按仓库规矩要人来拍，
+不是顺手补的。
