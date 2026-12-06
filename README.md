@@ -120,6 +120,8 @@ curl -s -X POST http://localhost:8080/api/chat \
 
 健康检查在另一个端口：`curl -s localhost:9090/actuator/health`。国内拉不到官方镜像，在 `.env` 里设 `CLAW4J_POSTGRES_IMAGE` / `CLAW4J_REDIS_IMAGE` 换镜像站。起不来、或者跑起来之后行为不对，先翻 [README-QA.md](README-QA.md) 开头那张「按症状翻」的表。
 
+不想先配 key 也能看到网页界面：`python3 examples/demo/demo_page_mock.py`，然后开 `localhost:8099/demo/index.html?chat=web-1`。截出来的三张在 [演示](README-demonstration.md) 末尾。
+
 ## 接口与权限
 
 ### HTTP 接口
