@@ -143,8 +143,9 @@ public class SessionMemoryConfiguration implements DisposableBean {
      * <p>2.1 起它只做记忆：{@code before} 把历史拼进提示词，{@code after} 把这一轮的事件落库。
      * 压缩不再挂在这里，而是 {@link #sessionTurnAdvisor}（见那个方法的说明）。
      *
-     * <p>order 见 {@link AdvisorOrder#SESSION_MEMORY}：排在入站拦截之后、其余一切之前，
-     * 于是 {@code after} 它最后收尾——写进会话表的才是脱敏之后的文本。
+     * <p>order 见 {@link AdvisorOrder#SESSION_MEMORY}：**在工具循环里**，每轮各跑一次（ADR-0075）。
+     * 排在外层时落进去的只有"用户消息 + 最后一轮回答"，工具结果属于下一次请求，看不到——那正是
+     * "调用有、结果无"的成因。
      *
      * @param sessionService 会话服务
      * @return 记忆 Advisor

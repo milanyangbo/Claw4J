@@ -27,7 +27,9 @@ import java.time.Duration;
  * @param eventsToKeep  压缩时保留最近多少条事件不压，全压掉的话"刚才说的那件事"也会没。
  *                      口径与 OpenClaw 不同：它的 {@code keepRecentTokens} 是 20000 个
  *                      {@code token} 的预算（{@code docs/reference/session-management-compaction/compaction.md:116}），
- *                      这里是条数——{@code RecursiveSummarizationCompactionStrategy} 只收条数
+ *                      这里是条数——{@code WindowCompactionStrategy#lastEvents}，与框架
+ *                      {@code CompactionWindow.DEFAULT_WINDOW} 同值。它另有 {@code lastTurns} 与
+ *                      {@code tokenBudget} 两种窗口，口径要换得先量一次压缩边界
  * @param cleanupInterval 过期会话的清理间隔。本类不读它，读它的是 {@link SessionExpirySweep} 上
  *                      {@code @Scheduled} 的占位符原文；它出现在这里只为了在绑定期把坏值挡下来——
  *                      {@code PT0S} 会让 {@code fixedDelay} 变成 0，清理任务退化成热循环打库。
@@ -49,12 +51,30 @@ public record SessionMemoryProperties(String schema, int poolSize,
     public static final int DEFAULT_EVENTS_TO_KEEP = 20;
 
     /**
-     * 保留窗口的下限。{@code RecursiveSummarizationCompactionStrategy} 的 {@code overlapSize}
-     * 默认 2 且必须小于保留条数，所以配成 1 或 2 会让 {@code build()} 抛异常。
-     * 在这里兜住，报错说的是"claw4j.advisor.session.events-to-keep 太小"，而不是框架那句
+     * 保留窗口的下限。{@code WindowCompactionStrategy} 的 {@code overlapSize} 默认 2 且必须
+     * 小于保留条数，所以配成 1 或 2 会让 {@code build()} 抛异常。在绑定期就拒掉，报错说的是
+     * "claw4j.advisor.session.events-to-keep 不能小于 3"，而不是框架那句
      * "overlapSize (2) must be less than maxEventsToKeep (2)"。
      */
     public static final int MIN_EVENTS_TO_KEEP = 3;
+
+    /**
+     * 保留窗口配小了是启动失败，不是夹到 {@link #MIN_EVENTS_TO_KEEP}。
+     *
+     * <p>夹逼的代价在这里格外隐蔽：配 2 的部署以为自己只留两条，实际留三条，压缩边界
+     * 与摘要报价全对不上，而日志里没有任何一行说"你的配置被改过了"。
+     */
+    private static int eventsToKeepOrFail(int configured) {
+        if (configured <= 0) {
+            return DEFAULT_EVENTS_TO_KEEP;
+        }
+        if (configured < MIN_EVENTS_TO_KEEP) {
+            throw new IllegalArgumentException(
+                    "claw4j.advisor.session.events-to-keep 不能小于 " + MIN_EVENTS_TO_KEEP
+                            + "（配的是 " + configured + "）：压缩策略的 overlapSize 默认 2 且必须小于保留条数");
+        }
+        return configured;
+    }
 
     /** 与 {@code SessionCleanup} 占位符里的 {@code PT1H} 同一个数：那边是"没配时的兜底"，这里是"归一后的值"。 */
     public static final Duration DEFAULT_CLEANUP_INTERVAL = Duration.ofHours(1);
@@ -65,7 +85,7 @@ public record SessionMemoryProperties(String schema, int poolSize,
         contextWindow = contextWindow <= 0 ? DEFAULT_CONTEXT_WINDOW : contextWindow;
         // 1.0 与 0 一样是错的：等于"永远压"或者"窗口满了才压"，两种都退化成没有压缩。
         triggerRatio = (triggerRatio <= 0 || triggerRatio >= 1) ? DEFAULT_TRIGGER_RATIO : triggerRatio;
-        eventsToKeep = eventsToKeep <= 0 ? DEFAULT_EVENTS_TO_KEEP : Math.max(eventsToKeep, MIN_EVENTS_TO_KEEP);
+        eventsToKeep = eventsToKeepOrFail(eventsToKeep);
         // 这一项不能归一，只能拒绝：调度器读的是占位符里的原文，这里悄悄改成 1 小时
         // 并不会改变它拿到的值，只会让"配置写的是 0"这件事查不出来。
         if (cleanupInterval == null) {

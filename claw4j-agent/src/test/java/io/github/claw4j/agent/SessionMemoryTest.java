@@ -30,6 +30,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -77,6 +78,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -559,6 +561,36 @@ class SessionMemoryTest {
                 .contains("窗口 65536 token", "到 32768 触发");
     }
 
+    @Test
+    @DisplayName("保留窗口配到下限以下：启动失败并点名配置键，不静默夹到 3")
+    void eventsToKeepBelowTheFloorFailsAtStartup() {
+        assertThatThrownBy(() -> new SessionMemoryProperties(null, 0, 0, 0.5, 2, null))
+                .as("夹逼会让「配了 2」的部署实际留 3 条，压缩边界与摘要报价全对不上，"
+                        + "而日志里没有一行说配置被改过")
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("claw4j.advisor.session.events-to-keep")
+                .hasMessageContaining("不能小于 3");
+
+        new ApplicationContextRunner()
+                .withUserConfiguration(MemoryOnly.class)
+                .withPropertyValues("claw4j.advisor.session.events-to-keep=2")
+                .run(context -> {
+                    assertThat(context)
+                            .as("绑定阶段就失败，不是第一次压缩时才由框架的 build() 抛")
+                            .hasFailed();
+                    assertThat(context.getStartupFailure())
+                            .as("报错要点名这个键，否则看到的是框架那句 overlapSize 的比较")
+                            .hasStackTraceContaining("claw4j.advisor.session.events-to-keep");
+                });
+
+        new ApplicationContextRunner()
+                .withUserConfiguration(MemoryOnly.class)
+                .withPropertyValues("claw4j.advisor.session.events-to-keep=3")
+                .run(context -> assertThat(context.getBean(SessionMemoryProperties.class).eventsToKeep())
+                        .as("等于下限是合法值：拒的是小于，不是小于等于")
+                        .isEqualTo(3));
+    }
+
     /** 只装会话属性，不装整套会话装配：这条用例问的是"键绑在哪一层"，不是"记忆能不能跑"。 */
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties(SessionMemoryProperties.class)
@@ -632,6 +664,97 @@ class SessionMemoryTest {
                 });
     }
 
+    @Test
+    @DisplayName("工具结果落进会话日志：调用在前、结果在后（ADR-0075）")
+    void toolResultIsStoredWhenTheLoopCompletes() {
+        MapSessionService sessions = new MapSessionService();
+        RecordingTool tool = new RecordingTool("readLedger", "台账最后一行：2026-10，差异 860.00");
+        AtomicInteger modelCalls = new AtomicInteger();
+        FixedChatModel model = new FixedChatModel(prompt -> modelCalls.getAndIncrement() == 0
+                ? ChatPipelineTest.requestTool("readLedger", "{}")
+                : ChatPipelineTest.answer("最后一行是 2026-10，差 860.00"));
+
+        ChatClient chat = ChatPipelineTest.clientBuilder(model)
+                .defaultToolCallbacks(tool)
+                .defaultAdvisors(SessionMemoryAdvisor.builder(sessions).build())
+                .build();
+        String answered = ChatClientAgentPort.builder(chat).build()
+                .reply(message("chat-tool", "台账最后一次对账是哪个月？"))
+                .text();
+
+        assertThat(answered).isEqualTo("最后一行是 2026-10，差 860.00");
+        String sessionId = sessions.createdIds().getFirst();
+        List<SessionEvent> events = sessions.getEvents(sessionId, EventFilter.all());
+
+        int callAt = indexOfAssistantWithToolCalls(events);
+        int resultAt = indexOfToolResponse(events);
+        assertThat(callAt)
+                .as("带 tool_call 的助手消息要先落：排在外层时它靠响应能进，结果进不了")
+                .isNotNegative();
+        assertThat(resultAt)
+                .as("工具结果必须落库——它属于下一次请求，只有记忆在循环里才看得到")
+                .isNotNegative();
+        assertThat(resultAt)
+                .as("顺序反了的话读侧会把它当孤儿（没有对应的调用）丢掉")
+                .isGreaterThan(callAt);
+
+        org.springframework.ai.chat.messages.ToolResponseMessage stored = (org.springframework.ai.chat.messages.ToolResponseMessage) events
+                .get(resultAt).getMessage();
+        assertThat(stored.getResponses())
+                .as("落的是工具真实返回，不是 No result was recorded 那句占位符")
+                .anySatisfy(response -> assertThat(response.responseData()).contains("860.00"));
+    }
+
+    @Test
+    @DisplayName("回答按原文入库，脱敏只在出口（ADR-0075 撤掉「入库前打码」）")
+    void assistantAnswerIsStoredVerbatim() {
+        MapSessionService sessions = new MapSessionService();
+        String answer = "客户尾号 5678 的退款 1,280.00 已登记，另外两笔 400.00 与 256.00 待客户确认";
+        FixedChatModel model = new FixedChatModel(prompt -> ChatPipelineTest.answer(answer));
+
+        ChatClient chat = ChatPipelineTest.clientBuilder(model)
+                .defaultAdvisors(SessionMemoryAdvisor.builder(sessions).build())
+                .build();
+        String answered = ChatClientAgentPort.builder(chat).build()
+                .reply(message("chat-verbatim", "这一单怎么处理？"))
+                .text();
+
+        assertThat(answered).isEqualTo(answer);
+        List<SessionEvent> events = sessions.getEvents(sessions.createdIds().getFirst(),
+                EventFilter.all());
+        String stored = events.stream()
+                .map(SessionEvent::getMessage)
+                .filter(AssistantMessage.class::isInstance)
+                .map(AssistantMessage.class::cast)
+                .map(AssistantMessage::getText)
+                .filter(text -> text != null && !text.isBlank())
+                .findFirst()
+                .orElse("");
+
+        assertThat(stored)
+                .as("库里的回答要与模型产出逐字相同：写入前任何变换都会让 PromptHistory 的内容比对"
+                        + "认不出重叠，下一轮把整段历史再拼一遍")
+                .isEqualTo(answer);
+    }
+
+    private static int indexOfAssistantWithToolCalls(List<SessionEvent> events) {
+        for (int i = 0; i < events.size(); i++) {
+            if (events.get(i).getMessage() instanceof AssistantMessage assistant && assistant.hasToolCalls()) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static int indexOfToolResponse(List<SessionEvent> events) {
+        for (int i = 0; i < events.size(); i++) {
+            if (events.get(i).getMessage() instanceof org.springframework.ai.chat.messages.ToolResponseMessage) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     /** 只装那两个属性，不装整套会话装配：这条用例问的是"绑定会不会拒"，不是"记忆能不能跑"。 */
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties({SessionVisibilityProperties.class, ToolsProperties.class})
@@ -654,9 +777,8 @@ class SessionMemoryTest {
     private static ChatClientAgentPort port(ChatModel model, SessionService sessions,
                                             ConversationLane lane) {
         ChatClient chat = ChatPipelineTest.clientBuilder(model)
-                .defaultAdvisors(SessionMemoryAdvisor.builder(sessions)
-                        .order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE)
-                        .build())
+                // 默认 order：与生产一致，在工具循环里（ADR-0075）
+                .defaultAdvisors(SessionMemoryAdvisor.builder(sessions).build())
                 .build();
         return ChatClientAgentPort.builder(chat)
                 .lane(lane)

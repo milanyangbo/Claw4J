@@ -2,6 +2,7 @@ package io.github.claw4j.tool.untrusted;
 
 import io.github.claw4j.domain.untrusted.ExternalContent;
 import io.github.claw4j.domain.untrusted.Suspicion;
+import io.github.claw4j.text.CredentialScrubber;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -183,10 +184,13 @@ public final class UntrustedToolCallback implements ToolCallback {
         }
 
         private String clean(String result) {
-            if (result == null || result.isEmpty() || ExternalContent.isWrapped(result)) {
-                return result;
+            // 凭证先抹：包过边界的内容里也可能带着令牌，而这一层是所有工具唯一的共同出口
+            // （ADR-0075 裁决二）。抹在包装之前，边界标记本身不会被碰到。
+            String scrubbed = CredentialScrubber.scrub(result);
+            if (scrubbed == null || scrubbed.isEmpty() || ExternalContent.isWrapped(scrubbed)) {
+                return scrubbed;
             }
-            return ExternalContent.sanitize(result);
+            return ExternalContent.sanitize(scrubbed);
         }
     }
 }

@@ -220,6 +220,11 @@ claw4j:
       cleanup-interval: PT1H
       # 主模型的上下文窗口（token）。用到一半就开始压缩。换模型只改这一行。
       context-window: 65536
+      # 压缩时保留最近多少条事件不压（更早的折成一段摘要，原文仍可检索）。
+      # 20 是框架的默认值（CompactionWindow.DEFAULT_WINDOW），不是拍的。
+      # **按事件数算，一条 = 一条消息**：以前一轮 1–2 条，20 条约 10 轮；工具结果落库后一轮可能
+      # 4–9 条，20 条约 2–3 轮。要留更长就调大这个数，别去动压缩阈值。
+      events-to-keep: 20
 
     # ---- 长期记忆没有默认值：`claw4j.advisor.memory.directory` 配了才打开这一层 ----
     # 给了默认目录就等于默认打开，所以这里不写。本地那几行见 application-local.yml。

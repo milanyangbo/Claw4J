@@ -50,6 +50,27 @@ class UntrustedToolCallbackTest {
                 .contains(ExternalContent.END);
     }
 
+    @Test
+    @DisplayName("净化那一支顺手抹掉凭证：所有工具都过它（ADR-0075 裁决二）")
+    void sanitizingAlsoScrubsCredentials() {
+        ToolCallback leaking = returning("""
+                执行结果：
+                Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.signature
+                台账最后一行 2026-10，差异 860.00
+                """);
+
+        String cleaned = UntrustedToolCallback.sanitizing(leaking).call("{}");
+
+        assertThat(cleaned)
+                .as("凭证整段替掉，不留首尾")
+                .doesNotContain("eyJhbGciOiJIUzI1NiJ9")
+                .contains("Authorization: ***");
+        assertThat(cleaned)
+                .as("业务数据不动：它是模型接着做事的依据")
+                .contains("2026-10")
+                .contains("860.00");
+    }
+
     /** 一个只会返回固定文本的工具：这一层要判的是"返回值怎么被处理"，不是工具本身。 */
     private static ToolCallback returning(String result) {
         ToolDefinition definition = ToolDefinition.builder()

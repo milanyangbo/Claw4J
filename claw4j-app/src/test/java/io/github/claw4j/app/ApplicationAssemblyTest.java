@@ -1,6 +1,7 @@
 package io.github.claw4j.app;
 
 import io.github.claw4j.agent.AgentAutoConfiguration;
+import io.github.claw4j.agent.advisor.AdvisorOrder;
 import io.github.claw4j.observability.MeteredToolIndex;
 import io.github.claw4j.toolaccess.HybridToolIndex;
 import io.github.claw4j.toolaccess.NamespacedToolIndex;
@@ -337,6 +338,21 @@ class ApplicationAssemblyTest {
                 .as("框架默认是 0（官方文档里那个示例实现就是 return 0），比工具循环大——"
                         + "所以它看得到每次迭代真正发给模型的东西，也包括工具返回的原始数据行")
                 .isGreaterThan(ToolSearchToolCallingAdvisor.DEFAULT_ORDER);
+    }
+
+    @Test
+    @DisplayName("记忆 advisor 在工具循环里、轮次 advisor 在循环外：会话日志才有工具结果（ADR-0075）")
+    void memoryRunsInsideTheToolLoop() {
+        assertThat(AdvisorOrder.SESSION_MEMORY)
+                .as("排在循环外时，工具结果（它是下一次请求的一部分）永远进不了会话；"
+                        + "调用是响应的一部分，所以只剩半条轨迹")
+                .isGreaterThan(AdvisorOrder.TOOL_LOOP);
+        assertThat(AdvisorOrder.SESSION_TURN)
+                .as("一轮的边界（补占位符、压缩）必须一轮只做一次")
+                .isLessThan(AdvisorOrder.TOOL_LOOP);
+        assertThat(AdvisorOrder.SESSION_TURN)
+                .as("先摆好这一轮，再往里拼历史")
+                .isLessThan(AdvisorOrder.SESSION_MEMORY);
     }
 
     /**
