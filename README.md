@@ -87,6 +87,16 @@ Java `@Tool`、MCP server（stdio 或 HTTP）、Skill、子 Agent——对模型
 
 trace 与日志走 OTLP 的 HTTP 口（4318）。trace 里那份提示词只有头尾、中间省略；要看全文去提示词存档。指标不走 OTLP，走 `/actuator/prometheus`（9090，只绑本机）——"链路能看到、指标看不到"多半是查错了端口。
 
+**启动后一直刷导出失败，八成是 Langfuse。** 两个远端出口默认都开着：通用 OTLP 指 `localhost:4318`（compose 里的 jaeger，带 `local` profile 会一起拉起，通常起得来），Langfuse 指 `localhost:3000`。只要 `.env` 里填了 `LANGFUSE_PUBLIC_KEY` 与 `LANGFUSE_SECRET_KEY`，这条出口就会建——而很少有人本地跑着 Langfuse，于是每导一批就少一个连接，日志一路刷。请求不受影响，只是吵。
+
+三种处置，按要不要看 trace 选：
+
+- **想看**：`npx -y langfuse-lite serve`，它不校验 key，页面就在 3000。
+- **不想看、只留本机排障**：把这条关掉。注意 `local` profile 在 `application-local.yml` 里把 `enabled: true` 写死了，**`LANGFUSE_ENABLED` 盖不住它**——那个变量名的前缀是 `langfuse.enabled`，没到 `claw4j.observability` 这一层，而文件里的值又比 base 配置优先，占位符根本没机会展开。要么命令行 `--claw4j.observability.langfuse.enabled=false`，要么直接改 profile 文件。
+- **连 jaeger 都不想发**：再加上 `--claw4j.observability.endpoint=`（同样是命令行，别指望 `OTLP_ENDPOINT` 盖掉 profile），通用那条也不建。控制台那份想省日志再关 `CLAW4J_OBSERVABILITY_CONSOLE_SPANS=false`——本机排障最有用的是它，关之前想清楚。
+
+三个出口全关、`enabled` 还是 true 时，启动会留一条 WARN 说"观测已开但没有配出口"：不是错，只是提醒你现在没有任何 span 会出去。`OTLP_LOGS_ENDPOINT` 默认空，本来就不发 OTel 事件，不用管。
+
 ## 快速开始
 
 前置：**JDK 21**、**Docker**（数据库）、**python3**（示例 MCP server）、一个 `DEEPSEEK_API_KEY`。
@@ -197,7 +207,11 @@ curl -N -X POST http://localhost:8080/api/chat/stream \
 | `CLAW4J_TOOLS_PROFILE` | 否 | 工具画像，默认 `messaging`；要跑命令或改文件的部署显式升到 `coding` / `full` |
 | `CLAW4J_SESSION_VISIBILITY` | 否 | `recall_session` 能翻到哪些会话，默认 `all`；多用户部署改成 `self` |
 | `CLAW4J_RAG_ENABLED` / `CLAW4J_RAG_DIRECTORY` | 否 | 打开知识库；开了就必须配目录，否则启动失败 |
-| `CLAW4J_OBSERVABILITY_ENABLED` / `OTLP_ENDPOINT` | 否 | trace 导出，两个都要；指标仍走 actuator |
+| `CLAW4J_OBSERVABILITY_ENABLED` | 否 | 观测总开关，默认开；关了不只是不导出，日志里连 traceId 都没有 |
+| `OTLP_ENDPOINT` | 否 | 通用 trace 出口，默认 `http://localhost:4318`（jaeger）；留空则这条不建。`local` profile 里写死，要覆盖用命令行 |
+| `LANGFUSE_ENABLED` / `LANGFUSE_HOST` / `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | 否 | 第二条 trace 出口；两个 key 齐了才建，缺哪个启动日志点名。`local` profile 也写死了开关，同样得用命令行关 |
+| `OTLP_LOGS_ENDPOINT` | 否 | OTel 事件出口，默认空 = 不发（jaeger 的 `/v1/logs` 本来就是 404） |
+| `CLAW4J_OBSERVABILITY_CONSOLE_SPANS` / `CLAW4J_OBSERVABILITY_CAPTURE_CONTENT` | 否 | 前者每条 span 打一行控制台（默认开）；后者把提示词与工具入参写进 span，合规要求下关掉 |
 | `CLAW4J_CACHE_REDIS_URI` | 否 | 语义缓存地址，默认 `redis://127.0.0.1:6379` |
 
 `claw4j.*` 每个键的默认值与注意事项都写在 `application.yml` 里。最常改的几个：`claw4j.tools.profile`、`claw4j.tools.exec.*`、`claw4j.approval.*`、`claw4j.channel.*.users`、`claw4j.guard.sensitive-words-file`（词表在 `examples/guard/sensitive-words.txt`，一行一个词）、`claw4j.rag.*`，以及四个目录 `claw4j.{skills,subagents}.directory`、`claw4j.agent.directory`、`claw4j.rag.directory`。
