@@ -20,21 +20,18 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * 定时任务的持久化：建、认领、推进、记失败、停用（P04）。
+ * 定时任务的持久化：建、认领、推进、记失败、停用。
  *
- * <p>只有一个具体类，不预先开接口：表与它的读写方式是同一件事，另一种实现（内存版、别的库）
- * 现在没有需求。预先开接口只会让每个方法多一处要同步改的签名。
+ * <p>只有一个具体类，不预先开接口：表与它的读写方式是同一件事，另一种实现现在没有需求。
  *
  * <p>认领是一条语句：{@code update ... where id in (select ... for update skip locked) returning ...}。
- * 拆成先 select 再 update，两个实例会在两步之间读到同一批行，各自认为这条归自己了，
- * 于是同一条任务跑两遍。{@code skip locked} 让后来的那个跳过而不是等待：等待会把整轮扫描
- * 卡在别人的一次模型调用上。
+ * 拆成先 select 再 update，两个实例会在两步之间读到同一批行，各自认为这条归自己了，于是同一条任务跑两遍。
+ * {@code skip locked} 让后来的那个跳过而不是等待：等待会把整轮扫描卡在别人的一次模型调用上。
  *
- * <p>行锁管同一瞬间，租约管认领之后进程没了。只有行锁的话，进程崩溃后那条任务会一直躺在
- * 「已认领」里，直到 {@code claimed_until} 过期才可能被重新认领。
+ * <p>行锁管同一瞬间，租约管认领之后进程没了：只有行锁的话，进程崩溃后那条任务会一直躺在「已认领」里，直到
+ * {@code claimed_until} 过期才可能被重新认领。
  *
- * <p>推进到哪个时间点由调用方算（{@link #settle}）：下一次是几点取决于这一轮几点跑完，
- * 那只有调度器知道。这里只负责写值。
+ * <p>推进到哪个时间点由调用方算（{@link #settle}）：下一次是几点取决于这一轮几点跑完，那只有调度器知道。
  */
 public class ScheduleStore {
 
@@ -180,9 +177,8 @@ public class ScheduleStore {
     /**
      * 算第一次触发的时间点：严格晚于此刻的那一个。
      *
-     * <p>正好站在那个点上创建的任务，当天这次不算：{@code next} 取的是严格之后，
-     * 所以 9:00:00 建的任务今天不会再跑一次。取「最近一次」会把「现在建、立刻跑」和
-     * 「明天九点跑」变成同一件事，而用户说的显然是后者。
+     * <p>正好站在那个点上创建的任务，当天这次不算：{@code next} 取的是严格之后，所以 9:00:00 建的任务今天不会
+     * 再跑一次。取「最近一次」会把「现在建、立刻跑」和「明天九点跑」变成同一件事，而用户说的显然是后者。
      *
      * @param cron 6 段 cron 原文
      * @param zone 时区；null 表示部署所在时区
@@ -232,15 +228,15 @@ public class ScheduleStore {
     }
 
     /**
-     * 把时区字符串解析成 {@link ZoneId}，为空取部署所在时区。
-     *
-     * <p>包内可见：工具要把算好的时间点按同一个时区写给人看。两处各解析一遍的话，
-     * 「下一次 09:00」与「下一次 01:00」这种差八小时的显示错，看起来像 cron 写错了。
-     *
-     * @param zone 时区名；null 或空表示部署所在时区
-     * @return 时区
-     * @throws IllegalArgumentException 时区认不出来
-     */
+         * 把时区字符串解析成 {@link ZoneId}，为空取部署所在时区。
+         *
+         * <p>包内可见：工具要把算好的时间点按同一个时区写给人看，两处各解析一遍会出现「下一次 01:00」这种
+         * 差八小时的显示错，看起来像 cron 写错了。
+         *
+         * @param zone 时区名；null 或空表示部署所在时区
+         * @return 时区
+         * @throws IllegalArgumentException 时区认不出来
+         */
     static ZoneId zoneOf(String zone) {
         if (zone == null || zone.isBlank()) {
             return ZoneId.systemDefault();
@@ -253,15 +249,14 @@ public class ScheduleStore {
     }
 
     /**
-     * 认领一批到点的任务，多实例安全。
-     *
-     * <p>读不到库时抛出，不在这里吞：吞掉之后调用方分不出「这一轮没有到点任务」与
-     * 「这张表根本读不出来」。前者是常态，后者要么该告警，要么该有人去跑迁移。
-     * 喊几次由 {@link ScheduleScanner} 决定，它只喊一次。
-     *
-     * @param lease 认领之后占用多久
-     * @return 本轮认领到的任务
-     */
+         * 认领一批到点的任务，多实例安全。
+         *
+         * <p>读不到库时抛出，不在这里吞：吞掉之后调用方分不出「这一轮没有到点任务」与「这张表根本读不出来」。
+         * 前者是常态，后者要么该告警，要么该有人去跑迁移。
+         *
+         * @param lease 认领之后占用多久
+         * @return 本轮认领到的任务
+         */
     public List<Due> claim(int max, Duration lease) {
         return jdbc.query(CLAIM_SQL, (row, index) -> due(row),
                 (double) lease.toMillis() / 1000, max);

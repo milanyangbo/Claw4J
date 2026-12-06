@@ -17,12 +17,10 @@ import java.util.Optional;
 /**
  * 进度卡的唯一实现：一行，整卡替换，写一次 {@code revision} 加一。
  *
- * <p>为什么是替换而不是增量：卡表达的是"现在是什么样"，不是"改过几次"。增量补丁一旦漏一条，
- * 后面所有人都按错的那份理解进度，而错的那份看起来完全正常。它自己也写明 "Every call is a
- * replacement, not a patch."
+ * <p>替换而不是增量：卡表达的是「现在是什么样」，不是「改过几次」。增量补丁一旦漏一条，后面所有人都按错的
+ * 那份理解进度，而错的那份看起来完全正常。
  *
- * <p>清空不删行：内容置 null、{@code revision + 1}。这与它的 "retain revision tombstones" 一致，
- * 也是乐观并发能工作的前提——版本号不能因为"清空了"就回到原点。
+ * <p>清空不删行：内容置 null、{@code revision + 1}。版本号不能因为「清空了」就回到原点，否则乐观并发失效。
  */
 public final class JdbcProgressCards implements ProgressCards {
 

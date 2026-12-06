@@ -21,16 +21,16 @@ import java.util.Objects;
 /**
  * 把 {@code TodoWrite} 每一次调用落成一段会话的进度卡。
  *
- * <p>为什么包在 {@link ToolCallback} 上、而不用库自己的 {@code TodoEventHandler}：那个钩子的签名是
- * {@code handle(Todos)}，<b>不带任何上下文</b>，而"这条计划属于哪一段会话"只有
- * {@link ToolContext} 里有。用它写库就得靠 ThreadLocal 传会话 id，而流式路径上工具不一定跑在
- * 发起那一轮的线程上——那种错会表现为"计划跑到了别人的卡里"，比没有卡更糟。
+ * <p>包在 {@link ToolCallback} 上而不用库自己的 {@code TodoEventHandler}：那个钩子的签名是
+ * {@code handle(Todos)}，不带任何上下文，而「这条计划属于哪一段会话」只有 {@link ToolContext} 里有。用它写
+ * 库就得靠 ThreadLocal 传会话 id，而流式路径上工具不一定跑在发起那一轮的线程上——那种错会表现为「计划跑到
+ * 了别人的卡里」，比没有卡更糟。
  *
- * <p>会话 id 取 {@link ChatMemory#CONVERSATION_ID}（含段）。它在 {@code PromptComposer} 里每轮都会
- * 放进去，所以这里不再接受一个构造期捕获的 id：捕获的那个在换段之后就是旧值。
+ * <p>会话 id 取 {@link ChatMemory#CONVERSATION_ID}（含段），它每轮都会放进上下文，所以这里不接受构造期
+ * 捕获的 id：捕获的那个在换段之后就是旧值。
  *
- * <p>顺序是「先校验、再落库、最后交给工具」：{@code TodoWrite} 没有外部副作用，先拒收可以让模型
- * 拿到原因并重交；反过来先跑工具再落库，模型已经"以为自己记下了"。
+ * <p>顺序是「先校验、再落库、最后交给工具」：{@code TodoWrite} 没有外部副作用，先拒收可以让模型拿到原因
+ * 并重交；反过来先跑工具再落库，模型已经「以为自己记下了」。
  */
 public final class ProgressCardCallback implements ToolCallback {
 

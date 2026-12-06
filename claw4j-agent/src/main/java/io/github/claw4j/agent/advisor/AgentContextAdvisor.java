@@ -31,22 +31,15 @@ import org.slf4j.LoggerFactory;
 /**
  * 每轮把系统提示词拼好放进去：人设、口径、现在的时间。
  *
- * <p>做成 Advisor 而不是装配期的 {@code defaultSystem}：{@code defaultSystem} 的内容在装配
- * 那一刻就定死了，而「现在几点」必须每轮重算。进程跑一周之后，装配期算出的今天还是启动那天，
- * 而这类错误所有「在同一瞬间比对」的用例都发现不了，表现是模型把上周算到一个月以前去。
+ * <p>做成 Advisor 而不是装配期的 {@code defaultSystem}：{@code defaultSystem} 在装配那一刻就定死了，而
+ * 「现在几点」必须每轮重算。进程跑一周之后，装配期算出的今天还是启动那天，表现是模型把上周算到一个月以前去。
  *
- * <p>顺带解决了第二件事：提示词只有一个出口。人设、口径、时间三样在同一次拼装里，
- * {@link PromptComposition} 是纯函数，可以单独钉住，口径不再散落在各份 Skill 与子 Agent
- * 的正文里。
+ * <p>顺序必须排在缓存之前（{@link #ORDER}）：框架的语义缓存把 {@code SHA-256(整份系统提示词)} 当上下文
+ * 键。这条要是排在它后面，缓存哈希的是一份还没拼上数据范围与时间的提示词，权限与时间窗都不进键，隔离与
+ * 过期判定同时失效。
  *
- * <p>顺序必须排在缓存之前（{@link #ORDER}）：框架的语义缓存把
- * {@code SHA-256(整份系统提示词)} 当上下文键。这条要是在它后面跑，缓存哈希的是一份还没拼上
- * 数据范围与时间的提示词，权限与时间窗都不进键，隔离与过期判定同时失效。所以这里不只是
- * 「后面的 Advisor 该看到最终提示词」，是缓存的正确性依赖这个顺序。
- *
- * <p>只替换第一条 {@link SystemMessage}，没有就前插：别的 Advisor 也可能往上下文里放 system
- * （比如记忆压缩的摘要）。整份清掉会让那些内容消失，而提示词短了一截通常要等到某天有人问
- * 「它怎么忘了前面说过的规矩」才发现。
+ * <p>只替换第一条 {@link SystemMessage}，没有就前插：别的 Advisor 也可能往上下文里放 system（比如记忆压缩
+ * 的摘要），整份清掉会让那些内容消失。
  */
 public class AgentContextAdvisor implements CallAdvisor, StreamAdvisor {
 
@@ -115,10 +108,11 @@ public class AgentContextAdvisor implements CallAdvisor, StreamAdvisor {
     /**
      * 拼进两段：稳定段（人设 + 口径）在前，每轮段（现在的时间）在后。
      *
-     * <p>分成两条 system 消息而不是拼成一条：供应商的前缀缓存按"从头逐字节相同"命中，稳定段在前
-     * 且跨天不变，日切只影响后面那条。合成一条的话，跨天之后缓存键全换（票 03）。
+     * <p>分成两条 system 消息而不是拼成一条：供应商的前缀缓存按「从头逐字节相同」命中，稳定段在前且跨天不变，
+     * 日切只影响后面那条。合成一条的话，跨天之后缓存键全换。
      *
      * <p>两段都过预算：超长时先截后面那条，稳定段是人设与口径，砍它等于换了个人。
+     *
      * @return 加上提示词的请求
      */
     private ChatClientRequest withContext(ChatClientRequest request) {

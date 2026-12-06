@@ -7,15 +7,13 @@ import java.time.Duration;
 /**
  * 定时调度的五个数：多久扫一次、一次最多几条、连着坏几次就停、占一条占多久、跑完的会话留多久。
  *
- * <p>{@code scanInterval} 与 {@code @Scheduled} 的占位符读同一个键，而调度注解在容器启动时就要拿
- * 值，那时属性绑定可能还没完成。所以本对象不读它，也不能静默归一——{@code PT0S} 在这里被改成 30
- * 秒，调度器那边照样拿到 0，而 {@code fixedDelay=0} 是一个热循环在打库。
+ * <p>{@code scanInterval} 与 {@code @Scheduled} 的占位符读同一个键，而调度注解在容器启动时就要拿值，那时
+ * 属性绑定可能还没完成。所以本对象不读它，也不能静默归一——{@code PT0S} 在这里被改成 30 秒，调度器那边照样
+ * 拿到 0，而 {@code fixedDelay=0} 是一个热循环在打库。
  *
- * <p>另外四个数越界直接抛：{@code maxPerScan=0} 是谁都不跑，{@code failureThreshold=0} 是第一次
- * 失败就停用，{@code lease<=0} 是没有租约，{@code sessionRetention=0} 是跑完立刻删记录。四种都
- * 不报错，只会在某天被问「它怎么不跑了」。
- *
- * <p>失败阈值取 3：一次失败多半是模型抽风或网络抖动，两次可疑，三次连着坏基本是配置或权限问题。
+ * <p>另外四个数越界直接抛：{@code maxPerScan=0} 是谁都不跑，{@code failureThreshold=0} 是第一次失败就停用，
+ * {@code lease<=0} 是没有租约，{@code sessionRetention=0} 是跑完立刻删记录。四种都不报错，只会在某天被问
+ * 「它怎么不跑了」。失败阈值取 3：一次失败多半是模型抽风或网络抖动，三次连着坏基本是配置或权限问题。
  *
  * <p>总开关不在这里：{@code claw4j.schedule.enabled} 的读者是那个 {@code @Bean} 上的
  * {@code @ConditionalOnProperty}。
@@ -24,8 +22,8 @@ import java.time.Duration;
  * @param maxPerScan 一次扫描最多认领几条，默认 5
  * @param failureThreshold 连续失败几次自动停用，默认 3
  * @param lease 一条被认领之后占多久，默认 5 分钟
- * @param sessionRetention 一次定时运行留下的会话留多久，默认 24 小时。它与「人的对话留 30 天」是
- *     两条口径（OpenClaw 的 {@code cron.sessionRetention} 默认也是 24h）
+ * @param sessionRetention 一次定时运行留下的会话留多久，默认 24 小时。它与「人的对话留 30 天」是两条口径
+ *     （OpenClaw 的 {@code cron.sessionRetention} 默认也是 24h）
  */
 @ConfigurationProperties("claw4j.schedule")
 public record ScheduleProperties(Duration scanInterval,

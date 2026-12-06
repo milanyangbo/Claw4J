@@ -84,11 +84,11 @@ import java.util.function.Consumer;
 /**
  * Agent 的最小装配：一个系统提示词加一条 Advisor 链。
  *
- * <p>Advisor 链是 2.x 的统一抽象，鉴权已在其上（M1-03），脱敏与记忆后续也挂在这里（ADR-0007）。
- * 装配点固定之后，加一条能力只是加一个 bean，不需要改调用方。
+ * <p>Advisor 链是 2.x 的统一抽象，鉴权在其上（M1-03），脱敏与记忆也挂在这里。装配点固定之后，加一条能力
+ * 只是加一个 bean，不需要改调用方。
  *
- * <p>注册为自动配置而不是显式 {@code @Configuration}，是为了让其它模块引入依赖即可生效，
- * 不必要求调用方把 {@code io.github.claw4j.agent} 加进组件扫描路径。
+ * <p>注册为自动配置而不是显式 {@code @Configuration}：其它模块引入依赖即生效，不必要求调用方把
+ * {@code io.github.claw4j.agent} 加进组件扫描路径。
  */
 @AutoConfiguration
 @EnableConfigurationProperties({ToolSearchProperties.class, ToolsProperties.class, AgentProperties.class,
@@ -297,10 +297,10 @@ public class AgentAutoConfiguration {
     /**
      * 档位从哪来：人设写了就用它的，没写就用全局那份。
      *
-     * <p>只覆盖档位、不覆盖 allow / deny：前者是「这个助手允许多宽」（销售助手永远不该跑脚本，
-     * 哪怕部署的全局档位是 full），后者是「这套部署额外排除什么」，属于部署级的事实。让
-     * allow / deny 跟着 agent 走的话，同一个助手换个部署就少了几个工具，而那正是 per-agent
-     * 配置最容易变得说不清的地方。
+     * <p>只覆盖档位、不覆盖 allow / deny：前者是「这个助手允许多宽」（销售助手永远不该跑脚本，哪怕部署的全局
+     * 档位是 full），后者是「这套部署额外排除什么」，属于部署级的事实。让 allow / deny 跟着 agent 走的话，
+     * 同一个助手换个部署就少了几个工具。
+     *
      * @return 生效的档位与收窄规则
      */
     private static ToolProfile profileOf(Persona persona, ToolsProperties tools) {
@@ -336,13 +336,13 @@ public class AgentAutoConfiguration {
     /**
      * 工具专用的向量库：{@code index} 要向量时才建，建不出来就启动失败。
      *
-     * <p>不在默认档（regex）就返回 {@code null} 是关键：建它就要连库、就要 {@code create table}、
-     * 就要一次 embedding 调用。不配向量检索的部署不该为此付任何代价——包括启动时多一张空表。
+     * <p>不在默认档（regex）就返回 {@code null} 是关键：建它就要连库、就要 {@code create table}、就要一次
+     * embedding 调用。不配向量检索的部署不该为此付任何代价，包括启动时多一张空表。
      *
-     * <p>缺 embedding 时不降级（与 {@code claw4j.rag.enabled} 同一口径）：降级成"每次都搜不到"的
-     * 空库，症状与"工具描述确实不匹配"分不开。
+     * <p>缺 embedding 时不降级（与 {@code claw4j.rag.enabled} 同一口径）：降级成「每次都搜不到」的空库，
+     * 症状与「工具描述确实不匹配」分不开。
      *
-     * @param jdbc       JDBC 句柄
+     * @param jdbc JDBC 句柄
      * @return 工具向量库；这一档不用向量时为 {@code null}
      * @throws IllegalStateException 这一档要向量但缺依赖
      */
@@ -426,13 +426,14 @@ public class AgentAutoConfiguration {
     /**
      * 把容器里所有工具来源收成一个列表。
      *
-     * <p>两种注册形态都要收：{@code ToolCallbackProvider} 导出「一组」，单个 {@code ToolCallback}
-     * 导出「一个」。只收 provider 会让单工具形态静默不进清单——不报错，只是模型看不见那个工具。
+     * <p>两种注册形态都要收：{@code ToolCallbackProvider} 导出「一组」，单个 {@code ToolCallback} 导出
+     * 「一个」。只收 provider 会让单工具形态静默不进清单——不报错，只是模型看不见那个工具。
      *
      * <p>重名不在这里去重：两个来源导出同名工具是配置错误，该在清单断言上红，而不是被这里悄悄吞掉。
      *
-     * <p>计量、审计、trace 都包在这一层：父子 Agent 都走它，包在这里就不会有某条路径漏记。观测注册表
-     * 必填而不是 {@code ObjectProvider}——给「没有就不画」的默认值，某条装配路径漏传参数时会静默少一段。
+     * <p>计量、审计、trace 都包在这一层：父子 Agent 都走它，包在这里就不会有某条路径漏记。
+     * {@code observations} 必填而不是 {@code ObjectProvider}：给「没有就不画」的默认值，某条装配路径漏传
+     * 参数时会静默少一段。
      *
      * @param registry 指标注册表，可以为 null
      * @param audit 审计接缝，可以为 null
@@ -453,15 +454,14 @@ public class AgentAutoConfiguration {
     /**
      * 同上，但把「这次筛完的结论」交给调用方处置。
      *
-     * <p>多这个出口是因为清单变成每轮解析（票 03）：日志只能打一份，而「清单变了」与「每轮都
-     * 一样」是两件不同的事。父链那条路按结论的签名去重（见 {@link #toolCatalog}），子链那条仍然
-     * 每次委派报一次——它本来就是一个稀疏事件。
+     * <p>多这个出口是因为清单变成每轮解析：日志只能打一份，而「清单变了」与「每轮都一样」是两件不同的事。
+     * 父链那条路按结论的签名去重（见 {@link #toolCatalog}），子链那条仍然每次委派报一次——它本来就是稀疏事件。
      *
      * @param registry 指标注册表，可以为 null
      * @param audit 审计接缝，可以为 null
-     * @param observations 观测注册表；工具回调从中读这一次的调用编号（票 06）。没有就传
+     * @param observations 观测注册表；工具回调从中读这一次的调用编号。没有就传
      *     {@link ObservationRegistry#NOOP}
-     * @param profile 这个部署的工具策略（P09），必填
+     * @param profile 这个部署的工具策略，必填
      * @param onSelection 筛完之后的回调，拿得到留下了哪些、挡掉了哪些
      * @return 筛过、包过的工具列表
      */
@@ -478,15 +478,15 @@ public class AgentAutoConfiguration {
     }
 
     /**
-     * 同上，但在画像与全局白/黑之后再跑一条管线（ADR-0030 裁决二）。
+     * 同上，但在画像与全局白 / 黑之后再跑一条管线。
      *
-     * <p>管线里的层是"按这一轮谁在问、用的哪个模型"筛出来的（{@code ToolPolicyAssembler}），
-     * 它们只能在画像的结果上继续减——这正是为什么它排在 {@code select} 之后、包装之前。
-     * 排在包装之前是要紧的：被某层挡掉的工具不该连 {@code MeteredToolCallback} 都造出来。
+     * <p>管线里的层是按「这一轮谁在问、用哪个模型」筛出来的（{@code ToolPolicyAssembler}），它们只能在画像的
+     * 结果上继续减，所以排在 {@code select} 之后、包装之前。包装之前是要紧的：被某层挡掉的工具不该连
+     * {@code MeteredToolCallback} 都造出来。
      *
      * @param registry 指标注册表，可以为 null
      * @param audit 审计接缝，可以为 null
-     * @param observations 观测注册表；工具回调从中读这一次的调用编号（票 06）
+     * @param observations 观测注册表；工具回调从中读这一次的调用编号
      * @param pipeline 在全局之后继续收窄的层；{@link ToolPolicyPipeline#none()} 表示没有
      * @return 筛过、包过的工具列表
      */
@@ -558,17 +558,16 @@ public class AgentAutoConfiguration {
     }
 
     /**
-     * 给工具清单挂上部署方的观测器（票 02）。
+     * 给工具清单挂上部署方的观测器。
      *
-     * <p>套在<b>审批闸之内、计量之外</b>：被审批拒掉的调用不是「被调了」（审计里它是 {@code blocked}），
-     * 而 listener 量到的一次调用应当含计量与审计那点开销。
+     * <p>套在审批闸之内、计量之外：被审批拒掉的调用不是「被调了」（审计里它是 {@code blocked}），而 listener
+     * 量到的一次调用应当含计量与审计那点开销。
      *
-     * <p>{@code listener} 为 null 时原样返回同一个实例——没有 bean 就不该多一层对象，
-     * 清单里还是原来那些东西（"零行为变化"这句话的判据就是这个 {@code isSameAs}）。
+     * <p>{@code listener} 为 null 时原样返回同一个实例：没有 bean 就不该多一层对象，清单里还是原来那些东西
+     * （判据是这个 {@code isSameAs}）。
      *
-     * <p>库的 listener 回调<b>不兜异常</b>：{@code beforeCall} 抛会阻止工具执行，{@code afterCall} 抛会
-     * 丢掉一个已经成功的结果。所以能挂上来的只能是"自己绝不抛"的观测——这一点写在
-     * {@code README-adding-capabilities.md} 那一节里。
+     * <p>库的 listener 回调不兜异常：{@code beforeCall} 抛会阻止工具执行，{@code afterCall} 抛会丢掉一个已经
+     * 成功的结果。所以能挂上来的只能是「自己绝不抛」的观测。
      *
      * @param listener 部署方的观测器；为 null 时不加这一层
      * @return 套过观测器的清单
@@ -578,14 +577,12 @@ public class AgentAutoConfiguration {
     }
 
     /**
-     * 给声明了要人批的工具套一层闸（票 05）。
+     * 给声明了要人批的工具套一层闸。
      *
-     * <p>单独一个出口而不是塞进 {@code collectToolCallbacks} 的四个重载里：那四个重载有六个调用点，
-     * 每处都要多传两个参数，而其中三个（例子、用例、探针）根本没有审批设施。这里是"收集完之后
-     * 还要加什么"的位置，加别的东西也走同一处。
+     * <p>单独一个出口而不是塞进 {@code collectToolCallbacks} 的重载里：那些重载有六个调用点，每处都要多传
+     * 两个参数，而其中三个（例子、用例、探针）根本没有审批设施。这里是「收集完之后还要加什么」的位置。
      *
-     * <p>闸在 {@code MeteredToolCallback} 外层：被拦下的调用同样是一次"发生过的工具调用"，
-     * 计数与审计该照常记——它与"模型没调这个工具"是两件事。
+     * <p>闸在 {@code MeteredToolCallback} 外层：被拦下的调用同样是一次发生过的工具调用，计数与审计该照常记。
      *
      * @param approvals 审批，为 {@code null} 时原样返回
      * @param required 要人批的名单，为 {@code null} 或空时原样返回
@@ -608,12 +605,10 @@ public class AgentAutoConfiguration {
     /**
      * 档位与清单的落点留痕：出了问题第一个要回答的是「这个部署到底开了什么」。
      *
-     * <p>只在真的挡掉东西时打 INFO。默认档下每次启动都刷一行「挡掉 0 个」，真正的告警会淹没在
-     * 同一句话里。
+     * <p>只在真的挡掉东西时打 INFO：默认档下每次启动都刷一行「挡掉 0 个」，真正的告警会淹没在同一句话里。
      *
-     * <p>{@code unused} 用 WARN 单独打：它既可能是「这个部署没装那个模块」（正常），也可能是
-     * 「配置里拼错了」（不正常）。两者长得一样，所以列出来让人自己看，但不因此启动失败——裁剪
-     * 部署时针对某个模块的 deny 条目本来就该落空。
+     * <p>{@code unused} 用 WARN 单独打：它既可能是「这个部署没装那个模块」（正常），也可能是「配置里拼错了」
+     * （不正常），两者长得一样，所以列出来让人自己看，但不因此启动失败。
      */
     private static void report(ToolProfile profile, ToolProfile.Selection selection) {
         if (selection.droppedAnything()) {
@@ -640,10 +635,9 @@ public class AgentAutoConfiguration {
     /**
      * 这一轮里 MCP 那批工具叫什么。
      *
-     * <p>{@code bundle-mcp} 要能只点名它们，靠登记表自己报来源，不靠名字猜。<b>每轮现算</b>，不在
-     * 装配时算好存着：MCP 启动时连不上、之后重连是正常路径（{@code LiveMcpTiers} 就是为它建的），
-     * 快照一份的话那批工具在重连后永远看不见，而"沙箱会话不写 {@code bundle-mcp} 就看不见 MCP 工具"
-     * 这条也就不成立了。
+     * <p>{@code bundle-mcp} 要能只点名它们，靠登记表自己报来源，不靠名字猜。每轮现算，不在装配时算好存着：
+     * MCP 启动时连不上、之后重连是正常路径（{@link McpTiers}），快照一份的话那批工具在重连后永远看不见。
+     *
      * @return MCP 工具名的集合
      */
     private static Set<String> mcpToolNames(List<ToolTierRegistry> registries) {
@@ -671,13 +665,12 @@ public class AgentAutoConfiguration {
     }
 
     /**
-     * 请求与响应的整份 dump，默认什么都不打：框架实现里每个方法体都包在 {@code logger.isDebugEnabled()
-     * } 里（Spring AI {@code SimpleLoggerAdvisor}:94），INFO 级别下连字符串拼接都不发生。
+     * 请求与响应的整份 dump，默认什么都不打：框架实现里每个方法体都包在 {@code logger.isDebugEnabled()} 里
+     * （Spring AI {@code SimpleLoggerAdvisor}:94），INFO 级别下连字符串拼接都不发生。
      *
-     * <p>rder 用框架默认的 0（{@code SimpleLoggerAdvisor}:130），也就是排在工具循环内部、
-     * 紧贴模型调用，看到的是每一轮真正发给模型的东西（含工具返回的行）与模型的原始回复。
-     * 想改成 「只看用户最终看到的那一份」，得排到脱敏外层（order 小于 {@link AdvisorOrder#PII_REDACTIO
-     * N}），代价是看不到工具往返。
+     * <p>order 用框架默认的 0，也就是排在工具循环内部、紧贴模型调用，看到的是每一轮真正发给模型的东西与模型的
+     * 原始回复。想只看用户最终看到的那一份，得排到脱敏外层（order 小于 {@link AdvisorOrder#PII_REDACTION}），
+     * 代价是看不到工具往返。
      */
     @Bean
     @ConditionalOnMissingBean(SimpleLoggerAdvisor.class)

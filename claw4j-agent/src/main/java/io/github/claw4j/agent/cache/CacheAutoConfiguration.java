@@ -32,21 +32,20 @@ import java.util.HexFormat;
 import java.util.Objects;
 
 /**
- * 语义缓存的装配（M3-05）。
+ * 语义缓存的装配。
  *
  * <p>整套用框架的：Advisor 是 {@link SemanticCacheAdvisor}，存储是 {@link DefaultSemanticCache}
  * （Redis Stack）。这里只负责装配与一个 order，没有自己的存储实现、清理任务与指标。
  *
- * <p>整份配置挂在 {@link QwenModelCondition} 上：缓存靠向量判断"这个问题问过没有"，而向量只有
- * 通义有（DeepSeek 没有 embedding 接口）。只配 DeepSeek 的环境里缓存整套不装，对话照常。
+ * <p>整份配置挂在 {@link QwenModelCondition} 上：缓存靠向量判断「这个问题问过没有」，而向量只有通义有。
+ * 只配 DeepSeek 的环境里缓存整套不装，对话照常。
  *
- * <p>缓存是强依赖：{@code DefaultSemanticCache} 在 {@code afterPropertiesSet} 之前不会建索引，
- * 而它不走 Spring 生命周期，所以要在这里显式调一次，那一步连不上 Redis 就启动失败。框架的
- * {@code adviseCall} 调 {@code get}/{@code set} 时也没有 try/catch，运行中 Redis 挂掉会让这一轮
- * 报错。这两条不再包一层去抹平，抹平就是自研，见 {@code docs/agents/alignment.md}。
+ * <p>缓存是强依赖：{@code DefaultSemanticCache} 在 {@code afterPropertiesSet} 之前不会建索引，而它不走
+ * Spring 生命周期，所以要在这里显式调一次，那一步连不上 Redis 就启动失败。运行中 Redis 挂掉会让这一轮
+ * 报错，这两条不再包一层去抹平。
  *
- * <p>开关用 {@code @ConditionalOnProperty} 而不是 properties 里一个 boolean：同一个键在两处判断
- * 迟早会不一致（pitfalls 第十条）。而且它挂在类上，关掉之后客户端、存储、Advisor 一个都不装。
+ * <p>开关用 {@code @ConditionalOnProperty} 而不是 properties 里一个 boolean：同一个键在两处判断迟早会
+ * 不一致。挂在类上，关掉之后客户端、存储、Advisor 一个都不装。
  */
 @AutoConfiguration(after = EmbeddingAutoConfiguration.class)
 @ConditionalOnClass({SemanticCache.class, SemanticCacheAdvisor.class, RedisVectorStore.class})
@@ -106,12 +105,11 @@ public class CacheAutoConfiguration {
     /**
      * 一条缓存条目属于谁：同一个人 + 同一份系统提示词。
      *
-     * <p>两部分都要。只按人分，改了提示词（换了模型、改了权限范围、换了人格）之后旧答案仍会命中，
-     * 而提示词里恰好写着"你能看哪些数据"；只按提示词分，两个权限不同但提示词相同的人会互相看到
-     * 对方的答案——现在提示词里有数据范围，这种情况少，但少不等于没有。
+     * <p>两部分都要。只按人分，改了模型或权限范围之后旧答案仍会命中，而提示词里恰好写着「你能看哪些数据」；
+     * 只按提示词分，两个权限不同但提示词相同的人会互相看到对方的答案。
      *
-     * <p>无身份时给一个固定值而不是 {@code null}：框架把空范围当成"没有上下文哈希"，
-     * 退化成全局命中，那是最坏的一种。本仓库的通道在入口就认人，这一档只是兜底。
+     * <p>无身份时给一个固定值而不是 {@code null}：框架把空范围当成「没有上下文哈希」，退化成全局命中。
+     *
      * @return 范围串
      */
     private static String scopeOf(ChatClientRequest request) {

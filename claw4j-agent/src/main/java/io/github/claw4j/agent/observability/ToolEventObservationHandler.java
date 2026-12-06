@@ -20,20 +20,16 @@ import org.springframework.ai.tool.observation.ToolCallingObservationContext;
 /**
  * 把框架自己发的工具观测翻成会话事件：{@code tool.started} / {@code tool.finished}。
  *
- * <p>接的是 <b>Spring AI 自己的埋点</b>，不是我们包一层工具。{@code DefaultToolCallingManager}
- * 每次执行工具都会开一条 {@code spring.ai.tool} 观测，并把那次调用放进
- * {@code Observation#observe(Supplier)} 里跑——于是 start / stop / error 就是工具的开始、结束与失败。
- * 这里只消费（{@link ObservationHandler}），不加拦截器、不碰工具本身。
+ * <p>接的是 Spring AI 自己的埋点，不是我们包一层工具：{@code DefaultToolCallingManager} 每次执行工具都会开
+ * 一条 {@code spring.ai.tool} 观测，并把那次调用放进 {@code Observation#observe(Supplier)} 里跑，于是
+ * start / stop / error 就是工具的开始、结束与失败。包一层 {@code ToolCallback} 等于自己维护一份「工具怎么
+ * 跑」，框架升级后两条路会分叉。
  *
- * <p>为什么不包 {@code ToolCallback}：包一层等于我们自己维护一份"工具怎么跑"的实现，
- * 框架升级后两条路会分叉；而这条观测是框架的公开契约，它自己的 span 与指标也建在上面。
+ * <p>会话键从祖先观测上取：工具观测的父链是「一串 advisor → {@code spring.ai.chat.client}」，两层的上下文
+ * 里都有这一轮的 {@code Prompt}，options 上带着 {@code ToolContext}，里面的 {@link ContextKeys#CHAT_REF}
+ * 就是通道认的那个键。链上没带就不发——发错会话比不发更糟。
  *
- * <p>会话键从祖先观测上取。工具观测的父链是"一串 advisor → {@code spring.ai.chat.client}"，
- * 那两层的上下文里都有这一轮的 {@code Prompt}，而 {@code Prompt} 的 options 上带着 {@code ToolContext}，
- * 里面的 {@link ContextKeys#CHAT_REF} 就是通道认的那个会话键（{@code PromptComposer} 写的）。
- * 链上没带就不发——事件是给人看的窗口，发错会话比不发更糟。
- *
- * <p>事件里只有工具名与耗时，没有参数、没有输出：与 ADR-0073 同一条规矩。
+ * <p>事件里只有工具名与耗时，没有参数、没有输出。
  */
 public final class ToolEventObservationHandler implements ObservationHandler<ToolCallingObservationContext> {
 
@@ -159,10 +155,9 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
     }
 
     /**
-     * 结束那一行：名字 · 耗时，失败时多一个"失败"，{@code raw} 档再跟一段结果摘要。
+     * 结束那一行：名字 · 耗时，失败时多一个「失败」，{@code raw} 档再跟一段结果摘要。
      *
-     * <p>失败时不带结果：那一段是异常栈，五百个字符里没有一句是给人看的，而"失败"两个字
-     * 已经把要说的说完了（详细原因在 span 与审计里）。
+     * <p>失败时不带结果：那一段是异常栈，五百个字符里没有一句是给人看的。详细原因在 span 与审计里。
      *
      * @param took 耗时（已经格式化）
      * @return 给人看的一句话

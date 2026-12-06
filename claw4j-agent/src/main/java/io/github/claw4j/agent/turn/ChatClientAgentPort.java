@@ -61,9 +61,9 @@ import java.util.function.Supplier;
 /**
  * {@link AgentPort} 的默认实现：入站消息喂给 ChatClient，回答包成出站消息。
  *
- * <p>它是 agent 对外唯一的门，通道、测试、MCP 入口都走这里。{@link #stream} 阻塞到流结束才返回，
- * 由调用方决定线程：飞书那种"先 ACK 再异步回推"就把 stream 丢给业务线程池。
- * 中断靠 {@code blockLast()}：客户端断开后通道 {@code cancel(true)}，这里立刻以异常结束。
+ * <p>它是 agent 对外唯一的门，通道、测试、MCP 入口都走这里。{@link #stream} 阻塞到流结束才返回，由调用方决定
+ * 线程：飞书那种「先 ACK 再异步回推」就把 stream 丢给业务线程池。中断靠 {@code blockLast()}：客户端断开后
+ * 通道 {@code cancel(true)}，这里立刻以异常结束。
  *
  * <p>这个类只编排时序（拿锁、开 span、调模型、收尾）。会话键在 {@link SessionAddress}、斜杠命令在
  * {@link SlashCommands}、请求拼装在 {@link PromptComposer}、记账与投递在 {@link TurnRecorder}。
@@ -428,15 +428,15 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 跑一轮，就地返回这一轮的回答。这一进一出之间只有一轮（ADR-0027）：拿消息、生成编号、调模型、
-     * 交回回答；编号不落表，答完即作废，连续性靠会话键。
+     * 跑一轮，就地返回这一轮的回答。这一进一出之间只有一轮：拿消息、生成编号、调模型、交回回答；编号不落表，答完
+     * 即作废，连续性靠会话键。
      *
-     * <p>审计两条事件包住整轮：进门 {@code agent.run.started}、出门 {@code agent.run.finished}；
-     * 少了开始那条，跑多久与两条并发的先后只能靠时间戳猜。额度出门时记到这段会话上，撞上预算进
-     * {@code budget_limited}。
+     * <p>审计两条事件包住整轮：进门 {@code agent.run.started}、出门 {@code agent.run.finished}；少了开始那条，
+     * 跑多久与两条并发的先后只能靠时间戳猜。额度出门时记到这段会话上。
      *
-     * <p>结果只回到它开始的那段对话：就地回答过的地址不再推，推一遍就是同一条内容出现两次；
-     * 定时任务与审批续跑没有人等，才按通知策略推。
+     * <p>结果只回到它开始的那段对话：就地回答过的地址不再推，推一遍就是同一条内容出现两次；定时任务与审批续跑没
+     * 有人等，才按通知策略推。
+     *
      * @return 出站消息，带这一轮的 {@code executionId}
      */
     @Override
@@ -589,10 +589,10 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 记一条"这条入站消息处理完了"。放在收尾而不是入口：入口还不知道结局，而这一行要带 executionId。
+     * 记一条「这条入站消息处理完了」。放在收尾而不是入口：入口还不知道结局，而这一行要带 executionId。
      *
-     * <p>消息编号传 null（{@link InboundMessage} 上没有这个字段），代价是这类行不参与来源键去重——
-     * 平台重投由入站派发器那一侧的 {@code duplicate} 挡住。
+     * <p>消息编号传 null（{@link InboundMessage} 上没有这个字段），代价是这类行不参与来源键去重——平台重投由
+     * 入站派发器那一侧的 {@code duplicate} 挡住。
      *
      * @param reasonCode 原因码，没有时为 null
      * @param startedAtNanos 到达时刻（{@link System#nanoTime()}）
@@ -912,15 +912,15 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 撞上工具调用上限时交给用户的那句话。它是止损，不是额度（ADR-0027）：额度是 token budget，
-     * "这一轮绕了太多次"与"这件事花超了"是两件事。它不改任何持久状态。
+     * 撞上工具调用上限时交给用户的那句话。它是止损，不是额度：额度是 token budget，「这一轮绕了太多次」与
+     * 「这件事花超了」是两件事。它不改任何持久状态。
      *
-     * <p>换掉框架那句话的原因：上限由 Spring AI 的工具循环执行（{@code ToolCallLimitBehavior.THROW}），
-     * 超限变成一代回答、话是框架的英文原话；这里是唯一既知道"这是一次回答"又知道"撞的是哪条线"的地方。
+     * <p>换掉框架那句话的原因：超限由工具循环执行（{@code ToolCallLimitBehavior.THROW}），变成一代回答、话是框
+     * 架的英文原话；这里是唯一既知道「这是一次回答」又知道「撞的是哪条线」的地方。
      *
-     * <p>三条判定按顺序试，命中哪条打 debug 日志：只看 {@code finishReason} 不够（实测上线后用户仍拿到英文），
-     * 再补 {@code METADATA_PARTIAL_TOOL_RESPONSES} 与 {@code ToolCallLimits.check} 的原文。第三条是文本匹配，
-     * 框架改措辞即失效，留日志是为了下次能看出该删哪条。
+     * <p>三条判定按顺序试，命中哪条打 debug 日志：只看 {@code finishReason} 不够，再补
+     * {@code METADATA_PARTIAL_TOOL_RESPONSES} 与 {@code ToolCallLimits.check} 的原文。第三条是文本匹配，框架改
+     * 措辞即失效，留日志是为了下次能看出该删哪条。
      *
      * @param response 模型响应，可为 null
      * @return 回答文本；撞上限时换成 {@link #TOOL_CALL_CAPPED}

@@ -29,25 +29,21 @@ import java.util.stream.Collectors;
 /**
  * 长期记忆：把库的 {@link AutoMemoryToolsAdvisor} 按人分发，并把记忆索引直接注入提示词。
  *
- * <p>库那一份把"记什么、什么时候记"全交给模型，缺的只有一件：记忆根目录是构建期一个固定字符串，
- * 而本仓每一次请求都带着身份。多用户共用一个目录的后果是甲的偏好出现在乙的提示词里，所以这里按
- * {@code userId} 取一份为那个人建好的 advisor 实例。
+ * <p>库那一份把「记什么、什么时候记」全交给模型，缺的只有一件：记忆根目录是构建期一个固定字符串，而本仓
+ * 每一次请求都带着身份。多用户共用一个目录的后果是甲的偏好出现在乙的提示词里，所以按 {@code userId} 取一份
+ * 为那个人建好的实例。
  *
- * <p>不自己写那 6 个工具：库的工具有路径逃逸校验、两段式写入与 front matter 约定，重写一遍只是把
- * 这些坑再踩一次，而且会漂。
+ * <p>不自己写那 6 个工具：库的工具有路径逃逸校验、两段式写入与 front matter 约定，重写一遍只是把这些坑
+ * 再踩一次。
  *
- * <p>读索引不该是一次工具调用：库的设计是让模型先调 {@code MemoryView} 读 {@code MEMORY.md}，于是
- * 每个会话的第一个动作都是白花一轮往返。照 OpenClaw 把索引直接注入，只有"可能用不上的"历史日志才
- * 靠检索。截断到 {@link #MAX_INDEX_CHARS} 字符，末尾注明全文用 {@code MemoryView} 读。
+ * <p>读索引不该是一次工具调用：库的设计是让模型先调 {@code MemoryView} 读 {@code MEMORY.md}，于是每个会话
+ * 的第一个动作都白花一轮往返。照 OpenClaw 把索引直接注入，截断到 {@link #MAX_INDEX_CHARS} 字符，末尾注明
+ * 全文用 {@code MemoryView} 读。
  *
- * <p>注入的工具要登记：对比转发前后的工具名集合，差集写进 {@link ContextKeys#INJECTED_TOOLS}，
- * 不硬编码名字，库升级换名也不会静默失效。
+ * <p>注入的工具要登记：对比转发前后的工具名集合，差集写进 {@link ContextKeys#INJECTED_TOOLS}，不硬编码
+ * 名字。没有身份就不注入，也不 fallback 到公共目录：写错地方的代价比「这一轮没有记忆」大得多。
  *
- * <p>没有身份就不注入，也不 fallback 到公共目录或临时目录：记忆是跨会话的持久状态，写错地方的代价
- * 比"这一轮没有记忆"大得多——失败姿势必须是"什么都没发生"。
- *
- * <p>它不在策略管线里：注入发生在 prompt 层，{@code toolsBySender}、沙箱与画像过滤都管不到那 6 个
- * 工具。要管得住，得先让请求上下文带上"本轮允许的工具名"，再改成求交集。
+ * <p>它不在策略管线里：注入发生在 prompt 层，{@code toolsBySender}、沙箱与画像过滤都管不到那 6 个工具。
  */
 public final class PrincipalMemoryAdvisor implements BaseAdvisor {
 
@@ -111,15 +107,14 @@ public final class PrincipalMemoryAdvisor implements BaseAdvisor {
     /**
      * 把这个人的 {@code MEMORY.md} 追加到系统提示尾部。
      *
-     * <p>每轮读一次文件而不是缓存：索引很小（通常几 KB），一次本地读比"缓存失效策略写错导致
-     * 模型看到上一版记忆"便宜得多。读失败按"没有记忆"处理并告警——记忆读不到不该让这一轮答不出来。
+     * <p>每轮读一次文件而不是缓存：索引通常几 KB，一次本地读比「缓存失效策略写错导致模型看到上一版记忆」便宜
+     * 得多。读失败按「没有记忆」处理并告警——记忆读不到不该让这一轮答不出来。
      *
-     * <p><b>{@code augmentSystemMessage(String)} 是整段替换，不是追加</b>（Spring AI {@code Prompt}:252
-     * 走的是 {@code systemMessage.mutate().text(newSystemText)}）。所以必须把现有正文自己拼回来——
-     * 少拼这一下，人设和上面那段记忆说明会被整段覆盖掉，模型拿到的是一个只剩索引的系统提示
-     * （票 33 复跑时被 {@code SessionMemoryTest} 钉住的，就是这一处）。
+     * <p>{@code augmentSystemMessage(String)} 是整段替换，不是追加（Spring AI {@code Prompt}:252 走的是
+     * {@code systemMessage.mutate().text(newSystemText)}），所以必须把现有正文自己拼回来。少拼这一下，人设与
+     * 记忆说明会被整段覆盖，模型拿到的是一个只剩索引的系统提示。
      *
-     * @param request   已经过库那份处理过的请求
+     * @param request 已经过库那份处理过的请求
      * @return 带上索引的请求
      */
     private ChatClientRequest withIndex(ChatClientRequest request, Path directory) {

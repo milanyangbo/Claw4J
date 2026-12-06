@@ -26,17 +26,13 @@ import java.util.Objects;
 /**
  * 给一个工具加计量、一段 span 与两条审计事件。
  *
- * <p>包在 {@code ToolCallback} 上而不是 {@code ToolCallingManager}：一次 {@code executeToolCalls}
- * 可能执行零个、一个或多个调用，计在 manager 上数的是轮次而不是调用，而「哪个工具被问得多」只有
- * 按工具算才有用。三件事放在一个类里，因为事实同源——计数的前提是这次调用真的发生了。
+ * <p>包在 {@code ToolCallback} 上而不是 {@code ToolCallingManager}：一次 {@code executeToolCalls} 可能执行
+ * 零个、一个或多个调用，计在 manager 上数的是轮次，而「哪个工具被问得多」只有按工具算才有用。
  *
- * <p>扣额度不在这里：额度是目标上的 token 预算，按轮记账，而「这一轮绕了太多次」的止损由 Spring AI
- * 的工具循环执行。把成本控制与失控保护合成一个数，两者就只能由同一个人处理。
+ * <p>扣额度不在这里：额度是目标上的 token 预算，按轮记账，「这一轮绕了太多次」的止损由工具循环执行。
  *
- * <p>没有 registry 时照样包：装不装 actuator 只影响指标报不报得出去。
- *
- * <p>这里看不到 {@code denied}：被拦下的调用根本没被执行，走不到这个 {@code call} 里。两个
- * {@code call} 重载都要覆写——带 {@code ToolContext} 的那个是 default 方法，但它未必转调单参那个。
+ * <p>这里看不到 {@code denied}：被拦下的调用根本没被执行。两个 {@code call} 重载都要覆写——带
+ * {@code ToolContext} 的那个是 default 方法，但它未必转调单参那个。
  */
 public class MeteredToolCallback implements ToolCallback {
 
@@ -128,14 +124,8 @@ public class MeteredToolCallback implements ToolCallback {
     /**
      * 带上下文的那一个重载：{@code executionId} 与审计的 scope 只在它这里拿得到。
      *
-     * <p>这一层没有「额度不够就不执行」的分支（ADR-0027 决定五）：成本上限在目标的 token 预算上，
-     * 按轮记账；这一轮绕了太多次由工具循环在上限处截断。工具回调只回答「这次调用发生了什么」。
-     *
-     * <p>span 上不挂审计行号：审计与 trace 是两条独立的管道，共同的键是 {@code claw4j.execution.id}——拿它
-     * 去库里查，一次运行的每条事件都在。挂一个「第几行」既不比它多回答什么，又把两条本可以各自演进的
-     * 管道钉在一起。OpenClaw 也是这个分法：run span 的属性只有 outcome / channel / provider / model
-     * 与 agent，出错时多一个 errorCategory（{@code docs/gateway/opentelemetry/spans-and-events.md:37}），
-     * 账本序号留在账本里，给排序、翻页与上限淘汰用。
+     * <p>span 上不挂审计行号：审计与 trace 是两条独立的管道，共同的键是 {@code claw4j.execution.id}——拿它去
+     * 库里查，一次运行的每条事件都在。挂一个「第几行」既不比它多回答什么，又把两条本可以各自演进的管道钉在一起。
      *
      * @param toolContext 工具上下文，{@code executionId} 与身份从这里取
      * @return 工具的返回内容
@@ -174,11 +164,9 @@ public class MeteredToolCallback implements ToolCallback {
     /**
      * 一次「挂起等批」的调用怎么记账。
      *
-     * <p>结局是 {@code blocked}，不是 {@code failed}：这一条没有开始跑、也没有跑坏，
-     * 它停在审批这一道闸上。与「被拒绝」共用 {@code tool_blocked} 是现状的取舍——
-     * 词表是与外部 schema 对齐的闭合表，为一个中间状态加值要连迁移与配对约束一起动；
-     * 代价是「被拒」与「等批」在按 code 统计时混在一起，要看细分就看有没有对应的
-     * {@code approval_request} 行。
+     * <p>结局是 {@code blocked}，不是 {@code failed}：这一条没有开始跑、也没有跑坏，它停在审批这一道闸上。与
+     * 「被拒绝」共用 {@code tool_blocked} 是现状的取舍——词表是与外部 schema 对齐的闭合表，为一个中间状态加值
+     * 要连迁移与配对约束一起动；要细分就看有没有对应的 {@code approval_request} 行。
      */
     private void awaitingApproval(AuditEvent.Scope scope, String toolInput, String toolCallId) {
         if (audit != null) {
@@ -209,22 +197,16 @@ public class MeteredToolCallback implements ToolCallback {
     }
 
     /**
-     * 这次调用在框架里的编号（票 06）。
+     * 这次调用在框架里的编号。
      *
-     * <p>从<b>当前观测</b>取，不从参数、不从上下文取：Spring AI 2.0.2 的
-     * {@code DefaultToolCallingManager} 建 {@code ToolCallingObservationContext} 时把
-     * {@code toolCall.id()} 放了进去（`:313-316`），然后在它的 {@code observe(...)} 里调工具
-     * （`:321-328`）。所以回调执行时，那一条就在 scope 上——它是框架已经给出的东西，我们只读。
+     * <p>从当前观测取，不从参数、不从上下文取：{@code DefaultToolCallingManager} 建
+     * {@code ToolCallingObservationContext} 时把 {@code toolCall.id()} 放了进去（{@code :313-316}），然后在
+     * 它的 {@code observe(...)} 里调工具（{@code :321-328}）。所以回调执行时那一条就在 scope 上。
      *
-     * <p>走这条而不是去包装 {@code ToolCallingManager}：包装 manager 得把「逐条解析工具调用」
-     * 自己写一遍（找 callback、限流、组返回值、拼会话历史），那正是 ADR-0037 要去的方向的反面。
+     * <p>取不到就返回 {@code null}，不编一个 UUID：编出来的 id 会让「同参数两次调用」看起来可分，实际每次都
+     * 不一样。取不到有三种情形——没开观测（NOOP）、provider 没给 id、回调不是从工具循环里进来的。
      *
-     * <p>取不到就返回 {@code null}，**不编一个 UUID**：编出来的 id 会让「同参数两次调用」看起来
-     * 可分，实际每次都不一样，任何按它做的统计都是假数。取不到的情形有三种——部署没开观测
-     * （NOOP）、provider 没给 id、回调不是从框架的工具循环里进来的。
-     *
-     * <p>必须在 {@link #openSpan()} <b>之前</b>调：这段 span 一旦开起来，当前观测就换成了它自己，
-     * 再读只能读到自己——那种错不报错，只是编号永远为空。
+     * <p>必须在 {@link #openSpan()} 之前调：span 一开，当前观测就换成它自己，再读只能读到自己。
      *
      * @return 调用编号；读不到时为 null
      */
@@ -242,10 +224,10 @@ public class MeteredToolCallback implements ToolCallback {
      * 把编号放进上下文再往内传。
      *
      * <p>必须新建一个 {@link ToolContext}：它的 map 在构造时就被 {@code unmodifiableMap} 包住了
-     * （Spring AI `ToolContext:52-54`），往原实例里 put 会抛。
+     * （Spring AI {@code ToolContext:52-54}），往原实例里 put 会抛。
      *
-     * <p>取不到编号时返回<b>同一个实例</b>：不新建一层、也不留一个值为 null 的键——那会让
-     * 「没有这个能力」与「这次调用没有编号」在下游看起来一样。
+     * <p>取不到编号时返回同一个实例：不新建一层、也不留一个值为 null 的键——那会让「没有这个能力」与「这次调用
+     * 没有编号」在下游看起来一样。
      *
      * @param toolContext 框架传进来的上下文，可为 null（单参路径不会走到这里）
      * @param toolCallId 调用编号，可为 null
@@ -264,9 +246,9 @@ public class MeteredToolCallback implements ToolCallback {
     /**
      * 把这次失败记到当前观测的上下文上。
      *
-     * <p>为什么要绕这一下：异常被框架的 {@code ToolExecutionExceptionProcessor} 吞成一条工具结果，
-     * 那条 {@code execute_tool} 观察**不会出错**，span 于是在 trace 里显示 OK——实测过，一个"访问被拒"
-     * 的工具调用看起来跟成功一模一样。失败只有这里知道，记一笔让 span 结束前能读出来。
+     * <p>为什么要绕这一下：异常被 {@code ToolExecutionExceptionProcessor} 吞成一条工具结果，那条
+     * {@code execute_tool} 观察不会出错，span 于是在 trace 里显示 OK——一个「访问被拒」的工具调用看起来跟成功
+     * 一模一样。失败只有这里知道，记一笔让 span 结束前能读出来。
      *
      * <p>不抛、不打断：写不上就少一条属性，不该把工具的结果改掉。
      */
@@ -281,12 +263,12 @@ public class MeteredToolCallback implements ToolCallback {
     /**
      * 记一次调用。
      *
-     * <p>{@code reason} 是失败的种类（ADR-0058 票 02）：只有 {@code outcome} 时看得见"失败了"，
-     * 看不见是超时、被拦还是代码抛错，而这三件事的处置完全不同。成功那一路写 {@code none}，
-     * 让同一个指标名下所有序列的标签集一致——标签集不一致时，按 outcome 聚合的查询会漏掉一部分。
+     * <p>{@code reason} 是失败的种类：只有 {@code outcome} 时看得见「失败了」，看不见是超时、被拦还是代码抛错，
+     * 而这三件事的处置完全不同。成功那一路写 {@code none}，让同一个指标名下所有序列的标签集一致——标签集不一致
+     * 时，按 outcome 聚合的查询会漏掉一部分。
      *
      * @param outcome ok / blocked / error
-     * @param reason  失败种类，成功时为 {@code null}
+     * @param reason 失败种类，成功时为 {@code null}
      */
     private void count(String outcome, String reason) {
         if (registry == null) {

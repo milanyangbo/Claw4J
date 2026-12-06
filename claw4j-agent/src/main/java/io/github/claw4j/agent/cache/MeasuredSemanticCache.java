@@ -11,19 +11,15 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * 给语义缓存数命中与写入（ADR-0071）。
+ * 给语义缓存数命中与写入。
  *
- * <p>为什么需要这一层：{@code SemanticCacheAdvisor} 的 {@code adviseCall} 只有
- * {@code get} → 命中就返回、未命中就 {@code nextCall} + {@code set}，全程不产出 observation、
- * 也不往请求上下文写标记（{@code javap} 看过）。而命中时这一轮**根本没有模型调用**，
- * 指标上是"没有数据"——与"服务挂了"长得一样。没有这两个数，"缓存到底省了多少"只能猜。
+ * <p>为什么需要这一层：{@code SemanticCacheAdvisor} 的 {@code adviseCall} 只有 get → 命中就返回、未命中就
+ * nextCall + set，全程不产出 observation、也不往请求上下文写标记。而命中时这一轮根本没有模型调用，指标上
+ * 是「没有数据」——与「服务挂了」长得一样。
  *
  * <p>这不是把缓存重写一遍：命中判定完全由被包装的 {@code get} 返回决定，这里只数它的返回。
- * 包一层而没有改成 observer，是因为 {@code SemanticCache} 是框架给的接缝、只有七个方法，
- * 而 observer 要改调用链——代价大得多。
  *
- * <p>指标不带 baseUnit：{@code {lookup}} 这种注解单位在 Prometheus 侧会被渲染成
- * {@code __lookup__}（实测 {@code {token}} → {@code __token__}），不如不要。
+ * <p>指标不带 baseUnit：{@code {lookup}} 这种注解单位在 Prometheus 侧会被渲染成 {@code __lookup__}。
  */
 final class MeasuredSemanticCache implements SemanticCache {
 
@@ -63,11 +59,10 @@ final class MeasuredSemanticCache implements SemanticCache {
     /**
      * 两参是 advisor 真正调的那个（带上下文哈希）。
      *
-     * <p>直接委托给 {@code delegate} 的两参版本，不绕回自己的单参：接口的默认实现自己知道两个哈希
-     * 怎么组合，这里拼一遍就可能与之不同——统计一次与算对一次，先保证后者。代价是这条路径上
-     * 默认实现内部若再调单参 {@code get}，那是 delegate 自己的调用，不会在我这里重复计数。
+     * <p>直接委托给 {@code delegate} 的两参版本，不绕回自己的单参：接口的默认实现自己知道两个哈希怎么组合，
+     * 这里拼一遍就可能与之不同——统计一次与算对一次，先保证后者。
      *
-     * @param queryHash   问题哈希
+     * @param queryHash 问题哈希
      * @return 命中的响应
      */
     @Override
@@ -94,14 +89,13 @@ final class MeasuredSemanticCache implements SemanticCache {
     }
 
     /**
-     * 2.1 新增的四参写入：范围与 TTL 一起给。
+     * 四参写入：范围与 TTL 一起给。
      *
-     * <p>照上面的约定直接委托，不自己拆成"先 set 再 set ttl"：那是两次写入，
-     * 命中一次、写两次，计数器会翻倍。
+     * <p>直接委托，不自己拆成「先 set 再 set ttl」：那是两次写入，命中一次、写两次，计数器会翻倍。
      *
-     * @param queryHash   问题哈希
-     * @param response    要缓存的回答
-     * @param ttl         存活多久
+     * @param queryHash 问题哈希
+     * @param response 要缓存的回答
+     * @param ttl 存活多久
      */
     @Override
     public void set(String queryHash, ChatResponse response, String contextHash, Duration ttl) {

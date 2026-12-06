@@ -25,19 +25,16 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 记忆整理：把库的 {@link AutoDreamAdvisor} 按人分发。
  *
- * <p>库那份到点整理已经有完整实现——{@code DreamTriggers.hoursAndSessions(h, n)} 判两个条件
- * （距上次整理够久、且又攒够 n 轮），会话计数落在 {@code <记忆目录>/.dream-state.json}，
- * 满足时在后台跑一次 {@code AutoDreamService} 的 dream 周期，由它带着记忆工具去合并与精简。
- * 它缺的跟读写记忆那份一样：<b>目录是构建期一个固定字符串</b>。
+ * <p>库那份到点整理已经有完整实现——{@code DreamTriggers.hoursAndSessions(h, n)} 判两个条件（距上次整理
+ * 够久、且又攒够 n 轮），会话计数落在 {@code <记忆目录>/.dream-state.json}，满足时在后台跑一次 dream
+ * 周期。它缺的跟读写记忆那份一样：目录是构建期一个固定字符串。
  *
- * <p>所以这里只做分发：{@code before} 什么都不改（库那份自己也不改请求，整理完全在带外），
- * {@code after} 拿这一轮的身份找到那个人的 dream advisor，把收尾交给它。**状态天然按人一份**
- * ——它跟着目录走。
+ * <p>所以这里只做分发：{@code before} 什么都不改，{@code after} 拿这一轮的身份找到那个人的 advisor，
+ * 把收尾交给它。状态天然按人一份——它跟着目录走。
  *
- * <p><b>身份从响应里取</b>：{@code after} 只拿到 {@link ChatClientResponse}，没有请求那份上下文。
- * 好在框架的 {@code ChatModelCallAdvisor} 会把请求上下文原样放进响应（流式由
- * {@code ChatClientMessageAggregator} 累积），所以 {@link ContextKeys#PRINCIPAL} 在那里读得到。
- * 读不到就什么都不做：不计数、不整理，也不猜一个人出来——错记一轮比漏记一轮代价大得多。
+ * <p>身份从响应里取：{@code after} 只拿到 {@link ChatClientResponse}，好在框架的
+ * {@code ChatModelCallAdvisor} 会把请求上下文原样放进响应，所以 {@link ContextKeys#PRINCIPAL} 在那里
+ * 读得到。读不到就什么都不做：不计数、不整理、也不猜一个人出来——错记一轮比漏记一轮代价大得多。
  */
 public final class PrincipalDreamAdvisor implements BaseAdvisor {
 

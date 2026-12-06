@@ -9,20 +9,12 @@ import java.util.Optional;
 /**
  * 进度卡：一份计划，每段会话一张，整卡替换。
  *
- * <p>形状对齐 OpenClaw 的 {@code session_progress_cards}：一行、整卡替换、带 {@code revision}
- * 做乐观并发、清空时保留墓碑行。它是 <b>给人看的投影</b>，不是给模型看的上下文——这条边界由
- * ADR-0024 定下，它的卡也一样（Gateway 侧状态，投递面读它）。
+ * <p>形状对齐 OpenClaw 的 {@code session_progress_cards}：一行、整卡替换、带 {@code revision} 做乐观并发、
+ * 清空时保留墓碑行。它是给人看的投影，不是给模型看的上下文（ADR-0024）。
  *
- * <p>限额照抄它的判据（它的 DDL 里没有 CHECK，全在代码里判，我们也一样）：
- *
- * <ul>
- *   <li>最多 {@value #MAX_STEPS} 步；</li>
- *   <li>单步最多 {@value #MAX_STEP_BYTES} 个 UTF-8 <b>字节</b>（不是字符）；</li>
- *   <li>同一时刻最多 {@value #MAX_IN_PROGRESS} 步是"在做"。</li>
- * </ul>
- *
- * <p>超限<b>不收</b>，把原因回给模型让它改。它没写明是拒收还是截断，我们选拒收并记在这里：
- * 截断会让模型以为计划被记住了，而人看到的是残的。
+ * <p>限额：最多 {@value #MAX_STEPS} 步；单步最多 {@value #MAX_STEP_BYTES} 个 UTF-8 字节（不是字符）；同一
+ * 时刻最多 {@value #MAX_IN_PROGRESS} 步是「在做」。超限不收，把原因回给模型让它改——截断会让模型以为计划被
+ * 记住了，而人看到的是残的。
  */
 public interface ProgressCards {
 
@@ -38,10 +30,9 @@ public interface ProgressCards {
     /**
      * 写一份卡。
      *
-     * <p>两个字段都空 = 清空（置 null 并 +1，不删行）。这与它的
-     * "retain revision tombstones" 一致。
+     * <p>两个字段都空 = 清空（置 null 并 +1，不删行），与它的 "retain revision tombstones" 一致。
      *
-     * @param write      这一份
+     * @param write 这一份
      * @return 三态之一
      * @throws Rejected 超限或内容不合法
      */
@@ -83,11 +74,11 @@ public interface ProgressCards {
     /**
      * 一张卡。
      *
-     * @param revision   版本，从 1 开始，每次写 +1
-     * @param markdown   备注，可为 null
-     * @param steps      计划，可为空
-     * @param createdAt  第一次写入的时间
-     * @param updatedAt  最后一次写入的时间
+     * @param revision 版本，从 1 开始，每次写 +1
+     * @param markdown 备注，可为 null
+     * @param steps 计划，可为空
+     * @param createdAt 第一次写入的时间
+     * @param updatedAt 最后一次写入的时间
      */
     record Card(String sessionKey, long revision, String markdown, List<Step> steps,
                 Instant createdAt, Instant updatedAt) {

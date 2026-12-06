@@ -23,16 +23,15 @@ import java.util.Map;
 /**
  * 抓网页：{@code WebFetch}。抓回来让模型按 prompt 提炼，所以它比别的工具多一个依赖——模型。
  *
- * <p>放在 agent 模块而不是能力层，理由只有一个：它要 {@code ChatClient}，而那是这里造的。
- * 工具本身的行为一行没改，用的是库的 {@link SmartWebFetchTool}。
+ * <p>放在 agent 模块而不是能力层，理由只有一个：它要 {@code ChatClient}，而那是这里造的。工具本身用的是库
+ * 的 {@link SmartWebFetchTool}。
  *
- * <p><b>用来提炼的那个 {@code ChatClient} 不给容器</b>（下面现场建、随手用）：注册成 bean 之后
- * 容器里就有两个 {@code ChatClient}，{@code AgentAutoConfiguration} 的
- * {@code @ConditionalOnMissingBean(ChatClient.class)} 会让位给先到的那个，主聊天客户端直接消失，
- * 表现是整条 Advisor 链与工具循环全没了、且启动不报错。
+ * <p>用来提炼的那个 {@code ChatClient} 不给容器（下面现场建、随手用）：注册成 bean 之后容器里就有两个，
+ * {@code AgentAutoConfiguration} 的 {@code @ConditionalOnMissingBean(ChatClient.class)} 会让位给先到的
+ * 那个，主聊天客户端直接消失，表现是整条 Advisor 链与工具循环全没了、且启动不报错。
  *
- * <p>它也不带任何 Advisor 与工具：提炼是一句话进一句话出，套上缓存会把摘要写进语义缓存，
- * 套上工具循环会让"抓一个网页"顺带烧掉几次工具预算。
+ * <p>它也不带任何 Advisor 与工具：套上缓存会把摘要写进语义缓存，套上工具循环会让「抓一个网页」顺带烧掉几次
+ * 工具预算。
  */
 @AutoConfiguration
 public class WebFetchAutoConfiguration {

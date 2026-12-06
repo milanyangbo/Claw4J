@@ -13,20 +13,17 @@ import java.util.function.Supplier;
 /**
  * 让一段对话同时只跑一个 run。
  *
- * <p>会话记忆在 {@code before} 读、在 {@code after} 写。用户问「华东多少」再问「那华南呢」，两条
- * 消息各开一个 run、各拼一次提示词，第二句的上下文里有第一句的问题、没有数字，模型要么重查、要么
- * 反问。这种失败看起来像模型偶尔忘事，不会有人追到并发上。
+ * <p>会话记忆在 {@code before} 读、在 {@code after} 写。用户问「华东多少」再问「那华南呢」，两条消息各开一个
+ * run、各拼一次提示词，第二句的上下文里有第一句的问题、没有数字，模型要么重查、要么反问。这种失败看起来像
+ * 模型偶尔忘事，不会有人追到并发上。
  *
- * <p>锁键是会话节点键（{@link SessionKeys#conversationKeyOf}），不是 sessionId：段会轮换，拿它当键
- * 会在轮换那一刻换成另一把锁，串行化正好在最需要它的时候失效。也不是「通道 + chatId」：
- * {@code dm-scope: main} 下同一个人的飞书与网页私聊是同一段会话，按地址分锁等于两条 run 同时往
- * 同一份记忆里写。
+ * <p>锁键是会话节点键（{@link SessionKeys#conversationKeyOf}），不是 sessionId：段会轮换，拿它当键会在轮换那
+ * 一刻换成另一把锁。也不是「通道 + chatId」：{@code dm-scope: main} 下同一个人的飞书与网页私聊是同一段会话。
  *
- * <p>代价：{@code main} 档下跨通道会互相阻塞，一路在跑时另一路拿到 {@link #BUSY_REPLY}。这是"同一
- * 段会话串行"的必然结果；不想要就配 {@code per-channel-peer}。
+ * <p>代价：{@code main} 档下跨通道会互相阻塞，一路在跑时另一路拿到 {@link #BUSY_REPLY}。不想要就配
+ * {@code per-channel-peer}。
  *
- * <p>用完即删，删的条件是引用计数归零，计数与删除同在 {@code compute} 的原子段里。不用公平锁：
- * 争用只出现在同一个人连发两句的短窗口，需要顺序的是同一段会话内的历史。
+ * <p>用完即删，删的条件是引用计数归零，计数与删除同在 {@code compute} 的原子段里。
  */
 public final class ConversationLane {
 
@@ -70,8 +67,8 @@ public final class ConversationLane {
      * @param address 对话地址，由 {@link #addressOf} 生成；null 或空白表示不串行化，直接跑
      * @param <T> 返回值类型
      * @return {@code work} 的返回值
-     * @throws LaneBusyException 等到上限还没拿到锁。不能静默丢：已经 ACK 的消息没有任何回音，
-     *     用户只会以为机器人坏了
+     * @throws LaneBusyException 等到上限还没拿到锁。不能静默丢：已经 ACK 的消息没有任何回音，用户只会以为机器人
+     *     坏了
      */
     public <T> T run(String address, Supplier<T> work) {
         if (address == null || address.isBlank()) {

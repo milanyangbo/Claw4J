@@ -1,13 +1,13 @@
 package io.github.claw4j.agent.turn;
 
 /**
- * 等待上限内没拿到对话 lane 时抛出（ADR-0026 决定二）。
+ * 等待上限内没拿到对话 lane 时抛出。
  *
- * <p>调用方要把它翻译成 {@link ConversationLane#BUSY_REPLY}，不能让堆栈冒到通道层。
- * 已经 ACK 的消息如果没有任何回音，用户只能认为机器人坏了。
+ * <p>调用方要把它翻译成 {@link ConversationLane#BUSY_REPLY}，不能让堆栈冒到通道层：已经 ACK 的消息如果没
+ * 有任何回音，用户只能认为机器人坏了。
  *
- * <p>异常消息刻意不带对话地址：地址含 {@code userId}，而异常消息是最容易被整段打进日志、
- * 甚至回给调用方的那类字符串。要定位是哪条对话，看调用点的 debug 日志。
+ * <p>异常消息刻意不带对话地址：地址含 {@code userId}，而异常消息是最容易被整段打进日志的那类字符串。要定位是
+ * 哪条对话，看调用点的 debug 日志。
  */
 public class LaneBusyException extends RuntimeException {
 

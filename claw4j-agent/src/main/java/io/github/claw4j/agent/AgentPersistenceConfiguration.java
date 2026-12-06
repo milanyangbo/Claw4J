@@ -61,28 +61,24 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 
 /**
- * 依赖数据库的那几样东西的装配：审计、审批、入站、投递、定时任务（ADR-0027）。
+ * 依赖数据库的那几样东西的装配：审计、审批、入站、投递、定时任务。
  *
- * <p>它们同批迁移、同在一个 schema（{@code claw4j_run}），但没有一样需要另一张表做父亲：
- * 一轮只是句柄，不落库。审计是事件流水，审批是请求表，投递只把结果推到这一轮来源的那段对话
- * （地址在入站消息上，不靠表登记），定时任务是一张调度表。
+ * <p>它们同批迁移、同在一个 schema（{@code claw4j_run}），但没有一样需要另一张表做父亲：一轮只是句柄，
+ * 不落库。审计是事件流水，审批是请求表，投递只把结果推到这一轮来源的那段对话，定时任务是一张调度表。
  *
- * <p>用主连接池：这些 SQL 全写全限定名，不依赖连接的 {@code currentSchema}。会话那边另开池，
- * 是因为它的 SQL 由框架生成、不带前缀。少一个 {@code DataSource} 的收益是实的——容器里出现两个，
- * {@code @ConditionalOnSingleCandidate(DataSource.class)} 不再成立，一整套 JDBC 自动配置会安静地
- * 不装配。
+ * <p>用主连接池：这些 SQL 全写全限定名，不依赖连接的 {@code currentSchema}。会话那边另开池，是因为它的
+ * SQL 由框架生成、不带前缀。少一个 {@code DataSource} 的收益是实的——容器里出现两个，
+ * {@code @ConditionalOnSingleCandidate(DataSource.class)} 不再成立，一整套 JDBC 自动配置会安静地不装配。
  *
- * <p>默认开着，可用 {@code claw4j.persistence.enabled=false} 关掉。迁移仍是关闭的（是否由应用
- * 建表交给部署），但这一层现在会在启动时探一次表（{@link SchemaPresence}）：开着却没有表就起不来，
- * 而不是等第一句提问去撞一张不存在的表。无库的部署要显式关掉这一层。
+ * <p>默认开着，可用 {@code claw4j.persistence.enabled=false} 关掉。迁移仍是关闭的，但这一层会在启动时探
+ * 一次表（{@link SchemaPresence}）：开着却没有表就起不来，而不是等第一句提问去撞一张不存在的表。
  *
- * <p>关掉这一层时的退化都是往紧的一侧走：没有审批账本就没人能批准，标了要审批的动作一律被拦；
- * 扫描器与三个调度工具一起不装配，能建任务却没有东西会跑它，等于对用户说「已经定好了」；
- * 审计的两个接缝拿到 null，判定照常，只是事后查不到。保留期（30 天 + 10 万行，照 OpenClaw 的
- * 固定上限）在 {@link AuditLedger} 里，不做成部署参数。
+ * <p>关掉这一层时的退化都往紧的一侧走：没有审批账本就没人能批准，标了要审批的动作一律被拦；扫描器与三个
+ * 调度工具一起不装配；审计的两个接缝拿到 null，判定照常，只是事后查不到。保留期（30 天 + 10 万行）在
+ * {@link AuditLedger} 里，不做成部署参数。
  *
- * <p>自己开 {@code @EnableScheduling}：缓存那边已经开过一次，重复无害；依赖别人开的话，
- * 只装了这一层的部署里 {@code @Scheduled} 会安静地不生效。
+ * <p>自己开 {@code @EnableScheduling}：缓存那边已经开过一次，重复无害；依赖别人开的话，只装了这一层的
+ * 部署里 {@code @Scheduled} 会安静地不生效。
  */
 @AutoConfiguration(afterName = "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration")
 @ConditionalOnClass({JdbcTemplate.class, DataSource.class})

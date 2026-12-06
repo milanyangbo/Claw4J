@@ -27,16 +27,11 @@ import java.nio.file.attribute.PosixFilePermissions;
 /**
  * 长期记忆的装配：配了 {@code claw4j.advisor.memory.directory} 才有这一层，没配就没有。
  *
- * <p>与 {@code claw4j.skills.directory} / {@code claw4j.subagents.directory} 同一个口径——
- * <b>不给默认目录</b>。给一个默认值等于默认打开这一层：记忆会落盘、会跨会话累积，而"我没想到它会
- * 记东西"这件事必须在配置里说清楚过。
+ * <p>与 {@code claw4j.skills.directory} 同一个口径：不给默认目录。给一个默认值等于默认打开这一层——
+ * 记忆会落盘、会跨会话累积，而「我没想到它会记东西」必须在配置里说清楚过。
  *
- * <p>根目录在启动期创建（不是第一次写入时）：建不出来、或没有写权限，现在就该炸。等到模型第一次
- * 调 {@code MemoryCreate} 才失败的话，那次失败表现为"记忆没存上"，而这句话在一轮对话里跟
- * "模型决定不记"长得一模一样。
- *
- * <p>目录权限按 0700 建：它装的是这个人的偏好与项目事实，同机上别的进程不需要读。
- * 非 POSIX 文件系统（Windows）跳过这一句——那里没有这个概念，也不该因此起不来。
+ * <p>根目录在启动期创建（不是第一次写入时）：建不出来、或没有写权限，现在就该炸。等到模型第一次调
+ * {@code MemoryCreate} 才失败，那次失败表现为「记忆没存上」，与「模型决定不记」长得一模一样。
  */
 @AutoConfiguration(afterName = "io.github.claw4j.agent.AgentAutoConfiguration")
 @ConditionalOnClass(AutoMemoryToolsAdvisor.class)
@@ -116,11 +111,9 @@ public class MemoryAutoConfiguration {
     /**
      * 记忆根目录：配了才走到这里，启动期就建出来。
      *
-     * <p>按 0700 建：它装的是这个人的偏好与项目事实，同机上别的进程不需要读。非 POSIX 文件系统
-     * （Windows）跳过这一句——那里没有这个概念，也不该因此起不来。
+     * <p>按 0700 建：它装的是这个人的偏好与项目事实，同机上别的进程不需要读。非 POSIX 文件系统（Windows）
+     * 跳过这一句——那里没有这个概念，也不该因此起不来。
      *
-     * <p>建不出来、或没有写权限，现在就该炸：等到模型第一次调 {@code MemoryCreate} 才失败的话，
-     * 那次失败表现为"记忆没存上"，而这句话在一轮对话里跟"模型决定不记"长得一模一样。
      * @return 根目录
      */
     private static Path memoryRoot(MemoryProperties properties) {

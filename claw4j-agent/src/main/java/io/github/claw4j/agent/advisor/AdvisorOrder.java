@@ -8,8 +8,8 @@ import org.springframework.core.Ordered;
 /**
  * 整条 Advisor 链的顺序：谁在谁里层，只有这一份。
  *
- * <p>order 越小越靠外（Spring AI 的 {@code reOrder()} 按升序排，先执行的是 before，后执行的是
- * after）。下面这张表从外到内，也就是一次回答的旅行顺序：
+ * <p>order 越小越靠外（Spring AI 的 {@code reOrder()} 按升序排，先执行的是 before，后执行的是 after）。
+ * 下面这张表从外到内，也就是一次回答的旅行顺序：
  *
  * <pre>
  * 外 ┌ GUARD             入站拦截：命中就整轮拒答，连 token 都不花；记忆在它里层
@@ -24,51 +24,47 @@ import org.springframework.core.Ordered;
  * 内 └ …                 每一轮真正发给模型的东西、{@code SimpleLoggerAdvisor}（框架默认 0）
  * </pre>
  *
- * <p>这些数字要改就改在这里，不要在装配类里另写一个 {@code +1}：两个来源之间没有编译期联系，
- * 挪了其中一个，另一个仍然看起来对。
+ * <p>这些数字要改就改在这里，不要在装配类里另写一个 {@code +1}：两个来源之间没有编译期联系，挪了其中一个，
+ * 另一个仍然看起来对。
  *
- * <p>每轮另挂的墙钟（{@code InterruptAdvisor}）不在这张表里：它的截止时刻每轮现算，order 用库的
- * 默认值，见 {@code ChatClientAgentPort}。
+ * <p>每轮另挂的墙钟（{@code InterruptAdvisor}）不在这张表里：它的截止时刻每轮现算，order 用库的默认值。
  */
 public final class AdvisorOrder {
 
     /**
      * 入站拦截（框架的 {@code SafeGuardAdvisor}）。
      *
-     * <p>必须最外：命中时框架直接返回一句固定答复、不调后续 advisor，于是这次注入连会话历史都不进，
-     * 一个 token 都不花。排在记忆里层的话，只要历史里有一轮出现过某个词，之后每一轮都会被同一个词
-     * 拦下——会话就此锁死，而用户看到的只是「从某句话开始，怎么问都不理我了」。
+     * <p>必须最外：命中时框架直接返回一句固定答复、不调后续 advisor，于是这次注入连会话历史都不进，一个 token
+     * 都不花。排在记忆里层的话，只要历史里有一轮出现过某个词，之后每一轮都会被同一个词拦下——会话就此锁死，
+     * 而用户看到的只是「从某句话开始，怎么问都不理我了」。
      *
-     * <p>代价是历史里已经存在的词不再被拦。这是有意的：历史只可能装着当时被放行的内容。要管住历史，
-     * 该在写入时管，不是在读出来时管。
+     * <p>代价是历史里已经存在的词不再被拦。历史只可能装着当时被放行的内容，要管住历史该在写入时管。
      */
     public static final int GUARD = Ordered.HIGHEST_PRECEDENCE;
 
     /**
      * 会话记忆（框架的 {@link org.springframework.ai.session.advisor.SessionMemoryAdvisor}）。
      *
-     * <p><b>在工具循环里，每轮各跑一次</b>（ADR-0075）。这一格一改，会话日志的形状就跟着改：
-     * 框架的契约是"工具调用与工具结果永远落库"（{@code shouldPersist} 绕开 {@code MessageFilter}），
-     * 而工具结果属于**下一次请求**，只有排在循环里侧才看得到。排在外层时，落进去的只有
-     * "用户消息 + 最后一轮回答"，调用有、结果无。
+     * <p>在工具循环里，每轮各跑一次。这一格一改，会话日志的形状就跟着改：框架的契约是「工具调用与工具结果永远
+     * 落库」，而工具结果属于下一次请求，只有排在循环里侧才看得到。排在外层时，落进去的只有「用户消息 + 最后一
+     * 轮回答」，调用有、结果无。
      *
-     * <p>因此有一条硬约束：**写进库里的必须就是模型看到的那份**。写库前改内容（脱敏、截断）会让
-     * {@code PromptHistory.sameContent} 认不出"库里最后 k 条 = 本次请求的前 k 条"，整段历史会被
-     * 重复拼进提示词。要改内容只能在内容的源头改——工具结果在
-     * {@code UntrustedToolCallback.Sanitizing} 抹掉凭证，回答在出站时过 {@link #PII_REDACTION}。
-     * 库里的回答是原文，保护靠 owner 隔离、保留期与访问控制，不再靠"入库前打过码"。
+     * <p>因此有一条硬约束：写进库里的必须就是模型看到的那份。写库前改内容（脱敏、截断）会让
+     * {@code PromptHistory.sameContent} 认不出「库里最后 k 条 = 本次请求的前 k 条」，整段历史会被重复拼进
+     * 提示词。要改内容只能在源头改——工具结果在 {@code UntrustedToolCallback.Sanitizing} 抹掉凭证，回答在
+     * 出站时过 {@link #PII_REDACTION}。
      */
     public static final int SESSION_MEMORY = SessionMemoryAdvisor.DEFAULT_ORDER;
 
     /**
      * 会话轮次（框架的 {@link org.springframework.ai.session.advisor.SessionTurnAdvisor}）。
      *
-     * <p>2.1 把"一轮怎么开始、没答完的工具调用怎么补、什么时候压缩"从记忆 advisor 里拆了出来，
-     * 单独成了一个 advisor。它必须**在工具循环外面**：这些事一轮只做一次。
+     * <p>2.1 把「一轮怎么开始、没答完的工具调用怎么补、什么时候压缩」从记忆 advisor 里拆了出来，单独成了一个
+     * advisor。它必须在工具循环外面：这些事一轮只做一次。
      *
-     * <p>框架给的值是 {@code HIGHEST + 200}，这里取 {@code GUARD + 1}——比它更靠外，因为入站拦截
-     * 命中时这一轮根本不该碰会话（不建行、不补占位符）。两者相对关系一致：都在循环之外、都在记忆
-     * 之外。不能像以前那样写 {@code SESSION_MEMORY - 1}：记忆已经挪到循环里，减一会连着它一起进去。
+     * <p>框架给的值是 {@code HIGHEST + 200}，这里取 {@code GUARD + 1}——比它更靠外，因为入站拦截命中时这一轮
+     * 根本不该碰会话（不建行、不补占位符）。不能写成 {@code SESSION_MEMORY - 1}：记忆已经挪到循环里，减一会
+     * 连着它一起进去。
      */
     public static final int SESSION_TURN = GUARD + 1;
 
@@ -99,12 +95,11 @@ public final class AdvisorOrder {
     /**
      * 出站脱敏（{@code PiiRedactionAdvisor}）。
      *
-     * <p>比工具循环小，所以在它外面：整通对话只在出站前打一次码。放进循环里的话，工具结果与模型的
-     * 中间轮次也会被打码——模型要靠原始值判断「这个号码是哪一单的」，打掉了它就没得判。
+     * <p>比工具循环小，在它外面：整通对话只在出站前打一次码。放进循环里的话，工具结果与模型的中间轮次也会被
+     * 打码——模型要靠原始值判断「这个号码是哪一单的」，打掉了它就没得判。
      *
-     * <p>它只管**出站**。会话表里的回答是原文（ADR-0075 裁决三）：记忆 advisor 在循环里、这一格在
-     * 循环外，写库发生在脱敏之前；而在写库前改内容会破坏 {@code PromptHistory} 的内容比对。
-     * 库内原文的保护是 owner 隔离 + 保留期 + 访问控制。
+     * <p>它只管出站。会话表里的回答是原文：记忆 advisor 在循环里、这一格在循环外，写库发生在脱敏之前，而在写
+     * 库前改内容会破坏 {@code PromptHistory} 的内容比对。库内原文的保护是 owner 隔离 + 保留期 + 访问控制。
      *
      * <p>取值仍是框架的「聊天记忆档」：这个数字此前是逐位定下来的，换基准等于换顺序。
      */
@@ -116,15 +111,14 @@ public final class AdvisorOrder {
      * <p>在脱敏里层、工具循环外层，三件事同时成立：
      *
      * <ul>
-     *   <li>比 {@link #TOOL_LOOP} 小：整通对话只查一次，不会在每一轮工具迭代上重复查。
-     *   <li>比 {@link #PII_REDACTION} 大：命中时返回的是一份旧答案，出站仍然要过脱敏。
-     *   <li>比 {@link #SESSION_MEMORY} 小：命中就在循环入口返回，记忆不跑——**命中那一轮不进会话
-     *       记录**。这是 ADR-0075 认下的代价（框架默认也是这个位置关系），不是漏写。
+     *   <li>比 {@link #TOOL_LOOP} 小：整通对话只查一次，不会在每一轮工具迭代上重复查。</li>
+     *   <li>比 {@link #PII_REDACTION} 大：命中时返回的是一份旧答案，出站仍然要过脱敏。</li>
+     *   <li>比 {@link #SESSION_MEMORY} 小：命中就在循环入口返回，记忆不跑——命中那一轮不进会话记录。这是
+     *       认下的代价（框架默认也是这个位置关系），不是漏写。</li>
      * </ul>
      *
-     * <p><b>必须显式传</b>：框架给这个 advisor 的默认 order 正好落在 {@link #PII_REDACTION}
-     * 那一格（{@code -2147483448}），不传的话两者同 order，先后由 bean 名字决定——这种"顺序靠巧合"
-     * 的链最难查。
+     * <p>必须显式传：框架给这个 advisor 的默认 order 正好落在 {@link #PII_REDACTION} 那一格
+     * （{@code -2147483448}），不传的话两者同 order，先后由 bean 名字决定。
      */
     public static final int SEMANTIC_CACHE = PII_REDACTION + 50;
 
