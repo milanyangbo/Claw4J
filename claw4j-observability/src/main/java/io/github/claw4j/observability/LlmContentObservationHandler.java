@@ -44,27 +44,14 @@ import java.util.TreeSet;
 import java.util.function.Supplier;
 
 /**
- * 把「这一轮问了什么、发给模型的是什么、模型想了什么、工具收到了什么」挂到 span 上，并记 token 用量。
+ * 把这一轮的用户原话、完整提示词、思维链与工具入参/返回挂到 span 上，并记 token 用量与成本。
  *
- * <p>为什么还要这一层：bridge 那个 handler 只负责开/关 span 与打标签（模型名、token 那些
- * {@code gen_ai.*}），**它不记内容**——语义约定里没有「prompt 全文」这一项。而排查「为什么没检索
- * 工具」要的恰恰是内容：用户原话、拼完之后的完整提示词、模型的思维链。这三样只有拿得到
- * {@code Observation.Context} 的这一层能取。
+ * <p>写属性用 {@code onScopeOpened} 而不是 {@code onStart}：bridge 在 {@code onStart} 建 span，到
+ * {@code onScopeOpened} 才把它设成当前 span。在 {@code onStart} 里 {@code currentSpan()} 拿到的是父 span，
+ * 表现是工具入参挂到 advisor 上、提示词挂到 {@code call} 上，而且不报错。
  *
- * <p><b>为什么写在 {@code onScopeOpened} 而不是 {@code onStart}</b>：bridge 那个 handler 在
- * {@code onStart} 里建 span，但要到 {@code onScopeOpened} 才把它设成「当前 span」。在 {@code onStart}
- * 里读 {@code tracer.currentSpan()} 拿到的是**父** span——症状是工具入参挂到了 advisor 上、提示词挂到了
- * {@code call} 上，而且不报错，看起来像属性丢了一半。原长度、入参、原话都放这里；
- * 返回与思维链要等 {@code onStop}（那时才有结果），用的仍是这里存下的那段 span。
- *
- * <p>内容（提示词、思维链、工具入参与返回）受 {@code claw4j.observability.capture-content} 控制：
- * 默认开，生产上它们算业务数据，可以关。关掉之后**结构全在、只有内容是空的**——判据仍然成立。
- *
- * <p><b>Langfuse 那一半（票 09）</b>：Langfuse 不认我们的 {@code claw4j.*} 键，它认自己的一套
- * （{@code langfuse.observation.type} / {@code .input} / {@code .output} / {@code langfuse.session.id} /
- * {@code langfuse.user.id}）。开了 Langfuse 出口时这里就地再写一份，值与 {@code claw4j.*} 同源。
- * 为什么写在同一个 handler 里而不是再挂一个：两套键必须同时出现在**同一段 span** 上，分成两个 handler
- * 后寄存器顺序一变就会漂（顺序错了的表现是 Langfuse 那边 input 为空，不报错）。
+ * <p>内容受 {@code claw4j.observability.capture-content} 控制，关掉之后结构与耗时仍在、只有内容是空的。
+ * Langfuse 要的 {@code langfuse.*} 键与 {@code claw4j.*} 同源，写在同一段 span 上，不另挂 handler。
  */
 public final class LlmContentObservationHandler implements ObservationHandler<Observation.Context> {
 
@@ -72,10 +59,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     private static final int MAX_CHARS = 4000;
 
     /**
-     * 超长时保留的**头**与**尾**。
-     *
-     * <p>只留头是个坑：RAG 片段与历史都排在提问之前，一超上限，被切掉的恰好是「这次问了什么」。
-     * 所以头留一段（人设、口径、工具清单在那儿），尾留一大段（注入的资料 + 这一问）。
+     * 超长时保留的头与尾。只留头会切掉"这次问了什么"（它排在历史与资料之后），所以要留一截尾。
      */
     private static final int HEAD_CHARS = 1200;
 
@@ -104,20 +88,13 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     static final String ATTR_PROMPT_CHARS = "claw4j.prompt.chars";
 
     /**
-     * 整份提示词的摘要（SHA-256 前 16 位十六进制）。
-     *
-     * <p>它不是内容，是"两次输入是不是同一份"的判据：同一轮问题昨天与今天的答案不同，
-     * 先看这两个哈希——一样，说明是模型或参数变了；不一样，说明上下文变了（历史、检索、人设）。
-     *
-     * <p><b>不看 {@code capture-content}</b>：内容捕获关掉之后，这是唯一还能回答"输入一样吗"的东西。
+     * 整份提示词的 SHA-256 前 16 位。回答变差时先比它：一样说明输入没变，不一样说明上下文变了。
+     * 不受 {@code capture-content} 影响，内容关掉之后这是唯一还能回答"输入一样吗"的东西。
      */
     static final String ATTR_PROMPT_SHA256 = "claw4j.prompt.sha256";
 
     /**
-     * 这一轮发给模型的工具清单摘要。
-     *
-     * <p>工具来自配置与插件，不受 {@code service.version} 覆盖：同一份 jar 换个部署，
-     * 工具可能多两个少两个，答案就会变，而代码上看不出来。
+     * 这一轮工具清单的摘要。工具来自配置与插件，同一份 jar 换个部署可能多两个少两个，答案就变了。
      */
     static final String ATTR_TOOLS_DIGEST = "claw4j.tools.digest";
 
@@ -136,40 +113,26 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     /** 谁在问。用假名（{@code Principal.userId}），不是真实身份。 */
     static final String ATTR_USER = "claw4j.user";
 
-    /**
-     * 这个部署的人设指纹（8 位）。答"当时跑的是哪一版人设"，跨天不变。
-     *
-     * <p>与 {@link #ATTR_PROMPT_SHA256} 分工：那个是整份提示词（带历史与检索结果），每轮都变；
-     * 这个只由人设、共享段与口径决定。答案变差时先看这一格有没有变——变了，先怀疑提示词，
-     * 而不是模型或参数。
-     */
+    /** 人设指纹（8 位）。与提示词哈希分工：这个只由人设与口径决定，跨天不变。 */
     static final String ATTR_PERSONA_HASH = ContextKeys.PERSONA_HASH;
 
     /**
-     * 这一轮的编号。它原来是自建 {@code execution} span 上的属性（那层 span 删掉了），
-     * 现在挂在最外层的应用 span（{@code spring_ai chat_client}）上——按它去 {@code audit_event}
-     * 表里查，一次运行的每条事件都在。trace 与审计之间只有这一个键。
+     * 这一轮的编号，挂在最外层应用 span 上。按它查 {@code audit_event}，是 trace 与审计之间唯一的键。
      */
     static final String ATTR_EXECUTION_ID = "claw4j.execution.id";
 
     /**
-     * 工具失败时由 {@code MeteredToolCallback} 写进 observation context 的键。
+     * 工具失败时由 {@code MeteredToolCallback} 写进 observation context 的键：框架把异常吞成一条工具结果，
+     * 观察本身不出错，失败只有那条回调知道。
      *
-     * <p>为什么绕这一下：工具的异常被框架的 {@code ToolExecutionExceptionProcessor} 吞成一条工具结果，
-     * 观察本身**不会出错**，span 于是显示 OK（实测过）。失败只发生在这条回调里，只有它知道，
-     * 所以由它记一笔、由这里在 span 结束前读出来。
-     *
-     * <p><b>它是 public</b>（ADR-0056）：写这一笔的 {@code MeteredToolCallback} 留在
-     * `claw4j-agent`（它同时写审计），读它的 handler 搬到了本模块，两边不再同一个包。
-     * 它因此是一条**跨模块的契约**：改这个键的名字，两个模块一起改，否则失败会静默变成 OK。
+     * <p>public 是跨模块契约（ADR-0056）：写它的在 {@code claw4j-agent}，读它的在本模块；改名要两边一起改，
+     * 否则失败会静默变成 OK。
      */
     public static final String CONTEXT_TOOL_FAILURE = LlmContentObservationHandler.class.getName() + ".toolFailure";
 
-    // ---- 指标（票 13）：名字、单位、桶全按 OTel GenAI 语义约定 ----
-    //
-    // 为什么不用 gen_ai.client.token.usage 那个旧名：标准已经从它迁到
-    // `gen_ai.client.inference.usage.*`（Counter）与 `gen_ai.client.inference.operation.*`（Histogram），
-    // 旧名在新文档里不再出现。自己编一套的代价是：现成的看板、告警模板、Collector 处理器都不认。
+    // ---- 指标：名字、单位、桶按 OTel GenAI 语义约定 ----
+    // 不用旧名 gen_ai.client.token.usage：标准已迁到 inference.usage.* 与 inference.operation.*，
+    // 自编一套的代价是现成的看板与告警模板都不认。
 
     /** 输入 token 用量：标准 Counter，单位 {@code {token}}。 */
     private static final String METRIC_INPUT_TOKENS = "gen_ai.client.inference.usage.input_tokens";
@@ -181,10 +144,8 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     private static final String METRIC_INPUT_TOKENS_DIST = "gen_ai.client.inference.operation.input_tokens";
 
     /**
-     * 缓存命中的输入 token：标准 Counter，单位 {@code {token}}。
-     *
-     * <p>它是 input 的子集，标准原话是 input "including cached tokens"——所以这里多发一份，
-     * 不从 input 里减掉。看板要「命中率」时用这一条除 input，而不是拿两者相加。
+     * 缓存命中的输入 token，{@code {token}}。它是 input 的子集（标准原话 "including cached tokens"），
+     * 不从 input 里减；命中率用这一条除 input。
      */
     private static final String METRIC_CACHE_READ_TOKENS =
             "gen_ai.client.inference.usage.cache_read.input_tokens";
@@ -200,27 +161,14 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     private static final String METRIC_INFERENCE_DURATION = "gen_ai.client.inference.duration";
 
     /**
-     * 这一轮花了多少钱：Counter，单位 {@code USD}。
-     *
-     * <p><b>这不是 OTel 标准</b>：标准把成本划在应用层，GenAI 语义约定里没有 cost 这一条。名字借的是
-     * Langfuse 的 span 属性（同名同值），这样 trace 与 metrics 一个词通吃，不必解释"这两个是同一件事"。
-     * 写成 {@code gen_ai.client.inference.usage.cost} 才是错的——那个前缀是标准的命名空间，编一条
-     * 进去会被当成"标准里有这么一条"。
-     *
-     * <p>单位写 {@code USD} 而不写 {@code {USD}}：Prometheus 侧实测 {@code {token}} 会渲染成
-     * {@code __token__}（{@code gen_ai_client_inference_usage_input_tokens__token__total}），
-     * Micrometer 不认 UCUM 的注解单位，写方括号只会得到一串下划线。
+     * 这一轮的成本，单位 {@code USD}。不是 OTel 标准（标准把成本划在应用层），名字借 Langfuse 的 span 属性，
+     * trace 与 metrics 因此一个词通吃。单位不写成 {@code {USD}}：Micrometer 不认 UCUM 注解，会渲染成一串下划线。
      */
     private static final String METRIC_COST = "gen_ai.usage.cost";
 
     /**
-     * 嵌入的时长与输入 token：标准各给了专属名（ADR-0071）。
-     *
-     * <p>标准明确把 {@code gen_ai.client.operation.duration} 划出 embeddings 之外，不能复用 chat 那两条
-     * 指标名——复用会让人以为"embedding 也走 inference"，而两边的量级、单价、调用频率完全不同。
-     *
-     * <p>这两条**都只有 Histogram，没有 Counter**：标准只定义了 operation 直方图。总量靠 {@code _sum}，
-     * 不另造一个 Counter 再自称标准。
+     * 嵌入的时长与输入 token。标准把 {@code gen_ai.client.operation.duration} 划出 embeddings 之外，
+     * 不能复用 chat 的两条名字。只有 Histogram、没有 Counter，总量取 {@code _sum}。
      */
     private static final String METRIC_EMBEDDING_DURATION = "gen_ai.client.embeddings.duration";
 
@@ -238,11 +186,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
             0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60
     };
 
-    /**
-     * 标准要求必填的 operation 名。这一层处理两种：chat 与嵌入。
-     *
-     * <p>它是标签、不是指标名的前缀——两者的指标名各自独立，见 {@link #METRIC_EMBEDDING_DURATION}。
-     */
+    /** 标准必填的 operation 名，这一层用 chat 与嵌入两个值；它是标签，不是指标名的前缀。 */
     private static final String OPERATION_CHAT = "chat";
 
     /** 嵌入操作的 operation 名。标准枚举里的值，不是我们编的。 */
@@ -254,10 +198,8 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     /** Langfuse 的成本属性。OTel 标准没有 cost（价格不是技术事实），这是 Langfuse 的映射。 */
     private static final String LF_COST = "gen_ai.usage.cost";
 
-    // ---- Langfuse（票 09）----
-    //
-    // 这一组键与上面 claw4j.* 的值同源、名字不同。Langfuse 只认它自己这套：不写的话 generation 的
-    // input/output 是 null，而 trace 级的 input/output 取自**根 observation**——根上没有就是空。
+    // ---- Langfuse：键名不同、值与 claw4j.* 同源 ----
+    // 不写这套的话 generation 的 input/output 是 null，而 trace 级的取自根 observation。
 
     /** Langfuse 的 observation 类型。显式类型优先级最高，值只能是它那十来个之一。 */
     static final String LF_TYPE = "langfuse.observation.type";
@@ -268,12 +210,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     /** Langfuse 的 observation 输出。 */
     static final String LF_OUTPUT = "langfuse.observation.output";
 
-    /**
-     * 首块到达的时刻。Langfuse 用它算 TTFT（流式）。
-     *
-     * <p>OTel 标准里没有这个属性——标准只有 {@code gen_ai.client.inference.time_to_first_chunk}
-     * 这个**指标**。所以这是 Langfuse 的映射，不是标准，别拿标准去核它。
-     */
+    /** 首块到达的时刻，Langfuse 用它算 TTFT。OTel 只有对应的指标，没有这个属性。 */
     static final String LF_COMPLETION_START = "langfuse.observation.completion_start_time";
 
     /** 会话键。Langfuse 按它把多轮问答串成一条 session；用的是 OTel 标准名，不是它的私有键。 */
@@ -283,28 +220,21 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     static final String ATTR_USER_ID = SessionBaggageSpanProcessor.USER_ID;
 
     /**
-     * 根 span 的引用，在 {@code onStart} 里存下来的那一段。
-     *
-     * <p>为什么需要它：Langfuse v4 的 trace 级 input/output 只从**根 observation** 读，而我们的根是
-     * Boot 的 {@code http post /api/chat}，不是 {@code spring_ai chat_client}。在 {@code onStart} 里
-     * {@code tracer.currentSpan()} 拿到的恰好是父（＝根）——这个时序在本类的类注释里写过（它当初是个坑），
-     * 这里正面用它。父 span 一定晚于子 span 结束，所以 {@code onStop} 时往上写是安全的。
+     * 根 span（{@code onStart} 时 {@code currentSpan()} 的父）。Langfuse 的 trace 级 input/output 只从根
+     * observation 读，而根是 Boot 的 http span，不是 {@code spring_ai chat_client}。父 span 晚于子 span 结束，
+     * 所以 {@code onStop} 往上写是安全的。
      */
     private static final String ROOT_SPAN_KEY = LlmContentObservationHandler.class.getName() + ".rootSpan";
 
     /**
-     * 这一轮放进去的 baggage scope，{@code onScopeClosed} 时关掉。
-     *
-     * <p>不关的代价不是「属性多一点」：baggage 是放在线程上下文里的，回复完不还原，这个线程下一个
-     * 请求会继承上一个人的会话与用户——串号，而且查不出来。
+     * 这一轮的 baggage scope，{@code onScopeClosed} 时关掉。不还原则这个线程的下一个请求继承上一个人的会话与
+     * 用户，串号且查不出来。
      */
     private static final String BAGGAGE_SCOPE_KEY = LlmContentObservationHandler.class.getName() + ".baggageScope";
 
     /**
-     * 这一轮的编号，挂在 observation context 上，供 {@code onStop} 找首块时间。
-     *
-     * <p>ChatClient 那一层从请求上下文里直接取；ChatModel 那一层取不到（它的 request 是 Prompt，
-     * 没有 context map），只能靠父 span 的 spanId 从 {@link #executionByClientSpan} 反查。
+     * 编号挂在 observation context 上，供 {@code onStop} 找首块时间。ChatModel 那一层取不到请求上下文，
+     * 只能靠父 span 的 spanId 反查。
      */
     static final String EXECUTION_KEY = LlmContentObservationHandler.class.getName() + ".executionId";
 
@@ -325,11 +255,8 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     private final ObservabilityProperties properties;
 
     /**
-     * 整份提示词的存档口。<b>按需取</b>：返回 null 表示这个部署没开存档。
-     *
-     * <p>为什么是 {@code Supplier} 而不是直接注入 bean：这一层在容器刷新的早期就被装上了
-     * （{@code BeanPostProcessor}），那时去取一个依赖 {@code JdbcTemplate} 的 bean，会把
-     * 数据源连同迁移一起提前拉起来。改成调用时取——那是第一次调模型的时候，早已就绪。
+     * 整份提示词的存档口，按需取：返回 null 表示没开存档。用 {@code Supplier} 是因为这一层在容器刷新早期就
+     * 装上了，那时取一个依赖 {@code JdbcTemplate} 的 bean 会把数据源与迁移提前拉起来。
      */
     private final Supplier<PromptArchive> archive;
 
@@ -353,12 +280,8 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     }
 
     /**
-     * 记下这一轮的根 span。
-     *
-     * <p>只做这一件事：{@code onStart} 时 scope 还没开，{@code currentSpan()} 是父（根）；到了
-     * {@code onScopeOpened} 就换成自己了，那时再找父 span 没有 API 可用。
-     *
-     * <p>不看 Langfuse 开关：会话与用户是标准属性，Jaeger 那边也要（票 10）。
+     * 记下这一轮的根 span：{@code onStart} 时 scope 还没开，{@code currentSpan()} 是父（根），到
+     * {@code onScopeOpened} 就换成自己了。不看 Langfuse 开关，会话与用户是标准属性，Jaeger 也要。
      *
      * @param context 刚要开始的观察上下文
      */
@@ -402,8 +325,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
             Object executionId = client.getRequest().context().get(ContextKeys.EXECUTION_ID);
             if (executionId instanceof String id && !id.isBlank()) {
                 span.tag(ATTR_EXECUTION_ID, id);
-                // 两处都记：context 给这一层 onStop 收尾用，spanId 索引给下面 ChatModel 那一层查。
-                // 这一层 onStop 收尾时要清首块时间，所以自己也留一份。
+                // 两处都记：context 给这一层 onStop 收尾，spanId 索引给下面 ChatModel 那一层查。
                 context.put(EXECUTION_KEY, id);
             }
             Object principal = client.getRequest().context().get(ContextKeys.PRINCIPAL);
@@ -465,19 +387,9 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     }
 
     /**
-     * 把「谁在问、哪一段对话」写成标准属性，并让这一轮之后创建的 span 都带上（票 10）。
-     *
-     * <p>两件事必须同时做，缺一样都是「只有一部分 span 有」：
-     * <ol>
-     *   <li>已经开始的这一段（{@code chat_client}）与根 span 显式写——它们早于 baggage 生效；</li>
-     *   <li>把两个值放进 baggage 并 {@code makeCurrent()}，之后由
-     *       {@link SessionBaggageSpanProcessor} 拷到每一条新 span 上。</li>
-     * </ol>
-     *
-     * <p>scope 存在 context 里、{@code onScopeClosed} 关掉：不还原则这个线程的下一个请求会继承
-     * 上一个人的会话与用户，串号且查不出来。
-     *
-     * <p>一个值都没有时不装 baggage：装一个空 scope 只是多一次 makeCurrent。
+     * 把"谁在问、哪一段对话"写成标准属性，并让这一轮之后的 span 都带上：已经开始的 span 显式写，新 span 靠
+     * baggage（{@link SessionBaggageSpanProcessor} 拷到每条新 span 上）。scope 存进 context、
+     * {@code onScopeClosed} 关掉，否则线程的下一个请求继承上一个人的身份。两个值都没有时不装 baggage。
      *
      * @param context 观察上下文（存 scope 用）
      * @param self    {@code chat_client} 自己的 span
@@ -518,10 +430,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     }
 
     /**
-     * 这一段结束时把 baggage 还原。
-     *
-     * <p>不在 {@code onStop} 里关：那时 scope 还开着（{@code onStop} 先于 {@code onScopeClosed}），
-     * 提前还原会让随后结束的父层读不到。
+     * 这一段结束时还原 baggage。不在 {@code onStop} 里关：那时 scope 还开着，提前还原会让随后结束的父层读不到。
      *
      * @param context 观察上下文
      */
@@ -539,12 +448,9 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     }
 
     /**
-     * 把这一问写到**根** span 上：Langfuse 的 trace 级 input 只从根 observation 读。
+     * 把用户原话写到根 span 上：Langfuse 的 trace 级 input 只从根 observation 读。没有根（CLI、异步）时写自己。
      *
-     * <p>根是 Boot 的 {@code http post /api/chat}，它自己不带业务语义，所以由这一层把值送上去。
-     * {@link #ROOT_SPAN_KEY} 没有时（CLI、异步，没有 http 层）退回写自己。
-     *
-     * @param context 观察上下文（取 {@link #ROOT_SPAN_KEY}）
+     * @param context 观察上下文
      * @param self    当前 span
      * @param query   用户原话
      */
@@ -554,11 +460,8 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     }
 
     /**
-     * 按 span 名补 Langfuse 类型：RAG 检索是 {@code retriever}，MCP 调用是 {@code tool}。
-     *
-     * <p>这两类不走 Spring AI 的 observation（是我们自己 `createNotStarted` 开的），类型只能按名字认。
-     * 只认前缀，因为名字后半段带实例名。不认的话它们在 Langfuse 里一律是普通 span，看不出是一次检索
-     * 还是一次工具调用。
+     * 按 span 名补 Langfuse 类型：RAG 检索是 {@code retriever}，MCP 调用是 {@code tool}。这两类不走 Spring AI
+     * 的 observation，只能按名字前缀认；不认的话在 Langfuse 里都是普通 span。
      *
      * @param context 观察上下文
      * @param span    当前 span
@@ -619,10 +522,8 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
                 }
             }
             // 两条失败通道都要认：
-            //   ① 异常：被框架的 ToolExecutionExceptionProcessor 吞成一条工具结果，观察本身不出错，
-            //      所以 MeteredToolCallback 在 catch 里往 context 上记了一笔；
-            //   ② 文本：Spring AI 自带的工具（Read 等）不抛异常，直接返回 "Error: …" 字符串——
-            //      实测读一个越界路径就是这么回来的，只看异常会把失败记成成功。
+            //   ① 异常被框架吞成一条工具结果，观察不出错，MeteredToolCallback 在 catch 里往 context 记一笔；
+            //   ② 自带工具不抛异常，直接返回 "Error: …" 字符串，只看异常会把失败记成成功。
             Object failure = context.get(CONTEXT_TOOL_FAILURE);
             String reportedError = reportedErrorType(result);
             if (failure instanceof String type && !type.isBlank()) {
@@ -642,12 +543,10 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     }
 
     /**
-     * 模型调用抛出来时补一条错误类型。
+     * 模型调用抛出时补错误类型。框架只把 span 标成 error，不说是哪一类（限流、超时、鉴权），没有这个属性就
+     * 只能按时间翻 trace。
      *
-     * <p>框架的 span 只会被标成 error，不会说是哪一类错（限流 / 超时 / 模型不存在 / 鉴权）。
-     * 没有这个属性，失败 trace 只能按时间翻，没法按原因聚合。
-     *
-     * @param context 出错的观察上下文；异常本身挂在这个上下文上（{@code getError()}）
+     * @param context 出错的观察上下文；异常在 {@code getError()} 上
      */
     @Override
     public void onError(Observation.Context context) {
@@ -683,9 +582,8 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     }
 
     /**
-     * 这一轮最终回给用户的那句话。
-     *
-     * <p>流式没有聚合结果（{@code getResponse()} 为 null）——那时不写，宁可空着也不要拿第一帧冒充答案。
+     * 这一轮最终回给用户的那句话。流式没有聚合结果（{@code getResponse()} 为 null），那时空着，不拿第一帧
+     * 冒充答案。
      *
      * @param client ChatClient 的观察上下文
      * @return 回答正文；拿不到时是空串
@@ -696,10 +594,8 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     }
 
     /**
-     * 一次模型返回的正文。
-     *
-     * <p>先看 {@code getResults()} 是否为空再看 {@code getResult()}：后者在没有任何候选时直接对空列表
-     * 取下标，异常会被导出线程吞掉，表现为「这条 span 少个属性」。
+     * 一次模型返回的正文。先看 {@code getResults()} 再看 {@code getResult()}：后者在空列表上取下标会抛，
+     * 而异常会被导出线程吞掉，表现为这条 span 少个属性。
      *
      * @param response 模型返回，可为 null
      * @return 正文；没有时是空串
@@ -716,13 +612,8 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     }
 
     /**
-     * 工具的返回算不算「它失败了」。
-     *
-     * <p>Spring AI 自带的工具不抛异常，失败以文本回来：{@code DefaultToolExecutionExceptionProcessor}
-     * 把异常渲染成 {@code Error: …}，自带的 {@code Read} 越界时也是这一形状（实测）。文本是这里唯一
-     * 拿得到的信号，所以按框架自己的前缀认——这是**约定**，不是猜词：前缀改了要在这一处跟着改。
-     *
-     * <p>值取 {@code ToolReportedError} 而不是异常类名：它不是抛出型失败，混用会让「哪类错」失真。
+     * 工具的返回算不算失败。自带工具不抛异常，失败以 {@code Error: …} 文本回来，所以按框架自己的前缀认：
+     * 前缀改了这里要跟着改。值取 {@code ToolReportedError} 而不是异常类名，它不是抛出型失败。
      *
      * @param result 工具返回内容，可为 null
      * @return 失败类型；不是失败时返回 null

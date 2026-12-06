@@ -59,43 +59,30 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * {@link AgentPort} 的默认实现：把入站消息喂给 ChatClient，把回答包成出站消息。
+ * {@link AgentPort} 的默认实现：入站消息喂给 ChatClient，回答包成出站消息。
  *
- * <p>这是 Agent 对外唯一的门，通道、测试、MCP 入口都走这里，于是「换编排方式」被收在模块内部，
- * 外部不受影响。
+ * <p>它是 agent 对外唯一的门，通道、测试、MCP 入口都走这里。{@link #stream} 阻塞到流结束才返回，
+ * 由调用方决定线程：飞书那种"先 ACK 再异步回推"就把 stream 丢给业务线程池。
+ * 中断靠 {@code blockLast()}：客户端断开后通道 {@code cancel(true)}，这里立刻以异常结束。
  *
- * <p>{@link #stream} 会阻塞到流结束才返回，由调用方决定在哪个线程调用它。飞书那种「立刻 ACK
- * 再异步回推」就靠这个：通道收到事件后立刻返回，把 stream 丢给业务线程池，结果再通过主动推送
- * 接口发回去（ADR-0009）。
- *
- * <p>中断契约（见 {@link AgentPort#stream}）靠 {@code blockLast()} 满足：等待时响应中断，
- * 客户端断开后通道 {@code cancel(true)}，这里立刻以异常结束，而不是把整条模型流烧完。
- *
- * <p><b>这一个类只编排时序</b>：拿锁、开 span、调模型、收尾。四件相邻的事各有住处——
- * 会话键在 {@link SessionAddress}，斜杠命令在 {@link SlashCommands}，请求拼装在
- * {@link PromptComposer}，记账与投递在 {@link TurnRecorder}。它们的共同点只是「一轮里都要用到」，
- * 而不是「属于门面」：此前它们挤在同一个文件里，读一遍主路径要跨过一百多行观测细节。
+ * <p>这个类只编排时序（拿锁、开 span、调模型、收尾）。会话键在 {@link SessionAddress}、斜杠命令在
+ * {@link SlashCommands}、请求拼装在 {@link PromptComposer}、记账与投递在 {@link TurnRecorder}。
  */
 public class ChatClientAgentPort implements AgentPort, TaskLauncher {
 
     private static final Logger log = LoggerFactory.getLogger(ChatClientAgentPort.class);
 
     /**
-     * 撞上工具调用上限时回给用户的那一句。
-     *
-     * <p>只说「停了」不够：用户会以为是自己那句话有问题。要说清是这个动作被反复调了太多次，
-     * 以及下一步能做什么（把要求说细一点）。
+     * 撞上工具调用上限时回给用户的那一句。要说清是动作被反复调了太多次、下一步该把要求说细，
+     * 只说"停了"会让用户以为是自己那句话有问题。
      */
     public static final String TOOL_CALL_CAPPED =
             "这一步做了太多次，我先停下。请把要求说得更具体一些（查哪张表、哪段时间），"
                     + "我再试一次。";
 
     /**
-     * 框架那句超限原文的稳定片段（小写后比）。
-     *
-     * <p>{@code ToolCallLimits.check} 只产两句：{@code Tool call limit (3) exceeded for tool 'X'…}
-     * 与 {@code Total tool call limit (6) exceeded for this turn…}，两句都含这一截。用它做兜底，
-     * 是因为只剩这一条能把「用户拿到英文报错」挡住；它是最后一道，不是主判据。
+     * 框架超限原文里的稳定片段（小写后比）。{@code ToolCallLimits.check} 只产两句，都含这一截；
+     * 它是最後一道兜底，主判据不靠它。
      */
     private static final String CAPPED_MESSAGE_MARK = "tool call limit (";
 
@@ -112,31 +99,37 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     private final TurnRecorder recorder;
 
     /**
-     * 一段对话的串行化（ADR-0026 决定二）。可以为 null：没有它时两条并发消息各跑各的，也就是串行化
-     * 之前的行为。这不是降级更好，是让只装配了 ChatClient 的调用方（例子、测试）不必凭空造一个
-     * 调度器。
+     * 一段对话的串行化（ADR-0026）。可为 null：没有它时两条并发消息各跑各的，让只装配了 ChatClient 的
+     * 调用方不必凭空造调度器。
      *
-     * <p>它必须包在最外层，不能包进请求拼装里：套在里面时 run 已经开出来了，审计里会多出
-     * 一条并行的事，「这段对话同时只有一个 run」就不成立。
+     * <p>必须包在最外层：套进请求拼装里时 run 已经开出来了，审计里会多一条并行的事。
      */
     private final ConversationLane lane;
 
-    /** 这一轮是哪个 agent 在跑，只用于审计归属（ADR-0037 票 01）。 */
+    /**
+     * 这一轮是哪个 agent 在跑，只用于审计归属（ADR-0037）。空值落成 {@code unknown}：取不到也要留一个
+     * 可数的值。
+     *
+     * @param value 部署级 agent 名，可为 null
+     * @return 这个 builder
+     */
     private final String agentId;
 
     /** 消息审计（ADR-0037 票 04）。默认空实现：没有审计设施时不写消息行。 */
     private final MessageAudit messageAudit;
 
     /**
-     * 观测注册表。只用来量一件事：流式的**首字延迟**。
-     *
-     * <p>为什么框架给不了：{@code chat <模型>} 那条 span 量的是模型 API 那一段（实测 800ms），
-     * 而用户等到第一个字是另一段时间（实测整轮 10.4 秒）。中间那截没有 span 覆盖，
-     * 于是「为什么回答这么久才出现」在 trace 上永远缺一块。
+     * 观测注册表，只用来量流式的首字延迟。{@code chat <模型>} 那条 span 量的是模型 API 那一段，
+     * 用户等第一个字是另一段时间，中间那截没有 span 覆盖。
      */
     private final ObservationRegistry observations;
 
-    /** 指标注册表。只用来记标准指标 {@code gen_ai.client.inference.time_to_first_chunk}。 */
+    /**
+     * 标准指标 {@code gen_ai.client.inference.time_to_first_chunk}：首 chunk 的等待时间。
+     * 标准要求"没收到任何 chunk 不上报"，所以调用点只在 {@code first > 0} 时进来。
+     *
+     * @param nanos 从开始到首 chunk 的纳秒数
+     */
     private final MeterRegistry meters;
 
     /** 供应商名，标准指标 {@code gen_ai.provider.name} 的值。 */
@@ -148,27 +141,21 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     private final QualityEvaluation quality;
 
     /**
-     * 账号级 token 额度（ADR-0059）。null 表示这一层不在场。
-     *
-     * <p>它只在两处出现：进门前问一次、收尾时记一笔。中间那条路（拼提示词、工具循环、流式分块）
-     * 一行都不用改——额度是"能不能开跑"，不是流程的一部分。
+     * 账号级 token 额度（ADR-0059），null 表示这一层不在场。只在进门前问一次、收尾时记一笔，
+     * 中间那条路一行都不改。
      */
     private final TokenQuota quota;
 
     /**
-     * 全局并发位（ADR-0059）。null 表示不设上限。
-     *
-     * <p>拿位在会话锁<b>之外</b>（见 {@link #inLane}）：先拿全局位、再进锁。反过来会让一群人在
-     * 会话锁上排队时占满全局位，等于把"排队"变成了"占坑"。
+     * 全局并发位（ADR-0059），null 表示不设上限。拿位在会话锁之外（见 {@link #inLane}）：反过来会让
+     * 一群人在锁上排队时占满全局位。
      */
     private final TurnSlots slots;
 
     /**
-     * 这一轮的过程发到哪去（会话事件流）。null = 没人看，推理事件一条都不发。
-     *
-     * <p>与 {@link io.github.claw4j.agent.observability.ToolEventObservationHandler} 同一个出口，
-     * 但走的是另一条路：工具事件从框架自己的观测上翻，推理只能从流式帧上取，而那一帧只在这里
-     * 拿得到。两处都用 chatId 当会话键——{@code ChatTurnController#publish} 用的就是这个值。
+     * 这一轮的过程发到哪去（会话事件流），null = 没人看，推理事件一条都不发。与
+     * {@link io.github.claw4j.agent.observability.ToolEventObservationHandler} 同一个出口、另一条路：
+     * 工具事件从框架观测上翻，推理只能从流式帧上取。两处都用 chatId 当会话键。
      */
     private final TurnEventSink turnEvents;
 
@@ -176,10 +163,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     private final boolean reasoningVisible;
 
     /**
-     * 只连 ChatClient 的门：无压缩、无投递、无观测、无审计。
-     *
-     * <p>给测试与最小例子用。它等价于 {@code builder(chatClient).build()}，留着是因为「一个
-     * ChatClient 就能起一个门」这件事本身值得一行说出来。
+     * 只连 ChatClient 的门：无压缩、无投递、无观测、无审计，给测试与最小例子用。
      *
      * @param chatClient 对话客户端，必填
      */
@@ -211,7 +195,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 开始装一个门。所有依赖都有默认值（缺席 = 这项能力不在场），因此最小调用只要一个 ChatClient。
+     * 开始装一个门。依赖都有默认值（缺席 = 这项能力不在场），最小调用只要一个 ChatClient。
      *
      * @param chatClient 对话客户端，必填
      * @return builder
@@ -221,10 +205,8 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 门的装配器。
-     *
-     * <p>从十三个位置参数的重载改成一个 builder：原先每加一个依赖就多一个构造器（实测堆到 13 个），
-     * 而调用方要点着参数数位置才知道第四个 {@code null} 是压缩器还是投递。名字在这里是免费的。
+     * 门的装配器。改成 builder 是因为位置参数堆到了 13 个，调用方要点着数位置才知道第四个 {@code null}
+     * 是压缩器还是投递。
      */
     public static final class Builder {
 
@@ -336,7 +318,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * 指标注册表。给了才记标准指标 {@code gen_ai.client.inference.time_to_first_chunk}。
+         * 指标注册表。给了才记 {@code gen_ai.client.inference.time_to_first_chunk}。
          *
          * @param value 指标注册表，可为 null（不记指标）
          * @return 这个 builder
@@ -347,7 +329,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * 质量评估。给 null 表示这个部署不做在线评估（观测关着、或质量开关关着）。
+         * 质量评估。null 表示不做在线评估（观测关着或质量开关关着）。
          *
          * @param value 评估器，可为 null
          * @return 这个 builder
@@ -450,10 +432,8 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * 消息审计的落点（ADR-0037 票 04）。
-         *
-         * <p>只在这一层记「这条消息处理完了 / 没处理成」：它是入站消息真正开始跑的地方，
-         * 而 executionId 也在这里才有。被跳过的那种（重复投递）在入站派发器那一侧记。
+         * 消息审计的落点（ADR-0037）。只在这里记"这条消息处理完了 / 没处理成"：入站消息真正开始跑的地方，
+         * executionId 也只有这里有。被跳过的重复投递由入站派发器记。
          *
          * @param value 消息审计，null 表示不写消息行
          * @return 这个 builder
@@ -481,20 +461,15 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 跑一轮，就地返回这一轮的回答。
+     * 跑一轮，就地返回这一轮的回答。这一进一出之间只有一轮（ADR-0027）：拿消息、生成编号、调模型、
+     * 交回回答；编号不落表，答完即作废，连续性靠会话键。
      *
-     * <p>这一进一出之间没有「一件事」，只有一轮（ADR-0027）：拿到消息、生成编号、调模型、把回答
-     * 交回去。编号不落任何表，答完即作废，连续性靠会话键而不靠它。
+     * <p>审计两条事件包住整轮：进门 {@code agent.run.started}、出门 {@code agent.run.finished}；
+     * 少了开始那条，跑多久与两条并发的先后只能靠时间戳猜。额度出门时记到这段会话上，撞上预算进
+     * {@code budget_limited}。
      *
-     * <p>审计的两条事件包住整轮：进门 {@code agent.run.started}，出门
-     * {@code agent.run.finished}。少了开始那一条，跑了多久、两条并发的先后都只能靠时间戳猜。
-     *
-     * <p>额度记在目标上（ADR-0027 决定五）：出门把这轮的 token 记到这段会话的目标上，撞上预算就进
-     * {@code budget_limited}——那是目标的状态，不是这一轮的状态。「这一轮绕了太多次」是另一件事，
-     * 由工具循环的熔断在上限处截断。
-     *
-     * <p>结果只回到它开始的那段对话（ADR-0027 决定四）：就地回答过的地址不再推，推一遍就是同一条
-     * 内容出现两次；定时任务与审批续跑没有人等，才按通知策略推出去。
+     * <p>结果只回到它开始的那段对话：就地回答过的地址不再推，推一遍就是同一条内容出现两次；
+     * 定时任务与审批续跑没有人等，才按通知策略推。
      *
      * @param message 入站消息
      * @return 出站消息，带这一轮的 {@code executionId}
@@ -517,14 +492,8 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 没有人说话，但有一件事该做了（P04）：到点的定时任务从这里进来。
-     *
-     * <p>与 {@link #reply} 只差一件事：这一轮有没有就地回答的地址。有的话那一个地址不再推，
-     * 否则同一条内容会出现两遍；没有的话结果按通知策略送到登记过的每一个地址，而
-     * {@link NotifyPolicy#SILENT} 下一条都不推，那是任务主人选的那一档。
-     *
-     * <p>开 run、鉴权、工具、预算、收尾全走同一条路：定时任务不是第二种执行方式，只是提问的人
-     * 不在场的那一种。
+     * 没有人说话，但有一件事该做了：到点的定时任务从这里进来。与 {@link #reply} 只差"有没有就地回答的
+     * 地址"：有就不再推那一个，否则同一条内容出现两遍；没有就按通知策略送到每个登记过的地址。
      *
      * @param message 到点的那一次提问
      * @return 这一轮的回答；模型侧抛异常时为空
@@ -532,11 +501,8 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     @Override
     public Optional<String> launch(InboundMessage message) {
         Objects.requireNonNull(message, "message");
-        // 没有"跑不跑得了"的前置条件了：开一轮不需要任何存储（ADR-0027），
-        // 于是这里唯一能返回空的地方是模型那一侧抛了异常——那由调用方记一次失败。
-        //
-        // 并发位满了是另一种情况：它不是失败，是"这次没排上"。回那句话而不是空，
-        // 空会让调度那边把它记成失败，而失败率是运维会去追的数。
+        // 开一轮不需要任何存储（ADR-0027），所以这里唯一返回空的地方是模型抛了异常。
+        // 并发位满是另一种情况：它不是失败，是"这次没排上"，回那句话而不是空。
         if (!enterSlots()) {
             log.warn("并发位满了，这次定时运行没开：chatId={}", message.chatId());
             return Optional.of(ConversationLane.BUSY_REPLY);
@@ -574,11 +540,8 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                     return null;
                 });
             } catch (LaneBusyException busy) {
-                // 与 reply 同一条口径：说话，不沉默。最后那一帧空文本是"这一路结束"的约定，
-                // 没有它，调用方的流永远不会完成。
-                //
-                // 正文必须走 chunk（finalChunk=false）：带上 finalChunk 的那一帧在通道那边被当成
-                // 结束信号、正文直接丢掉，用户只会看到连接断了、一个字没有，而且 done 会来两次。
+                // 与 reply 同一条口径：最后那一帧空文本是"这一路结束"的约定，没有它调用方的流不会完成。
+                // 正文必须走 chunk（finalChunk=false）：带 finalChunk 的那一帧在通道那边被当成结束、正文丢掉。
                 log.warn("这段对话还在处理上一句，这一路流式没等到：chatId={}", message.chatId());
                 onChunk.accept(OutboundMessage.chunk(message.chatId(), ConversationLane.BUSY_REPLY));
                 onChunk.accept(OutboundMessage.of(message.chatId(), "", null));
@@ -597,8 +560,8 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
      * 跑一轮：认命令、开 run、调模型、记账与收尾。
      *
      * @param message 入站消息
-     * @param answeredAt 这一轮已经就地回答过的地址；null 表示没有人在等结果（定时任务、服务端续跑），
-     *     于是按策略推给每一个登记过的地址
+     * @param answeredAt 已经就地回答过的地址；null 表示没有人在等（定时任务、服务端续跑），按策略推给
+     *     每一个登记过的地址
      * @return 这一轮的回答；命令类回执没有 {@code executionId}
      */
     private Turn answer(InboundMessage message, DeliveryTarget answeredAt) {
@@ -670,14 +633,10 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 记一条「这条入站消息处理完了」。
+     * 记一条"这条入站消息处理完了"。放在收尾而不是入口：入口还不知道结局，而这一行要带 executionId。
      *
-     * <p>放在轮次的收尾，而不是入口：入口还不知道结局。代价是这一行晚一点落库，
-     * 换来的是它带着 executionId——"这条消息是被哪一轮答的"只有这一个键连得起来。
-     *
-     * <p>消息编号传 null：{@link InboundMessage} 上没有这个字段（它是通道侧的寻址键，
-     * 不是平台的消息 id）。代价是这类行不参与来源键去重——平台重投时靠入站派发器那一侧的
-     * {@code duplicate} 挡住，这里不必再挡一次。
+     * <p>消息编号传 null（{@link InboundMessage} 上没有这个字段），代价是这类行不参与来源键去重——
+     * 平台重投由入站派发器那一侧的 {@code duplicate} 挡住。
      *
      * @param message 入站消息
      * @param executionId 这一轮的编号，命令类回执没有
@@ -717,12 +676,8 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 空答计数 {@code claw4j.answer.empty}：模型跑完了，但一个字都没给。
-     *
-     * <p>它与「工具超限」不是一回事：超限有框架那句兜底文本，用户看得见；空答是**静默**——
-     * 用户看到一片空白，日志里那一轮还是 COMPLETED。所以要有一个数字能说出"变多了没有"。
-     *
-     * <p>判定用 {@code trim()} 后长度为零：只有空白字符的回答对用户与空串没有区别。
+     * 空答计数 {@code claw4j.answer.empty}：模型跑完了，一个字都没给。与"工具超限"不同——超限有兜底文本，
+     * 用户看得见；空答是静默的，这一轮还记成 COMPLETED。判定用 {@code trim()} 后长度为零。
      *
      * @param text    这一轮的最终文本，可为 null
      * @param channel 通道标识，可为 null
@@ -742,11 +697,11 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 交给质量评估。没装评估器就什么都不做——观测关着时这是常态，不是异常。
+     * 交给质量评估。没装评估器就什么都不做——观测关着时这是常态。
      *
      * @param question    用户原话
      * @param answer      这一轮的最终回答
-     * @param executionId 这一轮的编号（评估要从它取 generation 的 trace/span）
+     * @param executionId 这一轮的编号（评估要取 generation 的 trace/span）
      * @param documents   这一轮注入的检索段落；没有检索时为空列表
      */
     private void evaluateQuality(String question, String answer, String executionId, List<Document> documents) {
@@ -756,10 +711,8 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 非流式那一轮的检索段落，读 {@link ChatResponse#getMetadata()}。RAG advisor 在 {@code after}
-     * 里写进 metadata，这条路上没有「没人调 after」的问题：非流式一定会跑到 after。
-     *
-     * <p>没开知识库时这个键不存在，返回空列表：那时没有「忠实于什么」可判。
+     * 非流式那一轮的检索段落，读 {@link ChatResponse#getMetadata()}：RAG advisor 在 {@code after} 里写进去，
+     * 而非流式一定会跑到 after。没开知识库时没有这个键，返回空列表。
      *
      * @param response 模型响应，可为 null
      * @return 检索段落；没有时为空列表
@@ -772,14 +725,11 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 流式这一帧的检索段落，读 {@link ChatClientResponse#context()}。
-     *
-     * <p>为什么流式不能像非流式那样读 metadata：原文是 RAG advisor 在 {@code after} 里写进 metadata 的，
-     * 而流式那一路 {@code after} 只在带 finishReason 的帧上被调——上游断流时它永远不跑。context 不同：
-     * {@code ChatModelStreamAdvisor} 把整个 request context 复制到每一帧，第一帧就有。
+     * 流式这一帧的检索段落，读 {@link ChatClientResponse#context()}。流式不能读 metadata：{@code after} 只在
+     * 带 finishReason 的帧上被调，上游断流时永远不跑；context 整个 request context 复制到每一帧，第一帧就有。
      *
      * @param response 流里的一帧，可为 null
-     * @return 检索段落；没有时为空列表（对调用方，「没这个键」与「有键但空」都是没有原文）
+     * @return 检索段落；没有时为空列表
      */
     private static List<Document> documentsFromContext(ChatClientResponse response) {
         if (response == null) {
@@ -791,7 +741,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     /**
      * 把 context / metadata 里那个值还原成文档列表。
      *
-     * @param value 存进去的那个对象，可能是任何东西（键是字符串约定的，没有类型保证）
+     * @param value 存进去的对象，可能是任何东西（键是字符串约定，没有类型保证）
      * @return 文档列表；不是列表时为空列表
      */
     private static List<Document> asDocuments(Object value) {
@@ -840,14 +790,9 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
             // 都要 flush，否则最后半句永远发不出去（票 02）。
             OutboundText.StreamStripper stripper = new OutboundText.StreamStripper();
                 try {
-                    // 首字延迟：用户等的是第一个字，不是模型算完。这一段没有 span 覆盖的话，
-                    // 「为什么半天才出字」只能靠客户端计时去猜。
-                    // 会话与用户直接写上：这一条 span 建在 ChatClient 之前，那时还没人往 baggage 里放。
-                    // 名字用 OTel 标准名，与 SessionBaggageSpanProcessor 一致（票 10）。
-                    //
-                    // 刻意**不** openScope：开了它就会成为 chat_client 的父，而「把用户原话写到根上」
-                    // 那一手取的是「当前 span」——父变成它以后，trace 级 input 就落到了 stream 上、
-                    // 真正那条 HTTP 根反而是空的。两个都是根下的孩子，各自看各自的。
+                    // 首字延迟：用户等的是第一个字，不是模型算完。会话与用户直接写上——这条 span 建在 ChatClient 之前，
+                    // 那时还没人往 baggage 里放。刻意不 openScope：开了它就成了 chat_client 的父，trace 级 input 会落到
+                    // stream 上，真正的 HTTP 根反而是空的。
                     Observation streamObservation = Observation.createNotStarted("claw4j.stream", observations)
                             .highCardinalityKeyValue(SessionBaggageSpanProcessor.SESSION_ID, sessionId)
                             .highCardinalityKeyValue(SessionBaggageSpanProcessor.USER_ID,
@@ -999,12 +944,10 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 占一个全局并发位（ADR-0059）。
+     * 占一个全局并发位（ADR-0059）。拿位在会话锁之外：先拿全局位、再进锁，反过来会让一群人在锁上排队时
+     * 把全局位占满。
      *
-     * <p>拿位在会话锁<b>之外</b>：先拿全局位、再进锁。反过来的话，一群人在会话锁上排队时会把
-     * 全局位占满，等于把"排队"变成了"占坑"——锁上那几位一时半会儿不会还。
-     *
-     * @return true 表示可以开跑；false 表示满了，调用方回一句"有点忙"
+     * @return true 可以开跑；false 满了，调用方回一句"有点忙"
      */
     private boolean enterSlots() {
         return slots == null || slots.tryEnter();
@@ -1018,14 +961,11 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 这一轮在它所在对话的锁里跑（ADR-0026 决定二）。
+     * 这一轮在它所在对话的锁里跑（ADR-0026）。必须串行：会话记忆在 {@code before} 读、{@code after} 写，
+     * 并发时第二条拼提示词那一刻第一条的答案还没落库，上下文里有问题、没有答案，看起来像模型偶尔忘事。
      *
-     * <p>为什么必须串行：会话记忆在 {@code before} 读、在 {@code after} 写。两条消息并发时，第二条
-     * 拼提示词的那一刻第一条的答案还没落库，上下文里有问题、没有答案。这种失败看起来像模型偶尔
-     * 忘事，不会有人想到根因是并发。
-     *
-     * <p>拿不到就回一句话，不抛：已经 ACK 的消息没有任何回音，用户只会以为机器人坏了。也不重试、
-     * 不排队到磁盘——单实例是既定形态（ADR-0009），跨进程的队列属于 A12。
+     * <p>拿不到就回一句话、不抛：已 ACK 的消息没有回音，用户只会以为机器人坏了。也不落盘排队——
+     * 单实例是既定形态（ADR-0009）。
      *
      * @param message 入站消息
      * @param work 要跑的这一轮
@@ -1046,22 +986,15 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 撞上工具调用上限时交给用户的那句话。
+     * 撞上工具调用上限时交给用户的那句话。它是止损，不是额度（ADR-0027）：额度是 token budget，
+     * "这一轮绕了太多次"与"这件事花超了"是两件事。它不改任何持久状态。
      *
-     * <p>它是止损，不是额度（ADR-0027 决定五）：OpenClaw 用 {@code agents.defaults.timeoutSeconds}
-     * 给整轮一个期限，这里没有 per-turn 超时，所以需要一个更早的止损点。它不改任何持久状态——额度是
-     * 目标的 token budget，而「这一轮绕了太多次」跟「这件事花超了」是两件事：前者要收手，后者要人决定
-     * 加不加预算。
+     * <p>换掉框架那句话的原因：上限由 Spring AI 的工具循环执行（{@code ToolCallLimitBehavior.THROW}），
+     * 超限变成一代回答、话是框架的英文原话；这里是唯一既知道"这是一次回答"又知道"撞的是哪条线"的地方。
      *
-     * <p>为什么在这里换掉那句话：上限由 Spring AI 的工具循环执行
-     * （{@code ToolCallLimitBehavior.THROW}），它把超限变成一代回答，话是框架的英文原话。这里是唯一
-     * 既知道「这是一次回答」又知道「它撞的是哪条线」的地方，换掉比让用户去读一句框架内部的话合适。
-     *
-     * <p><b>三条判定，按顺序试，命中哪条打进 debug 日志</b>（票 33）：只看 {@code finishReason}
-     * 实测不够——上线后用户拿到的仍是框架那句英文，说明超限那一代回答的元数据在某条链路上没回来。
-     * 于是补两条：框架只在超限时挂 {@code METADATA_PARTIAL_TOOL_RESPONSES}，以及它
-     * {@code ToolCallLimits.check} 生成的那两句原文。第三条是文本匹配，本就脆弱（框架改措辞即失效），
-     * 单独留一条日志是为了下次能从「命中的是哪条」看出该删哪条，而不是靠猜。
+     * <p>三条判定按顺序试，命中哪条打 debug 日志：只看 {@code finishReason} 不够（实测上线后用户仍拿到英文），
+     * 再补 {@code METADATA_PARTIAL_TOOL_RESPONSES} 与 {@code ToolCallLimits.check} 的原文。第三条是文本匹配，
+     * 框架改措辞即失效，留日志是为了下次能看出该删哪条。
      *
      * @param response 模型响应，可为 null
      * @return 回答文本；撞上限时换成 {@link #TOOL_CALL_CAPPED}
@@ -1083,12 +1016,9 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 这一轮是不是停在「等人批」上；是的话返回该给用户看的那句话。
-     *
-     * <p>2.1 的 {@code ToolCallingAdvisor} 接住 {@code ApprovalPendingStop} 之后，把这一轮做成
-     * 一次普通响应：正文保持模型原来的输出（常常是空的），只在元数据
-     * {@code spring.ai.tool-calls-awaiting-decision} 里写下那几个 key。我们的编号就编在 key 上
-     * （{@link ApprovalPendingStop#KEY_PREFIX}），所以这里认前缀、取编号、换成固定文案。
+     * 这一轮是不是停在"等人批"上；是的话返回该给用户看的那句话。
+     * {@code ToolCallingAdvisor} 把暂停做成一次普通响应，编号写在 {@code spring.ai.tool-calls-awaiting-decision}
+     * 的 key 上（{@link ApprovalPendingStop#KEY_PREFIX}），这里认前缀、取编号、换成固定文案。
      *
      * @param response 模型响应，可为 null
      * @return 面向用户的文本；不是暂停时为 null
@@ -1108,10 +1038,8 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 这一帧是不是框架那句「撞上限」原文。
-     *
-     * <p>用与非流式入口同一个特征（{@link #CAPPED_MESSAGE_MARK}），两处一起失效、一起改：
-     * 分头写两份判据，改框架措辞时只会改掉其中一份，另一份继续漏。
+     * 这一帧是不是框架那句"撞上限"原文。与非流式入口用同一个特征（{@link #CAPPED_MESSAGE_MARK}）：
+     * 分头写两份判据，改框架措辞时只会改掉其中一份。
      *
      * @param chunk 一帧正文
      * @return 命中时为 {@code true}
@@ -1121,7 +1049,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 这一代回答是不是「超限」那一代。
+     * 这一代回答是不是"超限"那一代。
      *
      * @param response 模型响应，可为 null
      * @param text 已取出的文本，可为 null
@@ -1145,7 +1073,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     }
 
     /**
-     * 回答文本。没有 generation 时是 null，而不是造一个空串去冒充「模型说了话」。
+     * 回答文本。没有 generation 时是 null，不造一个空串冒充"模型说了话"。
      *
      * @param response 模型响应，可为 null
      * @return 回答文本；拿不到时为 null

@@ -1,11 +1,8 @@
-# Claw4J 默认配置：能力默认全开，缺依赖就起不来（库、文档目录、Docker）。
-# 要在没有这些依赖的机器上跑，按各段旁边的说明显式关掉。模型凭据必须配，一个都没有会启动失败。
-# 想本地带库、示例与全部能力，用 local profile（照着 application-local.yml.example 复制一份）。
+# Claw4J 默认配置。能力默认全开，缺依赖就起不来（库、文档目录、Docker）；没有这些依赖的机器按各段说明
+# 显式关掉。模型凭据必须配。本地带库与示例用 local profile（见 application-local.yml.example）。
 #
-# 凭据两种写法：
-#   模型 / MCP  写句柄 secret:<环境变量名的小写>。真值在发请求那一刻才读，配置与日志里只有名字；
-#               裸写明文会在启动时被拒，并指出是哪一行。
-#   通道        用 ${VAR:} 占位，由 Spring 在启动时替换。
+# 凭据两种写法：模型 / MCP 写 secret:<环境变量名的小写>，真值在发请求那一刻才读，裸写明文启动即拒并
+# 指出行号；通道用 ${VAR:} 占位。
 
 spring:
   application:
@@ -30,33 +27,26 @@ spring:
     session:
       repository:
         jdbc:
-          # 建表交给 Flyway，不用框架自带的初始化。
+          # 建表交给 Flyway。
           initialize-schema: never
     mcp:
       client:
-        # MCP 客户端由本项目装配；打开框架这份会多注册一个空清单。
+        # MCP 客户端由本项目装配；打开框架这份只会多注册一个空清单。
         enabled: false
 
 claw4j:
   # ---- 模型 ----
-  # primary 先用，表里其余几家兜底。都配就自动容灾；一个 key 都没有则启动失败。
-  # 一行一家。加一行只能改端点与模型名；要新增一家"供应商"还得有对应的 ChatModel bean，
-  # 少了那个 bean 启动时会点名，不会静默忽略。name 不能重，也不能为空。
+  # primary 先用，其余兜底，都配就自动容灾。新增一家要有对应的 ChatModel bean，缺了启动时点名。
   model:
     primary: ${CLAW4J_MODEL_PRIMARY:deepseek}
-    # 以 id 为键的表（ADR-0035）：api 决定用哪个适配器，加一家只改这里。
-    # api 只认两种：deepseek（官方适配器）、openai-completions（任何 OpenAI 兼容端点）。
-    # api-keys 写句柄（secret:xxx），真值在部署环境；不需要鉴权的端点写 auth: none。
+    # api 只认 deepseek（官方适配器）与 openai-completions（任何 OpenAI 兼容端点）。
     providers:
       deepseek:
         api: deepseek
         base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
         api-keys: [secret:deepseek_api_key]
-        # 一行一个模型。context-window 是总窗口，压缩阈值按它算（ADR-0035）：
-        # 它跟着模型走，降级到备模型之后用的就是备模型的窗口。
-        # id 用官方现名（deepseek-flash / deepseek-v4-pro）。deepseek-chat 是 flash 的别名，
-        # 它不返回 reasoning_content、没有思考过程——遇到"资料里没有"这类台阶就直接收尾，
-        # 不会自己去检索工具目录。1M 是 flash 的实际上限。
+        # context-window 是总窗口，压缩阈值按它算；降级后用的是备模型的窗口。
+        # deepseek-chat 是 flash 的别名，不返回 reasoning_content，遇到"资料里没有"就直接收尾。
         models:
           - id: ${DEEPSEEK_MODEL:deepseek-flash}
             context-window: 1048576
@@ -68,116 +58,101 @@ claw4j:
           - id: ${QWEN_MODEL:qwen-plus}
             context-window: 131072
 
-    # 向量模型：语义缓存与知识库共用这一份，只跟 qwen key 走。
+    # 向量模型，语义缓存与知识库共用，跟 qwen key 走。dimensions 要与库里的 vector(1024) 一致。
     embedding:
       model: ${QWEN_EMBEDDING_MODEL:text-embedding-v4}
-      # 必须与数据库里的 vector(1024) 一致；改它要同时改两处迁移。
       dimensions: 1024
 
-    # 白名单：哪些模型可以被选中。不配 = 放行全部；只认尾部 *（provider/* 或 provider/family-*）。
-    # 显式 primary 被排除会启动失败并列出允许集；备选（fallbacks）不受它过滤。
+    # 白名单：不配 = 放行全部，只认尾部 *。primary 被排除会启动失败并列出允许集。
     # policy:
     #   allow: [deepseek/*, qwen/qwen-plus]
 
-    # 按用途取模型。main 永远有；utility 三种写法：给了 provider/model 用它、
-    # 空串 = 关掉（不回落 main）、整段不写 = 继承 main。auto: true 取主供应商里最便宜的一行。
+    # 按用途取模型。utility 给了 provider/model 就用它，空串 = 关掉（不回落 main），整段不写 = 继承 main。
     # roles:
     #   utility:
     #     primary: qwen/qwen-turbo
 
   # ---- 这个部署是哪个 agent（人设）----
   agent:
-    # 人设目录：顶层每份 *.md 是一个 agent。不配就用内置的最小人设。
+    # 人设目录：顶层每份 *.md 一个 agent。不配用内置的最小人设。
     directory: ${CLAW4J_AGENT_DIRECTORY:}
-    # 用目录里的哪一份。只有一份时可以不写；多份不写会启动失败并列出候选。
+    # 用哪一份。多份不写会启动失败并列出候选。
     default: ${CLAW4J_AGENT_DEFAULT:}
     # "今天"按哪个时区算。容器默认 UTC，差八小时会让晚上八点后的"今天"变成明天。
     zone: ${CLAW4J_AGENT_ZONE:Asia/Shanghai}
-    # 同一段对话排队：等上一位说完最多这么久，超时回一句"现在有点忙"。0 = 不排队。
+    # 同一段对话排队的上限，超时回"现在有点忙"。0 = 不排队。
     lane-wait: 60s
-    # 一轮最多调几次工具（所有工具合计），到点就停。它是熔断，不是 token 额度。
-    # 150 与 Spring AI 的 DEFAULT_MAX_TOTAL_TOOL_CALLS 同值；一次深度勘察要 25 次上下，
-    # 定得更小会把"做完一件事"和"撞上限"放到同一量级。
+    # 一轮最多调几次工具（合计），是熔断不是额度。与框架 DEFAULT_MAX_TOTAL_TOOL_CALLS 同值。
     tool-call-limit: 150
-    # 同一个工具一轮最多几次，与框架的 DEFAULT_MAX_CALLS_PER_TOOL 对齐（40）。
-    # 计数按"每轮内每次调用"算：每轮从 0 开始、轮内不回补，不是限流。0 与不写都用默认值 40。
+    # 同一个工具一轮最多几次，与框架 DEFAULT_MAX_CALLS_PER_TOOL 同值（40）。每轮从 0 开始、不回补。
     tool-call-limit-per-tool: 40
-    # 一轮最多跑多久，到点就中止这一轮。工具次数管不住"某一次调用卡住"，由这条兜底。
-    # 0 = 不设上限（长任务才这么配）。
+    # 一轮最多跑多久，兜底"某一次调用卡住"。0 = 不设上限。
     turn-timeout: 10m
 
-  # ---- 用量与并发（ADR-0059）----
-  # 两个数管的是两件事：一个人一个窗口能用多少 token、整机同时跑多少轮。
-  # 都写 0 = 不限：这两个数取决于合同与部署，拍一个默认值会让第一天上线的用户撞线。
+  # ---- 用量与并发 ----
+  # 两个数取决于合同与部署，默认值只是"能开起来"的量级。
   quota:
-    # 每个用户每个额度窗口的 token 上限。默认 200000 = "一天几十轮正常对话"的量级；
-    # 写 0 才是显式不限（按合同给无限额的部署才这么配）。
+    # 每个用户每个窗口的 token 上限。0 = 显式不限。
     tokens-per-user-per-day: ${CLAW4J_QUOTA_TOKENS_PER_USER_PER_DAY:200000}
-    # 整机同时在跑的轮数。32 与流式池的 maxPoolSize 同数：池已经允许 32 条在跑，
-    # 这道闸不该比它更松。满了回"现在有点忙"，不排队（排队会把过载变成超时）。
+    # 整机同时在跑的轮数，与流式池 maxPoolSize 同数。满了回"现在有点忙"，不排队（排队会变成超时）。
     max-concurrent-turns: ${CLAW4J_QUOTA_MAX_CONCURRENT_TURNS:32}
-    # 额度窗口按哪个时区算。与 claw4j.agent.zone 同值：两个模块各管各的，不互相依赖。
+    # 窗口按哪个时区算，与 claw4j.agent.zone 同值。
     zone: ${CLAW4J_QUOTA_ZONE:Asia/Shanghai}
-    # 窗口几点换新的。4 与 OpenClaw 的 sessions.reset.atHour 同值——凌晨四点换窗口，
-    # 跨夜的那场对话不会被劈成两半。0 = 自然日零点。
+    # 窗口几点换新的。4 与 OpenClaw 的 sessions.reset.atHour 同值：凌晨换，跨夜对话不会被劈成两半。
     at-hour: ${CLAW4J_QUOTA_AT_HOUR:4}
 
-  # ---- 提示词存档（ADR-0063）----
-  # span 上的 claw4j.prompt 截在 4000 字符，开 RAG 的一轮必然超过它，中间那截就没了。
-  # 打开这一层，被截断的整份提示词会按执行编号落一张表，按 trace 就能取回"模型当时看到了什么"。
-  # 默认开：表里存的是业务正文，不符合合规要求的部署显式关掉。
+  # ---- 提示词存档 ----
+  # span 上的 claw4j.prompt 截在 4000 字符，开 RAG 的一轮必然超过它。这里把整份按执行编号落表，
+  # 按 trace 取回"模型当时看到了什么"。表里是业务正文，不能留的部署关掉。
   prompt-archive:
     enabled: ${CLAW4J_PROMPT_ARCHIVE_ENABLED:true}
-    # 保留期与行数上限默认与审计同口径（30 天 / 10 万行）。改坏就起不来：
-    # 非正数意味着"永远不清"，而那张表只会一直长。
+    # 保留期与行数上限与审计同口径。非正数 = 永远不清，启动失败。
     retention: ${CLAW4J_PROMPT_ARCHIVE_RETENTION:P30D}
     max-rows: ${CLAW4J_PROMPT_ARCHIVE_MAX_ROWS:100000}
 
   # ---- 通道 ----
   # 凭据齐了才装配，缺一样整份跳过（HTTP 照常跑）；配了却连不上，启动失败。
-  # 每个通道都有一份准入名单：空 = 谁都不能。忘了配的后果是"打不开"，不是"公网可调"。
+  # 准入名单空 = 谁都不能：忘了配的后果是"打不开"，不是"公网可调"。
   channel:
     http:
       enabled: ${CLAW4J_HTTP_ENABLED:true}
-      # 网关认证后会写 X-Claw4j-User，这里再筛一遍。本机 curl 演示先把自己填进来；
-      # 写 ["*"] 表示不设准入。
+      # 网关认证后写 X-Claw4j-User，这里再筛一遍；["*"] = 不设准入。
       users: []
-      # 入口签名（ADR-0068）：打开之后每条 /api 请求都要带 (timestamp, signature)，
-      # 网关必须同步改，否则全部 401。关着时启动会打一行 WARN 说清后果。
+      # 入口签名：打开后每条 /api 请求要带 (timestamp, signature)，网关必须同步改，否则全部 401。
       signature:
         enabled: ${CLAW4J_HTTP_SIGNATURE_ENABLED:false}
         secret: ${CLAW4J_HTTP_SIGNATURE_SECRET:}
         max-skew: ${CLAW4J_HTTP_SIGNATURE_MAX_SKEW:5m}
-    # 飞书：长连接收消息，凭据是 app-id + app-secret。
+    # 飞书：长连接收消息。
     feishu:
       enabled: ${CLAW4J_FEISHU_ENABLED:true}
       app-id: ${FEISHU_APP_ID:}
       app-secret: ${FEISHU_APP_SECRET:}
-      # 等长连接就绪的上限。有了它，"还在连"与"连不上"才能区分开。
+      # 等长连接就绪的上限，"还在连"与"连不上"靠它分开。
       ready-timeout: 15s
-      # 填 open_id：从那条"未登记"的 WARN 里抄 sender=ou_...
+      # 填 open_id（从"未登记"那条 WARN 里抄 sender=ou_...）
       users: []
-    # 企业微信：公网回调 /api/wecom/callback，五样齐了才装配。
-    # 后台"接收消息"页的 Token 与 EncodingAESKey 必须与这里一致，错一个都是回调静默失败。
+    # 企业微信：公网回调 /api/wecom/callback，五样齐了才装配。后台"接收消息"页的 Token 与
+    # EncodingAESKey 必须与这里一致，错一个都是回调静默失败。
     wecom:
       enabled: ${CLAW4J_WECOM_ENABLED:true}
       corp-id: ${WECOM_CORP_ID:}
       corp-secret: ${WECOM_CORP_SECRET:}
-      # 数字。0 = 没配（装配条件不成立，而不是拿 0 去发消息）。
+      # 0 = 没配（装配条件不成立，不是拿 0 去发消息）。
       agent-id: ${WECOM_AGENT_ID:0}
       token: ${WECOM_TOKEN:}
       encoding-aes-key: ${WECOM_ENCODING_AES_KEY:}
       # 填成员 UserID
       users: []
-    # 钉钉：公网回调，报文是明文 JSON，验签在 header 里。
+    # 钉钉：公网回调，报文是明文 JSON，验签在 header。
     dingtalk:
       enabled: ${CLAW4J_DINGTALK_ENABLED:true}
       client-id: ${DINGTALK_CLIENT_ID:}
-      # 一个值干两件事：换 token、验签。配错会同时"发不出去"和"回调全被拒"。
+      # 一个值干两件事：换 token、验签。配错会同时"发不出去"与"回调全被拒"。
       client-secret: ${DINGTALK_CLIENT_SECRET:}
-      # 通常与 Client ID 同值；独立配置是为了换机器人不必换应用凭据。
+      # 通常与 Client ID 同值。
       robot-code: ${DINGTALK_ROBOT_CODE:}
-      # 填企业内 userId。机器人没发布上线时钉钉不给 senderStaffId，那种情况只记一条 WARN。
+      # 机器人没发布时钉钉不给 senderStaffId，那种情况只记一条 WARN。
       users: []
     # Slack：Events API 回调。后台要同时订阅 app_mention 与 message.im（私聊不走前者）。
     slack:
@@ -186,141 +161,111 @@ claw4j:
       signing-secret: ${SLACK_SIGNING_SECRET:}
       # 只发送（xoxb-），不验签。
       bot-token: ${SLACK_BOT_TOKEN:}
-      # 同频道两条消息的最小间隔。调小不会更快，只会撞限流 429。
+      # 同频道两条消息的最小间隔。调小不会更快，只会撞 429。
       min-interval: 1s
       # 填 Slack user id（U 开头）
       users: []
 
   # ---- 入站拦截 ----
-  # 命中词表任意一条就整轮拒答：不调模型、也不写进会话历史。按子串匹配，忽略大小写。
+  # 命中词表任意一条就整轮拒答：不调模型、也不写进会话历史。子串匹配，忽略大小写。
   guard:
-    # 一行一个词，# 开头是注释。相对路径按启动目录解析。
-    # 配了文件却不存在会启动失败——"什么都没拦"和"拦住了"在日志上长得一样。
+    # 一行一个词。配了文件却不存在会启动失败——"什么都没拦"与"拦住了"日志上一样。
     sensitive-words-file: ${CLAW4J_GUARD_WORDS_FILE:examples/guard/sensitive-words.txt}
     # 命中时回给用户的话。别写命中了哪个词，那等于把词表告诉想绕过的人。
     # failure-response: 这条消息我没法处理，换个说法再试一次。
 
   # ---- 链上跑的东西：会话记忆、长期记忆、工具检索、语义缓存 ----
-  # 四个都挂在 Advisor 链上（会话记忆、长期记忆、工具循环、语义缓存），配置放一处便于一起调。
   advisor:
     session:
-      # 私聊怎么分段：
-      #   main（默认）  一个人所有私聊共用一个主会话
-      #   per-peer      按对端分，同一个人跨通道共用
-      #   per-channel-peer  按通道 + 对端分，换通道就是另一段
-      # **多人可及的部署必须改成 per-channel-peer**：否则网页里问到的数字，飞书私聊里也看得见。
-      # 这件不只是注释：装配层会拿各通道 users 的并集与它对照，多个人而这里还是 main 就**拒绝启动**
-      # （ADR-0032）。写了认不出的值同样起不来，不再静默落回 main。
+      # 私聊分段：main 一个人所有私聊共用主会话；per-peer 按对端分、跨通道共用；
+      # per-channel-peer 按通道 + 对端分，换通道就是另一段。
+      # 多人可及的部署必须用 per-channel-peer，否则网页里问到的数字飞书私聊里也看得见。装配层拿
+      # 各通道 users 的并集与它对照，多个人而这里还是 main 就拒绝启动（ADR-0032）；认不出的值也起不来。
       dm-scope: main
-      # 群聊：per-group（默认）按群隔离；main 把群并进主会话。
+      # 群聊：per-group 按群隔离；main 把群并进主会话。
       group-scope: per-group
-      # 会话表放哪个 schema。框架那一路与召回都读它，改一处就够。
+      # 会话表放哪个 schema。
       # schema: claw4j_session
-      # 多久跑一次过期会话清理。只删 expires_at 已过的行，判据是框架的 TTL。
+      # 过期会话清理的间隔，只删 expires_at 已过的行。
       cleanup-interval: PT1H
-      # 主模型的上下文窗口（token）。用到一半就开始压缩。换模型只改这一行。
+      # 主模型的上下文窗口（token），用到一半开始压缩。
       context-window: 65536
-      # 压缩时保留最近多少条事件不压（更早的折成一段摘要，原文仍可检索）。
-      # 20 是框架的默认值（CompactionWindow.DEFAULT_WINDOW），不是拍的。
-      # **按事件数算，一条 = 一条消息**：一轮问答 2 条，带三步工具的一轮 4–9 条。
-      # 要留更长就调大这个数，别去动压缩阈值；配到 3 以下启动失败，不夹逼。
+      # 压缩后保留最近多少条事件（一条 = 一条消息），更早的折成摘要、原文仍可检索。
+      # 20 是框架 CompactionWindow.DEFAULT_WINDOW；一轮问答 2 条，带三步工具的一轮 4–9 条。
+      # 要留更长就调大它，别动压缩阈值；配到 3 以下启动失败。
       events-to-keep: 20
 
-    # ---- 长期记忆没有默认值：`claw4j.advisor.memory.directory` 配了才打开这一层 ----
-    # 给了默认目录就等于默认打开，所以这里不写。本地那几行见 application-local.yml。
+    # 长期记忆没有默认值：配了 claw4j.advisor.memory.directory 才打开（给了默认目录就等于默认打开，
+    # 所以这里不写）。怎么开见 README-adding-capabilities.md。
 
     tool-search:
-      # 工具面：露多少给模型。
-      #   auto    默认。工具数 <= reveal-below 就全塞，超过才检索
-      #   always  一直检索（ADR-0021 原条目那一套：模型只看得见找工具这个工具）
-      #   off     永不检索，全部工具每轮都在清单里（工具只有几个时这样最省）
-      # auto 按规模滑档：20–30 个工具时判下来仍是检索。
+      # auto（默认）工具数 ≤ reveal-below 就全塞，超过才检索；always 一直检索；off 全部每轮都在清单里。
+      # 默认 auto 因为走检索时最常见的问法（"列一下 examples 下的 md"）会漏。
       mode: auto
-      # mode=auto 的阈值（不含检索工具自己）。10 这个数来自"少于约十个工具时全量更快"。
+      # mode=auto 的阈值（不含检索工具自己）。
       reveal-below: 10
-      # 常驻工具名：每轮都在清单里，不经过检索。写错名字告警一次并忽略。
-      #   Read / Grep / Glob  几乎每个任务都要，找不到就是找不到，没有"凑合"的余地
-      #   AskUserQuestionTool / TodoWrite / schedule_task  用到时模型正在组织回答，不会先去检索
-      #
-      # 代价是每轮多六段描述（约 1–2k token），固定值。没写进来的能力照样可得：
-      # rules 命中会置顶，toolSearchTool 随时能取回。
-      # 名字与 AgentToolsAutoConfiguration.READ_ONLY_TOOL_NAMES、ExecAutoConfiguration.TOOL_NAMES
-      # 是同一批，改名单要连着那两处。条件装配的名字别写（Write / Edit、WebSearch、Task、Skill 等），
-      # 没装的部署只会每次启动留一条告警。关掉 ask 时把 AskUserQuestionTool 删掉。
+      # 常驻工具名：每轮都在清单里，不经过检索；写错名字告警一次并忽略。
+      # Read / Grep / Glob 是每个任务都要、找不到就是找不到；Ask / TodoWrite / schedule_task 用到时
+      # 模型正在组织回答，不会先去检索。代价是每轮多六段描述（约 1–2k token）。
+      # 条件装配的名字别写（Write / Edit、WebSearch、Task、Skill），没装的部署只会每次启动一条告警。
+      # 名字与 READ_ONLY_TOOL_NAMES、ExecAutoConfiguration.TOOL_NAMES 是同一批，改要连着那两处。
       pinned: [Read, Grep, Glob, AskUserQuestionTool, TodoWrite, schedule_task]
-      # 类别（namespace）→ 工具名。不配就按名字前缀推导（github_issue_list -> github）。
-      # 模型可以通过检索工具的 categoryFilter 收窄到一组。**不写进提示词**：分组是部署快照，
-      # 拼进 system 末尾当"能力清单"，模型就会照着它点名没披露的工具。
+      # 类别（namespace）→ 工具名；不配按名字前缀推导（github_issue_list -> github）。分组不写进提示词。
       categories: {}
-      # 看不见的那部分用哪种索引找回来（口径见 README「身份与权限」第 ② 条）。两档都吃中文译文：
+      # 看不见的那部分用哪种索引找回来。两档都吃中文译文：
       #   lucene  全文打分，中文按字切；纯本地计算，不要向量库
-      #   hybrid  关键字 ∪ 向量按名次融合；语义那一半靠 claw4j_tool.tool_index，建不出来就启动失败
-      # 纯向量就是 `hybrid` + `keyword-weight: 0`。
-      # 60 题实测：lucene 0.820 / hybrid-0.5 0.880，合格线 R@5 ≥ 0.80，所以默认 hybrid-0.5。
+      #   hybrid  关键字 ∪ 向量按名次融合，靠 claw4j_tool.tool_index，建不出来就启动失败
+      # 纯向量 = hybrid + keyword-weight: 0。60 题实测 lucene 0.820 / hybrid-0.5 0.880，合格线 R@5 ≥ 0.80。
       index: hybrid
-      # 一次返回几个候选（1–10）。给多了等于把省下的 token 又还回去。
+      # 一次返回几个候选（1–10）。
       max-results: 5
       lucene:
-        # 命中分下限（0–1），只在 index=lucene 时生效。低于它的候选不返回。
+        # 命中分下限（0–1），只在 index=lucene 时生效。
         min-score: 0.25
       hybrid:
-        # 关键字那一路占多少（0–1），只在 index=hybrid 时生效。
-        #   1 = 纯关键字（等同 lucene 档）  0 = 纯向量
-        # 0.5 是实测最优：纯向量在 business 档 0.850（中文描述的自有工具），
-        # 关键字翼在 base 1.000、zh-en 0.950，只顾一路都会掉 0.06。
+        # 关键字那一路占多少（0–1）：1 = 纯关键字，0 = 纯向量。0.5 实测最优（纯向量 0.820、
+        # 关键字翼 base 1.000 / zh-en 0.950），只顾一路都掉 0.06。
         keyword-weight: 0.5
-      # 工具描述译不译成中文。框架自带的描述多是英文，而用户说中文；常驻那六个不受影响，
-      # 长尾（MCP、技能、子 Agent、业务工具）词面对不上就是搜不到。
+      # 工具描述译成中文：框架自带的描述多是英文，而用户说中文。常驻那几个不受影响，长尾（MCP、
+      # 技能、子 Agent、业务工具）词面对不上就是搜不到。
       zh-description:
-        # 默认开，两翼共用同一份中文描述：不译时关键字那一路按字切中文 query，一个词都不重合。
-        # 代价是首轮每个工具一次翻译调用，译过落表（claw4j_tool.tool_description），之后读表。
-        # 改提示词要把 ToolDescriptionTranslator.PROMPT_VERSION +1，否则旧译文会被当成新鲜的。
+        # 两翼共用一份中文描述。代价是首轮每个工具一次翻译调用，译过落表
+        # （claw4j_tool.tool_description）之后读表；改提示词要把 PROMPT_VERSION +1，否则旧译文会被当成新鲜的。
         enabled: true
-        # 只译这些工具（名字来自 @Tool(name=…)）。空 = 自动判定：描述里汉字少于 6 个才译。
-        # 写错的名字不报错也不译——它没有「必须有」的语义，与 pinned 不同。
+        # 只译这些工具（名字来自 @Tool(name=…)）；空 = 描述里汉字少于 6 个才译。写错名字不报错也不译。
         tools: []
-      # 人写的正则：命中就把点名的工具排到候选最前。补的是相似度算不出的确定性——
-      # 「这个月报销多少」与「导出财务报表」在语义上都拿不到高分，但答案就是那一个工具。
-      # 正则匹配整句 query（find 语义），一条 `报销|发票|开票` 就够。
-      #
-      # 三条约束：只置顶、不参与 RRF 融合（规则是断言，不是相关性分数）；不命中就原样透传；
-      # 正则写错在启动时就抛，不等到检索时被 catch 成空结果。
-      #
-      # 默认空：规则跟着业务走，本仓没有可指的业务工具。下面四条填的是通用工具的触发条件，
-      # 命中即置顶；gate: true 还多一层——用户原话命中时直接放进这一轮清单，不等模型去检索。
-      # 触发词是闭集，按 gold 里通用工具的题面逐字取；误伤必然有（"讲讲软件测试的历史"也会点亮
-      # Bash），代价只是多给一个候选。
+      # 人写的正则：命中就把点名的工具排到候选最前，补相似度算不出的确定性。只置顶、不参与 RRF 融合；
+      # 不命中就原样透传；正则写错启动就抛。下面四条是通用工具的触发词，gate: true 还多一层——
+      # 用户原话命中时直接放进这一轮清单，不等模型去检索。误伤必然有，代价只是多给一个候选。
       rules:
-        # 跑、执行、编译、测试、装、部署、git —— 这些是"要动这台机器"的说法。
+        # 跑、执行、编译、测试、装、部署、git —— "要动这台机器"的说法。
         - pattern: "跑|执行|命令|脚本|编译|测试|安装|部署|终端|git|shell|build|make|mvn|npm"
           tools: [Bash]
           gate: true
-        # 带地址的东西。注意 "地址" 单列：用户很少说"网址"，常说"这个地址写了什么"。
+        # 带地址的东西。"地址"单列：用户很少说"网址"。
         - pattern: "网址|链接|网页|地址|抓取|抓一下|抓下来|打开这个|URL|url|http|www\\."
           tools: [WebFetch]
           gate: true
-        # 记计划。同样按语料取值："记成清单" 与 "先记下来" 都要中。
+        # 记计划。
         - pattern: "待办|清单|待办事项|记一下|记下来|记成|先记|TODO|todo|分几步|分三步"
           tools: [TodoWrite]
           gate: true
-        # 反问用户。"先问我""拿不定"这类说法才是真的在征求选择；其余时候它只是"不想答"的出口。
+        # 反问用户。"先问我""拿不定"才是真在征求选择。
         - pattern: "问清楚|问一下|拿不定|让我挑|让我选|先问我|不确定|自己猜|哪个好|选哪个|征求"
           tools: [AskUserQuestionTool]
           gate: true
-        # 这里没有 Skill：它条件装配（配了技能目录才存在），写进默认 yml 只会在没配的部署上
-        # 每轮打一行 WARN，而这条规则永远不会命中。
+        # 这里没有 Skill：它条件装配，写进默认 yml 只会在没配的部署上每轮打一行 WARN。
       # 形如：
       #   - pattern: "报销|发票|开票"
       #     tools: [finance_export]
 
     # ---- 语义缓存：问过的问题不再花第二次钱 ----
-    # 命中就返回上次的回答，这一轮不调模型。配了通义 key 才装配。
-    # 它是强依赖：索引在启动时建，连不上就启动失败。
+    # 命中就返回上次的回答。配了通义 key 才装配；索引启动时建，连不上启动失败。
     cache:
       enabled: ${CLAW4J_CACHE_ENABLED:true}
-      # 0.93 取的是"宁漏不误"：漏了只是没省到钱，误了会答错。
+      # 0.93 取"宁漏不误"：漏了只是没省到钱，误了会答错。
       similarity-threshold: ${CLAW4J_CACHE_THRESHOLD:0.93}
-      # 必须 Redis Stack（带向量检索），普通 Redis 建不出索引。
+      # 必须 Redis Stack（带向量检索）。
       redis-uri: ${CLAW4J_CACHE_REDIS_URI:redis://127.0.0.1:6379}
 
   # ---- 需要库的几样：审计、审批、投递、定时任务 ----
@@ -332,31 +277,27 @@ claw4j:
   approval:
     # 一条请求等人等多久。太短，审批人开个会回来卡片已作废；太长，三天前的上下文还能放行。
     ttl: 10m
-    # 谁能批：飞书填 open_id，HTTP 填用户名。
-    # 与准入名单是两回事：那个管"能不能用这条通道"，这个管"愿不愿意为别人的操作负责"。
-    # 空 = 没人能批，待批请求会挂到过期（启动日志有一条 WARN）。
+    # 谁能批：飞书填 open_id，HTTP 填用户名。空 = 没人能批，待批会挂到过期（启动日志有 WARN）。
     approvers: []
-    # 哪些工具必须先经人批准（按工具名）。默认空：随包工具一个都不声明。
-    # exec 不走这一条：它按 security × ask 一条命令一判，看白名单命中没有。
+    # 哪些工具必须先经人批准。exec 不走这一条：它按 security × ask 一条命令一判。
     required-tools: []
-    # 过期清扫多久跑一次。清扫把超时的 pending 落成 expired，审计里才看得清"最后怎么了"。
+    # 过期清扫间隔，把超时的 pending 落成 expired，审计里才看得清"最后怎么了"。
     sweep-interval: PT1M
-    # 这张表存的是冻结参数与身份快照，留 30 天，与审计同口径。
+    # 存的是冻结参数与身份快照，留 30 天，与审计同口径。
     retention: ${CLAW4J_APPROVAL_RETENTION:30d}
     max-rows: ${CLAW4J_APPROVAL_MAX_ROWS:100000}
 
   # ---- 定时任务：到点创建一个 run ----
   schedule:
-    # 关掉后扫描与那三个工具一起不装配；已建的任务保留，重新打开即恢复。
+    # 关掉后扫描与那三个工具一起不装配；已建的任务保留。
     enabled: true
-    # 多久扫一次。写 0 会变成热循环，所以非法值直接拒绝启动。
+    # 扫描间隔。非法值（含 0，会变成热循环）拒绝启动。
     scan-interval: PT30S
     # 一次最多认领几条，逐条串行跑完再看下一轮。调大等于同一时刻有 N 个模型在烧不同人的额度。
     max-per-scan: 5
-    # 连续几次跑不成就自动停用，并推一条带最后错误的通知（成功一次清零）。
-    # 只对"可能是暂时的"失败计数；权限被收回那类当场停用。
+    # 连续几次跑不成就自动停用并推一条带最后错误的通知（成功一次清零）。权限被收回那类当场停用。
     failure-threshold: 3
-    # 一条被认领后占多久。管的是"认领之后进程崩了"，否则它会一直躺在"已认领"里没人再跑。
+    # 一条被认领后占多久，管的是"认领之后进程崩了"。
     lease: PT5M
     # 一次定时运行的会话留多久。每次运行一个新段，按 30 天留会撑满会话表。
     session-retention: PT24H
@@ -369,126 +310,94 @@ claw4j:
     prune-interval: PT1H
 
   # ---- 工具清单：这个部署让模型看见哪些工具 ----
-  # 四档是四个独立的集合，不是"一级比一级全"：
+  # 四档是四个独立集合，不是"一级比一级全"：
   #   minimal    地基：检索、问人、读自己状态、回忆本会话、记计划
   #   messaging  能问能查、碰不到机器：地基 + 业务模块与 MCP
-  #   coding     开发助手：能跑命令、改文件、出网，还有定时任务、子 Agent、技能
+  #   coding     能跑命令、改文件、出网，还有定时任务、子 Agent、技能
   #   full       不限
   tools:
     profile: ${CLAW4J_TOOLS_PROFILE:messaging}
-    # 默认 messaging：能问能查、碰不到机器。要跑命令或改文件的部署显式升到 coding / full；
-    # 只多要一样时用下面的 alsoAllow（例如 messaging + alsoAllow: [Bash]）。
-    # 白名单：只能在所选画像之内收窄（画像就是上面四档之一）。写了画像里没有的工具不生效，
-    # 启动日志会告警。
-    # 支持简写 group:*（group:fs / group:runtime / group:web / group:agents /
-    # group:plugins / group:openclaw）。
+    # 白名单：只能在所选画像之内收窄，画像里没有的不生效并告警。支持 group:*（group:fs / group:runtime /
+    # group:web / group:agents / group:plugins / group:openclaw）。
     allow: []
-    # 显式放宽：可以突破画像。"messaging 画像但要跑一条命令"写 [Bash] 就够，
-    # 不必把整个部署调成 coding 再 deny 一大串。
+    # 显式放宽：可以突破画像。"messaging 但要跑一条命令"写 [Bash] 就够。
     alsoAllow: []
-    # 黑名单：最后生效，压过 allow 与 alsoAllow。
-    # 同一个名字既在 allow 又在 deny 会启动失败；写了不存在的名字不报错，但启动日志会列出来。
+    # 黑名单：最后生效，压过 allow 与 alsoAllow。两边同名会启动失败；不存在的名字只记日志。
     deny: []
 
-    # ---- 按维度收窄（都可以不配，不配就没有这一层）----
-    # 每轮按"这一轮谁在问、用的哪个模型"现算，只能在上面的结果上继续减。
-    #
-    # 按模型：键可以是 provider，也可以是 provider/model（后者更精确，先命中）。
+    # ---- 按维度收窄：每轮按"谁在问、用的哪个模型"现算，只能在上面结果上继续减 ----
+    # 按模型：键是 provider 或 provider/model（后者更精确，先命中）。
     #   byProvider:
-    #     deepseek:                 # 这个供应商的所有模型
-    #       profile: messaging
-    #       deny: [group:runtime]
-    #     deepseek/deepseek-flash:   # 只对这一个模型
-    #       allow: [querySales]
+    #     deepseek: { profile: messaging, deny: [group:runtime] }
+    #     deepseek/deepseek-flash: { allow: [querySales] }
     byProvider: {}
-    #
-    # 按发送者：键是 "channel:<通道>:<userId>"、"id:<userId>"，或 "*" 兜底。
-    # 命中即用，不合并——写了一条 * 的兜底 deny 之后，给某个人单独 allow 仍然放得开。
-    # 含冒号的键必须加引号，否则 YAML 会当成嵌套。
+    # 按发送者：键是 "channel:<通道>:<userId>"、"id:<userId>" 或 "*" 兜底。命中即用、不合并，
+    # 所以写了 * 的兜底 deny 之后，给某个人单独 allow 仍然放得开。含冒号的键必须加引号。
     #   toolsBySender:
     #     "channel:feishu:alice": { allow: [querySales] }
-    #     "id:bob":               { deny: [group:runtime] }
-    #     "*":                    { deny: [group:runtime] }
+    #     "*": { deny: [group:runtime] }
     toolsBySender: {}
-    #
-    # 子 Agent 能看到什么：在这里继续收窄。内建清单是"定时任务三件套不给子 Agent"；
-    # 被 allow 点名的工具不受内建清单限制。
-    #   subagents:
-    #     allow: []
-    #     deny: []
+    # 子 Agent 能看到什么：内建清单是"定时任务三件套不给子 Agent"，被 allow 点名的不受限。
     subagents:
       allow: []
       deny: []
 
-    # ---- 跑命令（Bash）：安不安全、要不要人批 ----
-    # 审批不是装配时定的，是每次执行前按三段算：security × ask × 命令分析。
-    #   mode 是预设，一次给三段赋值；写了显式字段就覆盖那一段。
-    #     deny      不装配
-    #     allowlist 只跑白名单，未命中直接拒（不给人点按钮的机会）
-    #     ask       白名单命中就跑，未命中问人
-    #     auto      同上，但未命中先问复核器；没有复核器时等同 ask
-    #     full      不判白名单、不批
+    # ---- 跑命令（Bash）：每次执行前按三段算 security × ask × 命令分析 ----
+    # mode 是预设，一次给三段赋值；写了显式字段就覆盖那一段：
+    #   deny      不装配
+    #   allowlist 只跑白名单，未命中直接拒
+    #   ask       白名单命中就跑，未命中问人
+    #   auto      同上，但未命中先问复核器；没有复核器时等同 ask
+    #   full      不判白名单、不批
     exec:
       mode: ${CLAW4J_EXEC_MODE:ask}
-      # 在哪台机器上跑：auto / gateway / sandbox / node。
-      # 本应用既是控制面也是执行面，所以 auto 与 gateway 都是本机。
-      # sandbox 要容器，node 要多宿主（都没有）——配了会启动失败，不静默回落。
+      # 在哪台机器上跑：本应用既是控制面也是执行面，所以 auto 与 gateway 都是本机。sandbox 要容器、
+      # node 要多宿主（都没有），配了启动失败，不静默回落。
       # host: auto
-      # 三段式的显式字段：不写取 mode 预设，写了覆盖那一段。
+      # 三段式的显式字段，不写取 mode 预设。
       # security: allowlist
       # ask: on-miss            # off / on-miss / always
       # autoReview: false
-      # 命令在哪个目录跑。默认是启动时的目录（记在 claw4j.launch-directory）。
-      # 别写 "."：内嵌 Tomcat 起来会把 user.dir 改成它的 docbase，"." 就指向别处了。
+      # 命令在哪个目录跑，默认是启动时的目录。别写 "."：内嵌 Tomcat 会把 user.dir 改成它的 docbase。
       workspace: ${CLAW4J_EXEC_WORKSPACE:${claw4j.launch-directory:.}}
-      # 白名单：整条命令等于某一项、或以"某一项 + 空格"开头，且不含 shell 控制符。
-      # 批过"以后都放行"的进数据库（exec_allowlist），那里按命令段逐段匹配：
-      # 一段一个可执行名，复合命令要求每一段都在表里。两处都用 ExecPolicy.permits 判。
+      # 白名单：整条命令等于某一项、或以"某一项 + 空格"开头，且不含 shell 控制符。批过"以后都放行"
+      # 的进库（exec_allowlist），那里按命令段匹配，复合命令要求每段都在表里。
       allow: []
 
     # ---- 提权：会话里临时放宽（/elevated）----
-    # 默认开，名单是显式通配 `*`：谁都能对自己这一段对话提权。
-    # on / ask：这一段跑到沙箱外，审批照旧。full：这一段跳过审批。
-    # 提权是**会话级**的，重启即失效；`ttl` 到点自动回 off。
-    # 名单里的 `*` 是显式通配（谁都行），与空名单（谁都不许）严格区分。
+    # on / ask：这一段跑到沙箱外，审批照旧；full：这一段跳过审批。提权是会话级的，重启即失效，
+    # ttl 到点自动回 off。名单里的 * 是显式通配，与空名单（谁都不许）严格区分。
     elevated:
       enabled: ${CLAW4J_ELEVATED_ENABLED:true}
-      # 空 = 谁都不许。full 的语义是"这一段不再问人"，名单里写 * 等于审批能被使用者自己关掉。
-      # 演示要撞见这一档，local 模板里显式写了 ["*"]。
+      # 空 = 谁都不许。full 的语义是"这一段不再问人"，名单写 * 等于审批能被使用者自己关掉。
       allow-from: []
-      # 一次提权多久失效。到点自动回到 off，忘了关也不会变成永久。
+      # 一次提权多久失效。
       ttl: 30m
 
     # ---- 沙箱：命令跑在宿主里，还是跑在容器里 ----
-    # 默认 all：命令进容器。探不通 docker 会启动失败，不会悄悄回落到宿主——那样你以为有隔离，
-    # 其实没有。没有 Docker 的部署配 off（那时命令跑在宿主，靠 exec.mode 拦）。
-    # 执行完全交给库（托管容器、后台句柄、超时杀 PID、退出回收）。
+    # 默认 all：命令进容器。探不通 docker 启动失败，不悄悄回落宿主——那样你以为有隔离，其实没有。
+    # 没有 Docker 的部署配 off（那时命令跑在宿主，靠 exec.mode 拦）。
     sandbox:
-      # off / all。non-main（"主对话留宿主、其余进容器"）还没接上，配了启动失败。
-      # 要与 exec.host 对得上：host=sandbox 而这里 off，启动即失败。
+      # off / all。non-main 还没接上，配了启动失败。要与 exec.host 对得上：host=sandbox 而这里 off，启动即失败。
       mode: ${CLAW4J_SANDBOX_MODE:all}
-      # docker；ssh 还没实现，配了启动失败（留一个配了不生效的取值更坏）。
+      # docker；ssh 还没实现，配了启动失败。
       backend: ${CLAW4J_SANDBOX_BACKEND:docker}
-      # ro / rw / none。目前不生效：挂载由库管理，只支持读写。配了会在启动日志里说明。
+      # ro / rw / none。目前不生效：挂载由库管理，只支持读写，配了会在启动日志里说明。
       workspace-access: ${CLAW4J_SANDBOX_WORKSPACE_ACCESS:ro}
-      # 镜像要带 POSIX shell；还要 sleep（托管容器靠它保活）与可写的 /tmp（记 PID）。
+      # 镜像要带 POSIX shell，还要 sleep（托管容器靠它保活）与可写的 /tmp（记 PID）。
       image: ${CLAW4J_SANDBOX_IMAGE:alpine:3}
       docker-binary: ${CLAW4J_SANDBOX_DOCKER_BINARY:docker}
-      # 沙箱会话里给哪些工具：只在 mode≠off 时生效。
-      # bundle-mcp 是组名：不写它，沙箱会话里就看不见任何 MCP 工具（默认关）。
+      # 沙箱会话里给哪些工具，只在 mode≠off 时生效。bundle-mcp 是组名，不写它沙箱里就看不见任何 MCP 工具。
       tools:
         allow: []
         deny: []
         also-allow: []
 
     # ---- 读写文件（Read / Grep / Glob，可选 Write / Edit）----
-    # 读与搜默认就有，路径只能落在 directory 里（`..` 和软链接跳出去会被拒）。
-    # 写要单独开：能改磁盘意味着一次误判就是一次脏工作区。
     files:
-      # 同 exec：默认是启动时的目录，别写 "."。
+      # 读与搜默认就有，路径只能落在 directory 里（`..` 与软链接跳出去会被拒）。同 exec，别写 "."。
       directory: ${CLAW4J_FILES_DIRECTORY:${claw4j.launch-directory:.}}
-      # 写默认开：路径仍限制在 directory 里（`..` 与软链接跳出去会被拒），但目录内可覆盖可删。
-      # 不想让模型改磁盘的部署配 false。
+      # 写单独开：目录内可覆盖可删，一次误判就是一次脏工作区。
       write-enabled: ${CLAW4J_FILES_WRITE_ENABLED:true}
 
     # ---- 联网：WebFetch（不要 key）与 WebSearch（要 key）----
@@ -497,219 +406,181 @@ claw4j:
       search-api-key: ${BRAVE_API_KEY:}
 
     # ---- 反问用户：同一轮里问一句、等人答，再往下走 ----
-    # IM 把问题推进这段对话；HTTP 挂起请求，客户端查 /api/chat/questions 再提交答案。
-    # 等不到就按"没答"继续，不重复问。超时秒数会被钳在 30–3600。
+    # IM 把问题推进这段对话；HTTP 挂起请求，客户端查 /api/chat/questions 再提交答案。等不到就按"没答"
+    # 继续。超时秒数被钳在 30–3600。
     ask:
       enabled: ${CLAW4J_ASK_ENABLED:true}
       timeout-seconds: ${CLAW4J_ASK_TIMEOUT_SECONDS:900}
 
     # ---- 回忆会话：recall_session 能翻到哪些对话 ----
-    #   self   只有当前这一段
-    #   tree   当前 + 它派生的子 Agent
-    #   agent  本 agent 的全部会话
-    #   all    全部，含别人的（默认）
-    # **多用户部署必须配 self**：默认 all 意味着只读账号也能召回别人的会话内容。
+    #   self 当前这一段 / tree 当前 + 子 Agent / agent 本 agent 全部 / all 全部含别人的
+    # 默认 all 意味着只读账号也能召回别人的会话内容，多用户部署必须配 self。
     sessions:
       visibility: ${CLAW4J_SESSION_VISIBILITY:all}
 
   # ---- 知识库：按文档回答问题，答案带出处 ----
-  # 默认开：开着就必须能用——缺目录、目录空、算不出向量都是启动失败，不给你一个"每次都说
-  # 没有资料"的空库。没有资料可用的部署显式关掉（CLAW4J_RAG_ENABLED=false）。
+  # 默认开：开着就必须能用——缺目录、目录空、算不出向量都是启动失败，不给"每次都说没有资料"的空库。
   rag:
     enabled: ${CLAW4J_RAG_ENABLED:true}
-    # 文档目录，递归找 .md / .txt。相对路径按**启动目录**解析（要从仓库根起）；
-    # 部署时必须覆盖成自己的目录，否则起不来。
+    # 文档目录，递归找 .md / .txt，相对路径按启动目录解析（要从仓库根起）。
     directory: ${CLAW4J_RAG_DIRECTORY:examples/knowledge}
     # 最终给模型几段（最后一步截断），与下面"每路召回多少"是两件事。
     top-k: ${CLAW4J_RAG_TOP_K:10}
-    # 相似度下限（只作用于向量那一路）。出处：OpenAI embeddings 的余弦区间
-    # 距离 0.3（严格）~ 0.6（宽松），即相似度 0.7 ~ 0.4，取中段并偏召回一侧——
-    # 这一层是召回，后面还有重排与 rerank.min-score 两道闸。0 = 这一路不筛。
-    # 越界（负数、>1）启动失败，不夹成默认值。
+    # 相似度下限，只作用于向量那一路。出处：OpenAI embeddings 的余弦区间 距离 0.3（严格）~ 0.6（宽松），
+    # 即相似度 0.7 ~ 0.4，取中段并偏召回一侧（后面还有重排与 rerank.min-score 两道闸）。0 = 不筛。
     min-similarity: ${CLAW4J_RAG_MIN_SIMILARITY:0.5}
     # 一块文档多少 token（不是字符）。
     chunk-size: 800
-    # 启动时的目录同步跑在哪。同步是增量的，日常重启只花 0.1 秒；慢的是"库空 / 切块身份变了 /
-    # 批量导入"那几次——111 份文档实测 177 秒。跑在启动线程上时，那几分钟里进程对外就是"还没起来"，
-    # 滚动发布会因此被判探针失败、反复重启。
-    #   background  后台跑，启动不等它（默认）
-    #   blocking    同步跑，跑完才算启动完成（测试与"宁可慢也要一次成功"的部署用）
+    # 启动时的目录同步跑在哪。同步是增量的，日常重启只花 0.1 秒；慢的是"库空 / 切块身份变了 / 批量
+    # 导入"那几次——111 份文档实测 177 秒，跑在启动线程上时那几分钟进程对外就是"还没起来"。
+    #   background 后台跑，不等它（默认） / blocking 跑完才算启动完成
     sync:
       mode: ${CLAW4J_RAG_SYNC_MODE:background}
-      # 未就绪时问答请求怎么办：
-      #   wait    最多等 wait-timeout，等到了正常回答，等不到 503 + Retry-After（默认）
-      #   reject  立刻 503，交给 readiness 探针挡流量（集群部署用这个）
+      # 未就绪时的问答请求：wait 最多等 wait-timeout，等不到 503 + Retry-After（默认）；
+      # reject 立刻 503，交给 readiness 探针挡流量。
       on-not-ready: ${CLAW4J_RAG_ON_NOT_READY:wait}
-      # 30 秒的由来见 RagProperties.Sync：覆盖"索引基本没变、只差最后几份"，又不至于让连接堆太久。
+      # 30 秒覆盖"索引基本没变、只差最后几份"，又不至于让连接堆太久（见 RagProperties.Sync）。
       wait-timeout: ${CLAW4J_RAG_WAIT_TIMEOUT:30s}
 
     # 混合检索：向量 + 关键词（0.7 / 0.3）。
     hybrid:
       # 关掉只剩向量：`SKU-2024` 这种"字面精确、语义无关"的查询会退化。
       enabled: ${CLAW4J_RAG_HYBRID_ENABLED:true}
-      # 每路各召回多少。融合会去重，池子约等于每路条数，所以它必须 ≥ 重排候选（25 → 重排 20 → 截 10）。
+      # 每路各召回多少。融合会去重，池子约等于每路条数，所以必须 ≥ 重排候选（25 → 20 → 截 10）。
       candidates-per-route: ${CLAW4J_RAG_CANDIDATES_PER_ROUTE:25}
 
-    # 全文那一路：先选引擎，再给只属于 substring 引擎的词项规则。
-    #
-    # 分两层是刻意的：切到 bm25 之后，substring 底下那八项一个字都不生效。平铺在一起时，
-    # 读配置的人很容易以为"切了引擎还能调 max-anchors"——那正是这一版要消除的误解。
+    # 全文那一路：先选引擎，再给只属于 substring 引擎的词项规则。分两层是刻意的：切到 bm25 之后
+    # substring 底下那几项一个字都不生效。
     keyword:
-      # 用哪个引擎：
-      #   substring（默认）—— ilike 子串匹配，任何 PG 都能跑；
-      #   bm25 —— ParadeDB 的 pg_search + jieba 分词 + IDF。要求数据库换成 ParadeDB 镜像，
-      #           换不了就启动失败（不是降级）；分词、IDF、长度归一都在引擎里，
-      #           substring 底下那八项随之失效。
+      #   substring（默认）ilike 子串匹配，任何 PG 都能跑
+      #   bm25  ParadeDB 的 pg_search + jieba + IDF，要求数据库换成 ParadeDB 镜像，换不了启动失败
       engine: ${CLAW4J_RAG_KEYWORD_ENGINE:substring}
 
-      # substring 引擎的词项规则：一条查询怎么拆成"拿去 ilike 的子串"。
-      # 三个正则都按"长相"认，代码里没有词表——换领域（英文手册、合同、医疗指南）改这里即可。
+      # 一条查询怎么拆成拿去 ilike 的子串。三个正则按"长相"认，代码里没有词表——换领域改这里即可。
       substring:
         # 长锚点：以字母或数字开头、至少 3 个字符（SKU-2024、v1.2、mb_3）。
         anchor-pattern: '[A-Za-z0-9][A-Za-z0-9._-]{2,}'
-        # 短型号：一个字母 + 1~2 位数字，两侧不接字母数字（A1、A2、K4）。
-        # 默认认不了 AB-12 这种两字母带横线的，也认不了中文型号——那类在这里加一条正则。
+        # 短型号：一个字母 + 1~2 位数字，两侧不接字母数字（A1、A2、K4）。AB-12 这种两字母带横线的
+        # 认不了，中文型号也认不了——那类在这里加一条正则。
         short-model-pattern: '(?<![A-Za-z0-9])[A-Za-z]\d{1,2}(?![A-Za-z0-9])'
         # bigram 只在这类连续串内部切，跨标点拼出来的组合在文档里不存在。
         cjk-pattern: '[\u4e00-\u9fff\u3040-\u30ff]+'
-        # 一条查询最多几个锚点（长锚点与短型号共用这个名额）。
+        # 一条查询最多几个锚点（长锚点与短型号共用名额）。
         max-anchors: 4
         # 一条查询最多几个词项。每个词项在 SQL 里占两个占位符，不封顶会拼出上千字符。
         max-terms: 12
         # 整句不超过多少字符才当词项：12 个汉字是一句话，12 个英文字符只有一两个词。
         whole-max-chars: 12
-        # 整句与锚点的权重；bigram 的权重。前者是"字面精确"，后者是覆盖度信号。
+        # 整句与锚点的权重；bigram 的权重。
         whole-weight: 3
         bigram-weight: 1
 
     # 重排（qwen3-rerank）：换顺序、把重排分写回 score，并可按分剔。
     rerank:
       enabled: ${CLAW4J_RAG_RERANK_ENABLED:true}
-      # 送进重排的条数。最终留几段由上面的 top-k 决定。
+      # 送进重排的条数，最终留几段由 top-k 决定。
       candidates: ${CLAW4J_RAG_RERANK_CANDIDATES:20}
-      # 注意是 compatible-api，与 chat / embedding 的 compatible-mode 不是同一个前缀，
-      # 所以单独配，不从 qwen 的 base-url 拼。
+      # compatible-api 与 chat / embedding 的 compatible-mode 不是同一个前缀，所以单独配。
       base-url: ${CLAW4J_RAG_RERANK_BASE_URL:https://dashscope.aliyuncs.com/compatible-api/v1}
-      # 换模型只改这里。同为百炼兼容端点的可选值：qwen3-rerank（当前默认）、
-      # gte-rerank-v2、bge-reranker-v2-m3、qwen3.7-text-rerank——前两个的价格与上限不同，
-      # 换之前先确认单条文档的长度上限（见 docs/design/knowledge-retrieval.md 第六节）。
+      # 换模型只改这里。同为百炼兼容端点的可选值：gte-rerank-v2、bge-reranker-v2-m3、
+      # qwen3.7-text-rerank——价格与单条文档长度上限不同（见 docs/design/knowledge-retrieval.md 第六节）。
       model: ${CLAW4J_RAG_RERANK_MODEL:qwen3-rerank}
-      # 它在每轮检索的路上，用户等的是首字，所以默认只给 2 秒。但这 2 秒同时又是**整轮失败**的
-      # 引信（下面的 on-failure 默认 fail）：本机网络抖一下、或百炼那边慢半拍，这一轮就没了。
-      # 演示与本机验收要的是"抖动不杀整轮"，需要时用环境变量放宽，不要改默认值给自己留坑。
+      # 它在每轮检索的路上，用户等的是首字，所以只给 2 秒。这 2 秒同时是整轮失败的引信
+      # （on-failure 默认 fail）：网络抖一下这一轮就没了。
       timeout: ${CLAW4J_RAG_RERANK_TIMEOUT:2s}
-      # 重排分下限，低于它的段落不进提示词。0 = 显式关掉剔除。
-      # 默认 0.5 是行业默认值：Cohere Rerank 5 公布的跨域校准区间是 0.47–0.53
-      # （BRIGHT / NanoBEIR / ViDoRe V3，Pro 与 Fast 相差不到 0.05），取中点。
-      # 本仓实测那三段（0.281 无关 / 0.588 相邻 / 0.657 正解）在这个阈值下结论一致。
-      # 但 qwen3-rerank 没有公布跨域校准——换模型或换语料要重量：用 68 题评测集扫 Recall@5。
+      # 重排分下限，低于它的段落不进提示词；0 = 显式关掉剔除。默认 0.5 是行业默认值：Cohere Rerank 5
+      # 公布的跨域校准区间 0.47–0.53，取中点。本仓实测那三段（0.281 无关 / 0.588 相邻 / 0.657 正解）
+      # 在这个阈值下结论一致。qwen3-rerank 没公布跨域校准，换模型或语料要重量（68 题扫 Recall@5）。
       min-score: ${CLAW4J_RAG_RERANK_MIN_SCORE:0.5}
-      # 重排服务失败怎么办：
-      #   fail     —— 这一轮检索失败（默认）。重排承担了按分剔，失败就意味着该剔的没剔，
-      #               而结果看起来一样正常；这是静默降级，所以默认不吞。
-      #   fallback —— 退回候选原顺序，不写回、不剔。给"宁可排序差也要答"的部署。
-      # 凭据在启动期探一次：开着重排却取不到 key，服务起不来（配置错误，不是运行期状态）。
+      # 重排失败怎么办：fail 这一轮检索失败（默认，重排承担按分剔，吞掉就是静默降级）；
+      # fallback 退回候选原顺序。凭据在启动期探一次。
       on-failure: ${CLAW4J_RAG_RERANK_ON_FAILURE:fail}
-      # 凭据复用 providers.qwen 那一家的 api-keys，不另配一把。
+      # 凭据复用 providers.qwen 那一家的 api-keys。
 
-    # 章节父块回填（small-to-big）：命中的子块换成"同一章节全部块"拼成的父块。
-    # 默认关：它用 token 换上下文完整度（段数变少、每段变长），收益要靠对照实验证明。
+    # 章节父块回填（small-to-big）：命中的子块换成"同一章节全部块"。默认关：用 token 换完整度，
+    # 收益要靠对照实验证明。
     parent:
       enabled: ${CLAW4J_RAG_PARENT_ENABLED:false}
-      # 父块字符上限。超过就不聚合、保留原子块——别让一章把上下文吃光。
+      # 父块字符上限，超过就不聚合、保留原子块——别让一章把上下文吃光。
       max-chars: ${CLAW4J_RAG_PARENT_MAX_CHARS:2400}
 
-    # 检索前改写：把口语问题改成"文档里会怎么写"。含数字与型号的问题自动跳过。
-    # 默认关：每轮多一次模型调用，收益只在"问题用词与文档完全不重叠"时出现。
+    # 检索前改写：把口语问题改成"文档里会怎么写"。含数字与型号的问题自动跳过。默认关：每轮多一次
+    # 模型调用，收益只在"问题用词与文档完全不重叠"时出现。
     rewrite:
       enabled: ${CLAW4J_RAG_REWRITE_ENABLED:false}
       # 超过就按原问题检索（改写是增强，不是前提）。
       timeout: ${CLAW4J_RAG_REWRITE_TIMEOUT:3s}
       # 拼进提示词：告诉改写器"要检索的是什么系统"。换领域改这个词就够。
       target: ${CLAW4J_RAG_REWRITE_TARGET:知识库}
-      # 空 = 用内置中文模板。要换领域就整段替换（必须含 {query}，否则启动失败）：
+      # 空 = 用内置中文模板。整段替换时必须含 {query}，否则启动失败：
       #   prompt: |
       #     你是……
       #     原问题：
       #     {query}
       #     改写后：
       prompt: ${CLAW4J_RAG_REWRITE_PROMPT:}
-      # 命中就跳过改写。正则由部署方给——代码里没有词表，因为"什么算数值"在售后合同、
-      # 医疗指南、英文手册里是三套答案。下面这份是「中文业务文档」的取值，换领域改这一行；
-      # 改空 = 完全不跳过。
+      # 命中就跳过改写。正则由部署方给——"什么算数值"在售后合同、医疗指南、英文手册里是三套答案。
+      # 下面是「中文业务文档」的取值；改空 = 完全不跳过。
       skip-pattern: '百分之|万分之|千分之|\d+\s*(元|块钱?|天|日|个工作日|个?月|年|%|％|份|件|台|倍|折|次|小时|分钟|秒|万|千)|[零一二三四五六七八九十百千万亿]+\s*(元|块|天|日|个工作日|%|％|份|件|台|倍|折|年)'
       # 改写结果必须原样保留原问题里匹配这里的片段（型号、SKU、标准号）。改空 = 不校验。
       keep-pattern: '[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*'
 
-    # 回答的范围约束：把检索到的资料交给模型时，限定"只答被问到的部分"。
-    # 块是 350 字、答案常常只有一句，不给约束模型会把整块搬进回答（问退货几天，运费也一并答）。
+    # 回答的范围约束：限定"只答被问到的部分"。块是 350 字、答案常常只有一句，不给约束模型会把整块
+    # 搬进回答（问退货几天，运费也一并答）。
     answer:
-      # 关掉回到不加约束的版本（"多条相关信息请整合"），用于对照实验。默认开。
+      # 关掉回到不加约束的版本（"多条相关信息请整合"）。
       enabled: ${CLAW4J_RAG_ANSWER_ENABLED:true}
-      # 空 = 用内置中文措辞。换领域/换语言整段替换；**不能含花括号**，那是 {query}/{context}
-      # 的占位符语法，混进来会让渲染错位（启动时就会抛）。
+      # 空 = 用内置中文措辞。整段替换时不能含花括号，那是 {query}/{context} 的占位符语法。
       instructions: ${CLAW4J_RAG_ANSWER_INSTRUCTIONS:}
-      # 低分线（ADR-0058 / ADR-0061）：最高分低于它就换成"依据不足、建议核实"那套措辞。
-      # 默认 0.6：过线了（≥ rerank.min-score）但只是勉强够。出处同上（余弦区间上段）。
-      # **必须大于 rerank.min-score**，否则这一档永远不可能触发——两个键的关系在启动时校验。
-      # 配 0 = 显式关掉这一档。
+      # 低分线：最高分低于它就换成"依据不足、建议核实"。0.6 = 过线了但只是勉强够，出处同上。
+      # 必须大于 rerank.min-score，否则这一档永远不可能触发——两个键的关系启动时校验。0 = 关掉这一档。
       low-score-floor: ${CLAW4J_RAG_ANSWER_LOW_SCORE_FLOOR:0.6}
 
   # ---- 链路追踪：默认就往外导 ----
-  # 默认指向本机 4318（compose 里那个 jaeger）。没起后端时会持续刷导出失败日志——
-  # 这是"默认打开"的代价，不想看就显式关掉。
+  # 默认指向本机 4318（compose 里那个 jaeger）。没起后端时会持续刷导出失败日志，不想看就显式关掉。
   observability:
     enabled: ${CLAW4J_OBSERVABILITY_ENABLED:true}
-    # OTLP 的 HTTP 地址，例如 http://localhost:4318（带 /v1/traces 也认）。不走 gRPC。
+    # OTLP 的 HTTP 地址（带 /v1/traces 也认），不走 gRPC。
     endpoint: ${OTLP_ENDPOINT:http://localhost:4318}
     service-name: ${OTEL_SERVICE_NAME:claw4j}
     # 采样比例。
     sample-ratio: 1.0
-    # 单次导出超时。collector 不在同机时留一次重试的余量。
+    # 单次导出超时，collector 不在同机时留一次重试的余量。
     timeout: PT10S
     # 队列上限，满了会丢（丢的时候 OTel 自己打日志）。
     max-queue-size: 2048
-    # resource 上的 service.version。留空取打包时的实现版本（跑 classes 时是 dev）。
+    # resource 上的 service.version，留空取打包时的实现版本。
     service-version: ${OTEL_SERVICE_VERSION:}
-    # resource 上的 deployment.environment.name（prod / staging / …）。留空就不写：
-    # 空串写上去等于告诉后端「这个环境叫空」，比没有更糟。
+    # deployment.environment.name。留空就不写：空串写上去等于告诉后端「这个环境叫空」，比没有更糟。
     environment: ${OTEL_ENVIRONMENT:}
-    # 要不要把提示词、思维链、工具入参与返回写进 span。默认开——本项目的排障全靠它们；
-    # 生产上这些算业务数据，按合规要求可以关成 false（结构与耗时都还在，只是内容是空的）。
+    # 把提示词、思维链、工具入参与返回写进 span。生产上这些算业务数据，合规要求下可以关成 false
+    # （结构与耗时还在，只是内容是空的）。
     capture-content: ${CLAW4J_OBSERVABILITY_CAPTURE_CONTENT:true}
-    # 每条 span 结束时往控制台打一行（官方 LoggingSpanExporter，走 JUL 再桥到 logback）。
-    # 默认开：本机排障不用起 Jaeger、不用等批量导出。代价是一轮对话三十来行日志，
-    # 嫌吵就设 false——那时只剩遥测出口，控制台上一条 span 都没有。
+    # 每条 span 结束时往控制台打一行。代价是一轮对话三十来行日志。
     console-spans: ${CLAW4J_OBSERVABILITY_CONSOLE_SPANS:true}
-    # Langfuse 出口。与上面的 endpoint 并列：配了哪个用哪个，两个都配就各送一份。
-    # 打开要三样齐全——开关 + 两个 key。缺 key 时不建这一条出口并打一条点名的 WARN：
-    # 真 Langfuse 会回 401，而 exporter 的失败只留一行日志，「以为接上了、其实一条没到」最难查。
-    # langfuse-lite（本地试跑用）不校验 key，随便填即可：npx -y langfuse-lite serve
+    # Langfuse 出口，与上面的 endpoint 并列：配了哪个用哪个。要开关 + 两个 key 齐全，缺 key 时不建这条
+    # 出口并打一条点名的 WARN：真 Langfuse 会回 401，而 exporter 的失败只留一行日志。
+    # langfuse-lite（本地试跑用）不校验 key：npx -y langfuse-lite serve
     langfuse:
       enabled: ${LANGFUSE_ENABLED:true}
-      # 基地址。自托管与 langfuse-lite 都是 http://localhost:3000；云端是 https://cloud.langfuse.com。
-      # 摄取路径 /api/public/otel/v1/traces 由程序拼，不要在这里写（写全了也认）。
+      # 自托管与 langfuse-lite 都是 http://localhost:3000，云端是 https://cloud.langfuse.com。
+      # 摄取路径 /api/public/otel/v1/traces 由程序拼。
       endpoint: ${LANGFUSE_HOST:http://localhost:3000}
       public-key: ${LANGFUSE_PUBLIC_KEY:}
       secret-key: ${LANGFUSE_SECRET_KEY:}
-    # OTel 事件的出口。默认空 = 不发：今天没有一个后端收 logs——
-    # Jaeger 的 /v1/logs 是 404，langfuse-lite 是 501，Langfuse 官方只收 traces。
-    # 配上了（collector / Loki 那类）代码就会按语义约定把 gen_ai.evaluation.result 发出去。
+    # OTel 事件的出口。默认空 = 不发：Jaeger 的 /v1/logs 是 404、langfuse-lite 是 501、Langfuse 只收
+    # traces。配上了（collector / Loki 那类）代码会按语义约定把 gen_ai.evaluation.result 发出去。
     logs-endpoint: ${OTLP_LOGS_ENDPOINT:}
-    # 质量评估：对 1% 的轮次异步判一次「答案有没有回应问题」与「答案有没有超出检索原文」。
-    # 默认开：判一次只多打 1% 的模型调用，而"这一版是不是变差了"没有别的在线信号。
-    # 判分模型取 utility 角色；该角色关掉时跳过并计数（claw4j.quality.skipped{name=no_judge}），不报错。
+    # 质量评估：对 1% 的轮次异步判一次「答案有没有回应问题」与「有没有超出检索原文」。判分模型取 utility
+    # 角色，该角色关掉时跳过并计数（claw4j.quality.skipped{name=no_judge}）。
     quality:
       enabled: ${CLAW4J_QUALITY_ENABLED:true}
-      # 1% 是行业里在线 judge 的常见档位：全量等于把模型成本翻倍，1% 已够看出趋势。
+      # 全量等于把模型成本翻倍。
       sample-ratio: ${CLAW4J_QUALITY_SAMPLE_RATIO:0.01}
-    # 各模型的单价（$/1M tokens），用来算 gen_ai.usage.cost。
-    # 没配的模型不写那个字段，也不拿别的模型的价估算：错的成本比没有成本更坏。
-    # 这里填高峰标价（DeepSeek 官方定价页）。错峰折扣由下面的 pricing-windows 乘 factor 得到：
-    # 高峰是 UTC 周一至周五 01:00–04:00、06:00–10:00（北京时间 09:00–12:00、14:00–18:00），
-    # 其余时段与周末半价。中国法定假日也按错峰算，但节假日是每年变的外部日历，这里不建模——
-    # 代价是假日按高峰价算，偏高一倍。
-    # 官方会调价：换价目时把这些值一起改，别让读的人以为这是今天的价。
+    # 各模型的单价（$/1M tokens），用来算 gen_ai.usage.cost。没配的模型不写那个字段，也不拿别的模型
+    # 的价估算。这里填高峰标价，错峰折扣由 pricing-windows 乘 factor：高峰是 UTC 周一至周五
+    # 01:00–04:00、06:00–10:00（北京时间 09:00–12:00、14:00–18:00），其余时段与周末半价。
+    # 法定假日也按错峰算，但节假日是每年变的外部日历，这里不建模，代价是按高峰价算、偏高一倍。
     pricing:
       deepseek-flash:
         input: 0.30
@@ -719,26 +590,23 @@ claw4j:
         input: 1.32
         cache-read: 0.044
         output: 3.96
-      # 通义向量模型（语义缓存与知识库共用，见 claw4j.model.embedding）。
-      # 没有输出侧：embedding 只吃输入。cache-read 与 input 同价 = 明确没有缓存折扣，
-      # 不是"忘了配"。没有错峰价——所以下面 off-peak 窗口的 models 里刻意不列它。
-      # 出处：阿里云百炼价格页（国际站明码 $0.07 / 百万输入 token；北京站 0.5 元/百万同档）。
-      # 不配这一条也能跑，只是嵌入的成本空着——空着比算错好，但能配对的时候还是配对。
+      # 通义向量模型。embedding 只吃输入，所以没有输出侧；cache-read 与 input 同价 = 明确没有缓存折扣。
+      # 它没有错峰价，所以下面窗口的 models 里刻意不列它。出处：阿里云百炼价格页（国际站 $0.07 /
+      # 百万输入 token；北京站 0.5 元/百万）。不配也能跑，只是嵌入成本空着。
       text-embedding-v4:
         input: 0.07
         cache-read: 0.07
         output: 0
     # 命中哪个窗口，这一轮的三档单价整体乘 factor。区间左闭右开；`to` 省略表示到当天结束。
-    # 跨午夜的窗口要拆成两段，写成一段会在启动期报错。
+    # 跨午夜的窗口要拆成两段，写成一段会启动报错。
     pricing-windows:
       - label: off-peak
         factor: 0.5
-        # 只对这两个模型生效。不写 models 就是对全部模型——那会把通义 embedding 也按半价算，
-        # 而它根本没有错峰价。名单里写了 pricing 里不存在的名字，启动就失败（拼错不会报错，
-        # 只会让这一档永远不生效）。
+        # 只对这两个模型生效。不写 models 就是对全部模型，会把通义 embedding 也按半价算，而它没有
+        # 错峰价。名单里写了 pricing 里不存在的名字，启动就失败。
         models: [deepseek-flash, deepseek-v4-pro]
         utc:
-          # 星期写全名：Spring 绑定枚举是按 enum 常量名精确匹配的，写 MON 会在启动期报错。
+          # 星期写全名：Spring 绑定枚举按 enum 常量名精确匹配，写 MON 会在启动期报错。
           - days: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY]
             from: "00:00"
             to: "01:00"
@@ -750,24 +618,16 @@ claw4j:
           - days: [SATURDAY, SUNDAY]
             from: "00:00"
 
-  # ---- 靠"配了目录"打开的几层，这里不写默认值 ----
-  # 给了默认目录就等于默认打开，所以只在这里列名字，怎么开见 README-adding-capabilities.md：
-  #   claw4j.skills.directory             技能
-  #   claw4j.subagents.directory          子 Agent
-  #   claw4j.rag.directory                知识库
-  #   claw4j.advisor.memory.directory     长期记忆（跨会话记住你；写进去是明文，每人一个子目录）
-  #
-  # 两个记忆节点并列在 advisor 下，不互相嵌套：
-  #   claw4j.advisor.session.*   一段对话的范围与长度（压缩、换段、清理）
-  #   claw4j.advisor.memory.*    跨会话留下的东西：人设之外的"你是谁、你偏好什么"
-  # 长期记忆打开后模型会自己读写它；整理（claw4j.advisor.memory.dream，默认开）在后台合并重复、
-  # 删掉过时的：同一人距上次满 24 小时、且又过 5 轮才跑一次。
+  # ---- 靠"配了目录"打开的几层，这里不写默认值（给了默认目录就等于默认打开）----
+  #   claw4j.skills.directory 技能 / claw4j.subagents.directory 子 Agent /
+  #   claw4j.rag.directory 知识库 / claw4j.advisor.memory.directory 长期记忆（明文，每人一个子目录）
+  # 怎么开见 README-adding-capabilities.md。整理（memory.dream，默认开）在同一人距上次满 24 小时
+  # 且又过 5 轮才跑一次。
 
 # ---- 运维面：指标单独一个端口 ----
 # 指标里有"谁被拒了几次""花了多少 token"，与业务端口混在一起，"能发消息"就等于"能看运营数据"。
-# 只绑本机；接 Prometheus 时再改地址，并同时加鉴权。
-# 日志格式：级别后面带上 traceId/spanId。占位符与 TraceIdMdcHandler 写的键同名。
-# 没开观测时这两格是空的（不是 "null"），grep 时不会误命中。
+# 只绑本机；接 Prometheus 时再改地址并同时加鉴权。
+# 日志格式：级别后面带 traceId/spanId，占位符与 TraceIdMdcHandler 写的键同名；没开观测时这两格是空的。
 logging:
   pattern:
     level: "%5p [%X{traceId:-},%X{spanId:-}]"
@@ -779,19 +639,18 @@ management:
   endpoint:
     health:
       group:
-        # readiness 多带一个知识库探针：同步没完成时就不该派流量过来。
-        # 不放进 liveness——同步慢不算"进程死了"，放进去会被反复重启，重启只会从头再同步一遍。
+        # readiness 多带一个知识库探针：同步没完成时不该派流量过来。不放进 liveness——同步慢不算
+        # "进程死了"，放进去会被反复重启。
         readiness:
           include: readinessState,knowledgeIndex
   endpoints:
     web:
       exposure:
-        # 只开这三个。env / beans 那类会把配置与内部结构整份吐出来，要用时临时打开。
-        # prometheus 是给部署侧的抓取端点：只到这里，scrape 与告警是部署的事。
+        # 只开这三个。env / beans 那类会把配置与内部结构整份吐出来。
         include: health,metrics,prometheus
   metrics:
     tags:
       # 每个指标都带这个标签：以后接了第二个服务，数据不会混在一起。
       application: claw4j
-    # 桶由代码里的 serviceLevelObjectives 给，这里一条都不要配：percentiles-histogram 与
-    # percentiles 都会让桶数或分母失去意义。取舍见 docs/adr/0065。
+    # 桶由代码里的 serviceLevelObjectives 给，这里一条都不要配：percentiles-histogram 与 percentiles
+    # 都会让桶数或分母失去意义（见 docs/adr/0065）。
