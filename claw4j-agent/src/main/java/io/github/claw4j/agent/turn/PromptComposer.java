@@ -208,9 +208,13 @@ final class PromptComposer {
         if (message.chatId() != null && !message.chatId().isBlank()) {
             toolContext.put(ContextKeys.CHAT_REF, message.chatId());
         }
-        ChatClient.ChatClientRequestSpec request =
-                chatClient.prompt(reminderOf(principal, message, masked)
-                        + masked).toolContext(toolContext);
+        // 这一轮要发出去的那段：提醒块 + 用户这句。知识库那层会在更外层把它整个换掉，
+        // 于是落库的会是一段「资料 + 问题：… + 回答：」——给人看的那份得先记在消息 metadata 上。
+        // 记的是脱敏后的这句（不是入库原文）：显示与入模用同一份，不为了好看多存一份 PII。
+        String promptText = reminderOf(principal, message, masked) + masked;
+        ChatClient.ChatClientRequestSpec request = chatClient.prompt()
+                .user(user -> user.text(promptText).metadata(ContextKeys.USER_TEXT, masked))
+                .toolContext(toolContext);
         if (catalog != null) {
             // 工具按这一轮的上下文现筛（ADR-0030 裁决二）：按模型 / 按发送者 / 子 Agent 角色那几层
             // 要靠"这一轮是谁、用的哪个模型"，而上下文只有这里拿得到——provider 展开时不带上下文。

@@ -3,9 +3,12 @@ package io.github.claw4j.agent.session;
 import java.time.Instant;
 import java.util.Map;
 
+import io.github.claw4j.domain.ContextKeys;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.session.Session;
+import org.springframework.ai.session.SessionEvent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -54,6 +57,57 @@ class SessionMetadataTest {
         assertThat(original.metadata())
                 .as("原来那份不被就地改：它是框架交出来的不可变值")
                 .doesNotContainKey(SessionMetadata.TITLE_ATTRIBUTE);
+    }
+
+    @Test
+    @DisplayName("正文：消息上记了原话就用它，不显示知识库外壳")
+    void turnPrefersRecordedUserText() {
+        SessionEvent event = userEvent(shell("十一月对账怎么跑"),
+                Map.of(ContextKeys.USER_TEXT, "十一月对账怎么跑"));
+
+        assertThat(JdbcSessionQuery.visibleUserText(event)).isEqualTo("十一月对账怎么跑");
+    }
+
+    @Test
+    @DisplayName("正文：旧数据没有记号，按外壳切出原话")
+    void legacyShellIsUnwrapped() {
+        SessionEvent old = userEvent(shell("十一月对账怎么跑"), Map.of());
+
+        assertThat(JdbcSessionQuery.visibleUserText(old)).isEqualTo("十一月对账怎么跑");
+    }
+
+    @Test
+    @DisplayName("正文：用户自己写的就是「问题：」那句时，一个字符都不动")
+    void plainTextIsLeftAlone() {
+        String own = "问题：为什么这张表的外键没建索引？";
+        SessionEvent plain = userEvent(own, Map.of());
+
+        assertThat(JdbcSessionQuery.visibleUserText(plain)).isEqualTo(own);
+    }
+
+    /** 知识库那层拼出来的那条，形如骨架：头 + 用法 + 问题 + 回答。 */
+    private static String shell(String question) {
+        return """
+                下面是从内部知识库里检索到的资料，可能相关、也可能不相关。
+
+                ---------------------
+                （这一轮没有检索到任何资料。）
+                ---------------------
+
+                用法：
+                1. 用到资料就标出处。
+
+                问题：%s
+
+                回答：
+                """.formatted(question).strip();
+    }
+
+    private static SessionEvent userEvent(String text, Map<String, Object> metadata) {
+        return SessionEvent.builder()
+                .sessionId("claw4j:user:d3:http:http:web-1")
+                .message(UserMessage.builder().text(text).metadata(metadata).build())
+                .build();
     }
 
     private static Session session(Map<String, Object> metadata) {

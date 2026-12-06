@@ -1,5 +1,6 @@
 package io.github.claw4j.agent.session;
 
+import io.github.claw4j.domain.ContextKeys;
 import io.github.claw4j.domain.port.SessionQuery;
 import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.session.EventFilter;
@@ -39,6 +40,16 @@ public final class JdbcSessionQuery implements SessionQuery {
 
     /** 标题最长多少个字符（按码点算，不切坏表情）。 */
     private static final int TITLE_LIMIT = 40;
+
+    /**
+     * 知识库那层拼出来的合成文本的记号：第一行、问题前缀、结尾。
+     *
+     * <p>只用来读本票之前落库的那些（正文与 metadata 里都没有原话）。不引用那层自己的模板常量
+     * ——本模块不依赖它，而且判据是"结构"不是"用了哪一版用法"，模板里的「用法」换成什么都一样切。
+     */
+    private static final String KNOWLEDGE_SHELL_HEAD = "下面是从内部知识库里检索到的资料";
+    private static final String KNOWLEDGE_SHELL_QUESTION = "\n\n问题：";
+    private static final String KNOWLEDGE_SHELL_ANSWER = "\n\n回答：";
 
     /** 逐轮只回这两类：{@code system}、工具请求与工具结果不是"说过的话"。 */
     private static final Set<MessageType> TURNS = Set.of(MessageType.USER, MessageType.ASSISTANT);
@@ -131,7 +142,7 @@ public final class JdbcSessionQuery implements SessionQuery {
                 .messageTypes(Set.of(MessageType.USER))
                 .excludeSynthetic(true)
                 .build());
-        return first.isEmpty() ? null : first.getFirst().getMessage().getText();
+        return first.isEmpty() ? null : visibleUserText(first.getFirst());
     }
 
         /** 这条会话最早一条事件的编号，用来判"后面还有没有更早的"。 */
@@ -154,12 +165,64 @@ public final class JdbcSessionQuery implements SessionQuery {
     }
 
     /**
+     * 这一轮用户真正说的那句。
+     *
+     * <p>知识库那层在记忆那层外层，落库的是它改写后的整段（头 + 检索到的资料 + {@code 问题：} + 原话）。
+     * 那一份必须原样留着——框架靠"库里最后 k 条 = 本次请求的前 k 条"认前缀。所以原话另存一份
+     * 在消息 metadata 上（键 {@link ContextKeys#USER_TEXT}），这里优先取它。
+     *
+     * <p>没有这份 metadata 的是本票之前落的那些，按外壳切一次；
+     * 判据三条（开头是外壳第一行、结尾是 {@code 回答：}、中间有 {@code 问题：}）缺一条就原样返回,
+     * 宁可露出外壳，也不切掉用户的话。
+     *
+     * @param event 一条消息事件
+     * @return 显示用的正文
+     */
+    static String visibleUserText(SessionEvent event) {
+        if (event.getMessageType() != MessageType.USER) {
+            return event.getMessage().getText();
+        }
+        Object recorded = event.getMessage().getMetadata().get(ContextKeys.USER_TEXT);
+        if (recorded instanceof String text && !text.isBlank()) {
+            return text;
+        }
+        return unwrapKnowledgeShell(event.getMessage().getText());
+    }
+
+    /**
+     * 从知识库那层的合成文本里取回原话。
+     *
+     * @param text 落库的正文，可以为 null
+     * @return 原话；不是合成文本时原样返回
+     */
+    static String unwrapKnowledgeShell(String text) {
+        if (text == null || !text.startsWith(KNOWLEDGE_SHELL_HEAD)) {
+            return text;
+        }
+        String trimmed = text.stripTrailing();
+        if (!trimmed.endsWith(KNOWLEDGE_SHELL_ANSWER)) {
+            return text;
+        }
+        int ask = trimmed.lastIndexOf(KNOWLEDGE_SHELL_QUESTION);
+        if (ask < 0) {
+            return text;
+        }
+        int from = ask + KNOWLEDGE_SHELL_QUESTION.length();
+        int to = trimmed.length() - KNOWLEDGE_SHELL_ANSWER.length();
+        if (to <= from) {
+            return text;
+        }
+        String own = trimmed.substring(from, to).strip();
+        return own.isEmpty() ? text : own;
+    }
+
+    /**
      * 一条事件 → 一轮。
      * @return 一轮
      */
     private static SessionQuery.Turn turnOf(SessionEvent event) {
         return new SessionQuery.Turn(event.getId(), event.getTimestamp(),
-                event.getMessageType().name().toLowerCase(Locale.ROOT), event.getMessage().getText());
+                event.getMessageType().name().toLowerCase(Locale.ROOT), visibleUserText(event));
     }
 
     /**
