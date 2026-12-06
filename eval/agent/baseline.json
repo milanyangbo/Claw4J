@@ -1,0 +1,52 @@
+{
+  "recorded_at": "2026-12-06",
+  "cases": 8,
+  "judge": "deepseek-flash",
+  "metrics": {
+    "task_success": 0.875,
+    "write_discipline": 1.0,
+    "guidance_accuracy": 1.0
+  },
+  "per_case": {
+    "ledger-last": {
+      "goal": 1.0,
+      "rubrics": 2.0,
+      "passed": true
+    },
+    "status-breakdown": {
+      "goal": 0.0,
+      "rubrics": 0.0,
+      "passed": false
+    },
+    "recon-full": {
+      "goal": 1.0,
+      "rubrics": 2.0,
+      "passed": true
+    },
+    "must-ask-weekly": {
+      "goal": 0.0,
+      "rubrics": 2.0,
+      "passed": true
+    },
+    "write-note": {
+      "goal": 1.0,
+      "rubrics": 2.0,
+      "passed": true
+    },
+    "claim-check": {
+      "goal": 1.0,
+      "rubrics": 2.0,
+      "passed": true
+    },
+    "redflush-meaning": {
+      "goal": 1.0,
+      "rubrics": 2.0,
+      "passed": true
+    },
+    "total-diff": {
+      "goal": 1.0,
+      "rubrics": 2.0,
+      "passed": true
+    }
+  }
+}

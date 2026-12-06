@@ -32,6 +32,12 @@ eval/rag/reports/*
 eval/rag/.venv/
 eval/rag/__pycache__/
 
+# agent 评测（eval/agent）：与 eval/rag 同一条规矩——基线入库，产物不入库。
+eval/agent/reports/*
+!eval/agent/reports/.gitkeep
+eval/agent/.venv/
+eval/agent/__pycache__/
+
 # Python 示例跑一次就会生成，不是源码
 __pycache__/
 *.pyc

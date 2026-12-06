@@ -1,0 +1,16 @@
+# agent 评测的 Python 依赖。
+#
+# 与 eval/rag 各自一份、各自一个 venv：rag 那边的 requirements 锁着同一版 ragas，
+# 但两个 feature 的门槛与基线互不相干，共用 venv 会让"改一边的依赖"变成"另一边基线漂了"。
+#
+# 装法（run.sh 会自动做）：
+#   python3 -m venv eval/agent/.venv
+#   eval/agent/.venv/bin/pip install -r eval/agent/requirements.txt
+ragas==0.4.4
+
+# ToolCallAccuracy 的参数相似度靠它（NonLLMStringSimilarity 里的 Levenshtein）；
+# 不装时报的是 import 错，不是"这个指标不可用"。
+rapidfuzz>=3.9
+
+# judge 走 OpenAI 兼容端点（DeepSeek 的 /chat/completions 就是）。
+openai>=1.40
