@@ -222,8 +222,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 结果投递，可以为 null（没有推送实现时不推）
-         * @return this
+         * 结果投递，可以为 null（没有推送实现时不推）
          */
         public Builder delivery(ConversationDelivery value) {
             this.delivery = value;
@@ -231,8 +230,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 键的分段规则（dmScope / groupScope），可以为 null（按默认值）
-         * @return this
+         * 键的分段规则（dmScope / groupScope），可以为 null（按默认值）
          */
         public Builder scopes(SessionScopeProperties value) {
             this.scopes = value;
@@ -240,8 +238,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 对话串行化，可以为 null（不串行）
-         * @return this
+         * 对话串行化，可以为 null（不串行）
          */
         public Builder lane(ConversationLane value) {
             this.lane = value;
@@ -249,8 +246,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 审计规则层，可以为 null（这个部署没开审计）
-         * @return this
+         * 审计规则层，可以为 null（这个部署没开审计）
          */
         public Builder audit(ToolCallAudit value) {
             this.audit = value;
@@ -258,8 +254,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 进度卡存储，可以为 null（这个部署没开会话存储：工具清单原样给）
-         * @return this
+         * 进度卡存储，可以为 null（这个部署没开会话存储：工具清单原样给）
          */
         public Builder progressCards(io.github.claw4j.agent.progress.ProgressCards value) {
             this.progressCards = value;
@@ -267,8 +262,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 意图存储，可以为 null（这个部署不做匹配）
-         * @return this
+         * 意图存储，可以为 null（这个部署不做匹配）
          */
         public Builder intents(io.github.claw4j.agent.intent.StandingIntents value) {
             this.intents = value;
@@ -276,8 +270,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 观测注册表，可为 null（按 {@link ObservationRegistry#NOOP} 处理）
-         * @return this
+         * 观测注册表，可为 null（按 {@link ObservationRegistry#NOOP} 处理）
          */
         public Builder observations(ObservationRegistry value) {
             this.observations = value == null ? ObservationRegistry.NOOP : value;
@@ -288,7 +281,6 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
          * 指标注册表。给了才记 {@code gen_ai.client.inference.time_to_first_chunk}。
          *
          * @param value 指标注册表，可为 null（不记指标）
-         * @return 这个 builder
          */
         public Builder meters(MeterRegistry value) {
             this.meters = value;
@@ -299,7 +291,6 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
          * 质量评估。null 表示不做在线评估（观测关着或质量开关关着）。
          *
          * @param value 评估器，可为 null
-         * @return 这个 builder
          */
         public Builder quality(QualityEvaluation value) {
             this.quality = value;
@@ -312,8 +303,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 当前供应商名，可以为 null（"按模型"那层不生效）
-         * @return this
+         * 当前供应商名，可以为 null（"按模型"那层不生效）
          */
         public Builder providerKey(String value) {
             this.providerKey = value;
@@ -321,8 +311,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 提权状态，可以为 null（这一族命令没开）
-         * @return this
+         * 提权状态，可以为 null（这一族命令没开）
          */
         public Builder elevations(Elevations value) {
             this.elevations = value;
@@ -330,8 +319,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 提权切换的落点，可以为 null（不记：纯单测或没有账本的部署）
-         * @return this
+         * 提权切换的落点，可以为 null（不记：纯单测或没有账本的部署）
          */
         public Builder elevationAudit(ElevationAudit value) {
             this.elevationAudit = value;
@@ -339,8 +327,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 账号级 token 额度，可以为 null（这一层不在场：不查也不记）
-         * @return this
+         * 账号级 token 额度，可以为 null（这一层不在场：不查也不记）
          */
         public Builder quota(TokenQuota value) {
             this.quota = value;
@@ -348,8 +335,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 全局并发位，可以为 null（不设上限，也就是加这条闸之前的行为）
-         * @return this
+         * 全局并发位，可以为 null（不设上限，也就是加这条闸之前的行为）
          */
         public Builder slots(TurnSlots value) {
             this.slots = value;
@@ -357,8 +343,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 会话事件流，可以为 null（没人看时不发推理事件）
-         * @return this
+         * 会话事件流，可以为 null（没人看时不发推理事件）
          */
         public Builder turnEvents(TurnEventSink value) {
             this.turnEvents = value;
@@ -366,8 +351,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 过程可见性，为 null 时取默认值（推理开、工具只报名字）
-         * @return this
+         * 过程可见性，为 null 时取默认值（推理开、工具只报名字）
          */
         public Builder visibility(TurnVisibilityProperties value) {
             this.visibility = value == null ? TurnVisibilityProperties.defaults() : value;
@@ -375,8 +359,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 一轮最多跑多久；{@link Duration#ZERO} 表示不设墙钟
-         * @return this
+         * 一轮最多跑多久；{@link Duration#ZERO} 表示不设墙钟
          */
         public Builder turnTimeout(Duration value) {
             this.turnTimeout = value == null ? AgentProperties.DEFAULT_TURN_TIMEOUT : value;
@@ -390,7 +373,6 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
          * {@code agentId} 必填同一个要求。
          *
          * @param value 部署级 agent 名，可为 null
-         * @return 这个 builder
          */
         public Builder agentId(String value) {
             this.agentId = value == null || value.isBlank()
@@ -403,7 +385,6 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
          * executionId 也只有这里有。被跳过的重复投递由入站派发器记。
          *
          * @param value 消息审计，null 表示不写消息行
-         * @return 这个 builder
          */
         public Builder messageAudit(MessageAudit value) {
             this.messageAudit = value == null ? MessageAudit.NONE : value;
@@ -411,17 +392,13 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 算截止时刻的钟，为 null 时用系统钟
-         * @return this
+         * 算截止时刻的钟，为 null 时用系统钟
          */
         public Builder clock(Clock value) {
             this.clock = value == null ? Clock.systemUTC() : value;
             return this;
         }
 
-        /**
-         * @return 装好的门
-         */
         public ChatClientAgentPort build() {
             return new ChatClientAgentPort(this);
         }

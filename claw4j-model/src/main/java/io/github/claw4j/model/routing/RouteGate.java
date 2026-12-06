@@ -39,7 +39,6 @@ public final class RouteGate {
      *
      * @param endpoint 端点（{@code base-url}）
      * @param account 账号，先取供应商 id（多钥匙细分留给后续票）
-     * @param model 模型引用
      */
     public record Key(String endpoint, String account, String model) {
     }
@@ -57,7 +56,7 @@ public final class RouteGate {
     }
 
     /**
-     * @param clock 时钟（测试用固定时钟）
+     * 时钟（测试用固定时钟）
      */
     public RouteGate(Clock clock) {
         this.clock = clock;
@@ -66,7 +65,6 @@ public final class RouteGate {
     /**
      * 按失败原因决定要不要开闸。只有配额 / 限流会开。
      *
-     * @param key 闸的键
      * @param reason 失败原因
      * @param retryAt 最早什么时候能再用（供应商给的，或冷却到期时刻）
      * @return 真的开了闸时为 true
@@ -105,7 +103,6 @@ public final class RouteGate {
      * <p>稳定排序：同组内保持原顺序，所以配置顺序仍然是可用组里的偏好顺序。
      *
      * @param keyOf 每个候选对应的闸键
-     * @param <T> 候选类型
      * @return 重排后的新列表，长度与入参相同
      */
     public <T> List<T> orderByAvailability(List<T> candidates, Function<T, Key> keyOf) {
@@ -142,7 +139,6 @@ public final class RouteGate {
      * 给一个模型引用造闸键。
      *
      * @param account 账号（供应商 id）
-     * @param ref 模型引用
      * @return 闸的键
      */
     public static Key keyOf(String endpoint, String account, ModelRef ref) {

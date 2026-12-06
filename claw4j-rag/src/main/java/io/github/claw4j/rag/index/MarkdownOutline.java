@@ -90,7 +90,6 @@ final class MarkdownOutline {
      * 这个位置属于哪一章：最后一个起点不晚于它的章节。
      *
      * @param sections {@link #sections} 的结果
-     * @param offset 块在原文中的起始下标
      * @return 章节链；在第一条标题之前时是空串
      */
     static String at(List<Section> sections, int offset) {
@@ -113,9 +112,6 @@ final class MarkdownOutline {
      * 切成一块——那一块的起点在第一个 {@code ##} 之前，按起点定位会得到空章节，前缀只剩文档标题，
      * 而这一块的内容明明全在某一章下面。
      *
-     * @param sections {@link #sections} 的结果
-     * @param body 块文本
-     * @param at 块在原文中的起始下标
      * @return 章节链，可能为空
      */
     static String sectionOf(List<Section> sections, String body, int at) {
@@ -153,7 +149,6 @@ final class MarkdownOutline {
      * <p>章节路径为空（块在第一条标题之前）时只留标题。超过 {@link #MAX_PREFIX_CHARS} 时截断并
      * 加省略号——保留原文比保留一个长标题重要。
      *
-     * @param title 文档标题
      * @param section 章节链，可以为空
      * @return 以换行结尾的前缀，可以直接拼在块文本前面
      */

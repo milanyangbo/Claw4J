@@ -170,7 +170,6 @@ public interface QuestionGate {
      * @param id 答案键，同一批问题里唯一（如 {@code deploy_target}）
      * @param header 短标签（界面上当芯片用，比如"部署目标"）
      * @param options 可选项；可以为空——空表示这是一句自由问答
-     * @param multiSelect 能不能多选
      */
     record Question(String id, String header, String text, List<Option> options, boolean multiSelect) {
 
@@ -197,7 +196,6 @@ public interface QuestionGate {
      * 一次提问的结局。
      *
      * @param answers 按问题 {@code id} 分组的答案；非 {@code ANSWERED} 时为空表
-     * @param note 给人看的一句话；只有 {@code INVALID} 时非空
      */
     record Outcome(Status status, Map<String, List<String>> answers, String note) {
 

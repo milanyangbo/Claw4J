@@ -43,9 +43,6 @@ public final class FirstChunkTimes {
         BY_EXECUTION.putIfAbsent(executionId, now);
     }
 
-    /**
-     * @return 首块时刻；没收到任何分块时为 null
-     */
     public static Instant of(String executionId) {
         return executionId == null ? null : BY_EXECUTION.get(executionId);
     }

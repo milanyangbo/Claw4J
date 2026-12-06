@@ -62,7 +62,6 @@ final class MeasuredSemanticCache implements SemanticCache {
      * <p>直接委托给 {@code delegate} 的两参版本，不绕回自己的单参：接口的默认实现自己知道两个哈希怎么组合，
      * 这里拼一遍就可能与之不同——统计一次与算对一次，先保证后者。
      *
-     * @param queryHash 问题哈希
      * @return 命中的响应
      */
     @Override
@@ -93,9 +92,6 @@ final class MeasuredSemanticCache implements SemanticCache {
      *
      * <p>直接委托，不自己拆成「先 set 再 set ttl」：那是两次写入，命中一次、写两次，计数器会翻倍。
      *
-     * @param queryHash 问题哈希
-     * @param response 要缓存的回答
-     * @param ttl 存活多久
      */
     @Override
     public void set(String queryHash, ChatResponse response, String contextHash, Duration ttl) {

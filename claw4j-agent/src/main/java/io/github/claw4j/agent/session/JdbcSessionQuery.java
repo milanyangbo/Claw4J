@@ -52,7 +52,7 @@ public final class JdbcSessionQuery implements SessionQuery {
     private final SessionService sessions;
 
     /**
-     * @param sessions 会话服务，读的是它背后那两张表
+     * 会话服务，读的是它背后那两张表
      */
     public JdbcSessionQuery(SessionService sessions) {
         this.sessions = Objects.requireNonNull(sessions, "sessions");
@@ -199,7 +199,6 @@ public final class JdbcSessionQuery implements SessionQuery {
      * <p>会话 id 里本来就有冒号（{@code claw4j:user:...}），所以按**第一个**冒号切：
      * 毫秒数里没有冒号，这样切永远不含糊。
      *
-     * @param at 最后活动时刻
      */
     private record Cursor(Instant at, String id) {
 

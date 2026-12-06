@@ -14,7 +14,6 @@ import java.util.Objects;
  * @param eventId 平台侧的事件标识（重推时不变的那个）
  * @param conversationId 回哪条会话；同时也是串行车道的键
  * @param senderId 发消息的人，认人用
- * @param text 用户说的话
  * @param receivedAt 平台侧收到的时间，顺序由它给（同毫秒再按 {@code eventId}）
  * @param direct 是不是私聊；要落库：重启后原始事件不在了，丢了会把群消息当私聊
  */

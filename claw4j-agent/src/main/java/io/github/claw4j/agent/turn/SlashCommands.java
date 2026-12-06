@@ -27,7 +27,6 @@ final class SlashCommands {
     /**
      * 解析结果：要送给模型的文本，以及要不要就地回一句。
      *
-     * @param text 去掉命令之后的内容
      * @param reply 非空表示这一条不进模型，直接回它；为空表示照常跑一轮
      */
     record Parsed(String text, Optional<String> reply) {

@@ -113,7 +113,6 @@ public final class ToolGroups {
      * 把一组名字里的 {@code group:*} 全部展开，非组名原样保留。
      *
      * @param names 可能含组名的名字集合
-     * @param allToolNames 清单里的全部工具名
      * @return 展开后的名字集合，保持输入顺序
      */
     public static Set<String> expandAll(Set<String> names, Set<String> allToolNames, Set<String> externalNames) {

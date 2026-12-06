@@ -201,7 +201,6 @@ public final class ExecPolicy {
      * @param security 放行到什么程度
      * @param ask 什么时候问人
      * @param autoReview 未命中时是否先问复核器
-     * @param host 在哪跑
      * @param askFallback 等不到人时按哪一档处置
      */
     public record Settings(ExecProperties.Security security,
@@ -217,8 +216,6 @@ public final class ExecPolicy {
          * <p>只给「只想摆五个字段」的调用方（用例、以及只关心三段式的诊断代码）用。生产路径走
          * {@code ExecProperties#settings()}，它总会带上配置里那一档。
          *
-         * @param ask 什么时候问人
-         * @param autoReview 未命中时是否先问复核器
          */
         public Settings(ExecProperties.Security security, ExecProperties.Ask ask, boolean autoReview,
                         ExecProperties.Host host, boolean strictInlineEval) {
@@ -315,7 +312,6 @@ public final class ExecPolicy {
      *
      * @param settings 生效策略
      * @param analysisOk 命令分析是否成功（解析不出 argv 时为 {@code false}）
-     * @param allowlistSatisfied 这条命令是否命中白名单
      * @param durableApprovalSatisfied 是否已有持久批准（{@code allow-always} 落的那条）
      * @return 需要人先批时为 {@code true}
      */
@@ -450,7 +446,6 @@ public final class ExecPolicy {
      *       "未命中"这回事。</li>
      * </ul>
      *
-     * @param settings 生效策略
      * @param command 模型的原始命令，用来判 {@link #analysisOk}
      * @param allowlisted 是否命中白名单（{@code security=full} 时忽略）
      * @param durable 是否已有持久批准

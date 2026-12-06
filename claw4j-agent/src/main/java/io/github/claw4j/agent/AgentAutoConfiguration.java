@@ -342,7 +342,6 @@ public class AgentAutoConfiguration {
      * <p>缺 embedding 时不降级（与 {@code claw4j.rag.enabled} 同一口径）：降级成「每次都搜不到」的空库，
      * 症状与「工具描述确实不匹配」分不开。
      *
-     * @param jdbc JDBC 句柄
      * @return 工具向量库；这一档不用向量时为 {@code null}
      * @throws IllegalStateException 这一档要向量但缺依赖
      */
@@ -457,9 +456,7 @@ public class AgentAutoConfiguration {
      * <p>多这个出口是因为清单变成每轮解析：日志只能打一份，而「清单变了」与「每轮都一样」是两件不同的事。
      * 父链那条路按结论的签名去重（见 {@link #toolCatalog}），子链那条仍然每次委派报一次——它本来就是稀疏事件。
      *
-     * @param registry 指标注册表，可以为 null
      * @param audit 审计接缝，可以为 null
-     * @param observations 观测注册表；没有就传 {@link ObservationRegistry#NOOP}
      * @param profile 这个部署的工具策略，必填
      * @param onSelection 筛完之后的回调，拿得到留下了哪些、挡掉了哪些
      * @return 筛过、包过的工具列表
@@ -483,7 +480,6 @@ public class AgentAutoConfiguration {
      * 结果上继续减，所以排在 {@code select} 之后、包装之前。包装之前是要紧的：被某层挡掉的工具不该连
      * {@code MeteredToolCallback} 都造出来。
      *
-     * @param registry 指标注册表，可以为 null
      * @param audit 审计接缝，可以为 null
      * @param observations 观测注册表；工具回调从中读这一次的调用编号
      * @param pipeline 在全局之后继续收窄的层；{@code none()} 表示没有

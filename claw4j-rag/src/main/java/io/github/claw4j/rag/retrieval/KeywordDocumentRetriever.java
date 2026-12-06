@@ -92,7 +92,6 @@ public class KeywordDocumentRetriever implements DocumentRetriever {
     private final Rules rules;
 
     /**
-     * @param jdbc JDBC 句柄
      * @param candidates 候选上限，交给 SQL 的 {@code limit}
      * @param substring 词项规则（正则、上限、权重），见 {@link RagProperties.Keyword.Substring}
      */
@@ -146,7 +145,6 @@ public class KeywordDocumentRetriever implements DocumentRetriever {
      * 不区分的话，"只含『多少』"的块与"含 SKU-2024"的块同分——1 个型号锚点被 1 个虚词 bigram
      * 抵掉，精确匹配的排序优势就没了。实测表现是"编号类查询把同类文档也捞到前面"。
      *
-     * @param text 子串
      */
     record Term(String text, int weight) {
     }

@@ -164,7 +164,6 @@ public class AuditLedger implements AuditSink {
     /**
      * 账本。
      *
-     * @param registry 指标注册表，为 null 时只写不计数
      * @param enabled 是否采集新事件；false 时仍照常清旧行
      */
     public AuditLedger(JdbcTemplate jdbc, MeterRegistry registry, boolean enabled) {

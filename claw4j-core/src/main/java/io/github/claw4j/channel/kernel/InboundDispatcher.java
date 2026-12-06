@@ -152,7 +152,6 @@ public class InboundDispatcher {
      * 建一个完整配置的调度器。
      *
      * @param principalResolver 平台用户标识到 {@link Principal} 的解析
-     * @param channel 本通道的标识。null 表示这条消息不登记收件地址
      * @param receipt 认出人之后先推的一句；null 或空白不回执
      * @param store 入站事件落点；null 用内存实现（重启丢）并 WARN
      * @param questions 交互提问的登记表。null 表示这个部署没有提问设施：那条消息照常走一轮
@@ -172,7 +171,6 @@ public class InboundDispatcher {
      * <p>这一层只记被跳过的入站：重复投递、这段对话正有一条在跑。处理完成与失败由 Agent 那一侧记——消息到了
      * 那边才有 executionId。两边各记各的那一段，同一条消息因此只有一行终态。
      *
-     * @param principalResolver 平台用户标识到 {@link Principal} 的解析
      * @param receipt 认出人之后先推的一句；null 或空白不回执
      * @param audit 消息审计，null 时按空实现
      */
@@ -189,8 +187,6 @@ public class InboundDispatcher {
     /**
      * 八参的那个：带通道标识、回执与落点，但没有提问设施（那句「答复」不存在，所有消息走正常一轮）。
      *
-     * @param principalResolver 平台用户标识到 {@link Principal} 的解析
-     * @param channel 本通道的标识。null 表示这条消息不登记收件地址
      * @param receipt 认出人之后先推的那句"收到了"；null 或空白表示不回执
      * @param store 入站事件落点；null 用内存实现（重启丢）并 WARN
      */
@@ -208,14 +204,12 @@ public class InboundDispatcher {
     /**
      * 建一个完整配置的调度器。
      *
-     * @param principalResolver 平台用户标识到 {@link Principal} 的解析
      * @param channel 本通道的标识。null 表示这条消息不登记收件地址（A05）
      * @param receipt 认出人之后先推的一句"收到了"（例如企业微信）。null 或空白表示不回执：
      *                通道自己能被动回复时（飞书）就不需要它，多推一句只是噪音
      * @param store 入站事件的落点。null 表示不落库：用内存实现（重启之后没人接着跑），
      *              并 WARN 一句。这个默认值只服务没有 DataSource 的部署与单测，
      *              生产的四个通道都从容器里拿真的那一份
-     * @param questions 交互提问的登记表。null 表示这个部署没有提问设施：那条消息照常走一轮
      */
     public InboundDispatcher(AgentPort agentPort,
                              Executor executor,
@@ -237,9 +231,7 @@ public class InboundDispatcher {
      * Agent 那一侧记——消息到了那边才有 executionId，而"这条消息被哪一轮答的"只有那边知道。
      * 两边各记各的那一段，同一条消息因此只有一行终态，不会一个事实写两边。
      *
-     * @param principalResolver 平台用户标识到 {@link Principal} 的解析
      * @param receipt 认出人之后先推的一句"收到了"
-     * @param audit 消息审计，null 时按空实现
      */
     public InboundDispatcher(AgentPort agentPort,
                              Executor executor,
@@ -463,7 +455,6 @@ public class InboundDispatcher {
         }
     }
 
-    /** @return false 表示线程池满了、这一轮别再认领 */
     private boolean dispatch(ClaimedInbound claimed) {
         String lane = claimed.event().laneKey();
         running.put(lane, claimed);

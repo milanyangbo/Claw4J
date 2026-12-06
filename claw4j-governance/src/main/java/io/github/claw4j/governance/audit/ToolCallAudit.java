@@ -59,7 +59,6 @@ public class ToolCallAudit {
     /**
      * 规则层，落库交给 {@code ledger}，审批交接交给 {@code facts}。
      *
-     * @param ledger 审计落点，为 null 时什么都不写
      * @param facts 审批交接，为 null 时结束事件不带审批编号
      */
     public ToolCallAudit(AuditSink ledger, DecisionFacts facts) {
@@ -103,7 +102,6 @@ public class ToolCallAudit {
     /**
      * 一次工具调用结束（成功或抛异常）。
      *
-     * @param toolName 工具名，空白时不写
      * @param failure 异常类型名；null 表示正常返回。只用于判成没成，类型名不落库
      * @param toolCallId 这次调用的编号，可为 null：审批闸在计量层之外，拦下时还没有这个键
      */
@@ -126,7 +124,6 @@ public class ToolCallAudit {
      * （「缺 tools 权限」）不进来——审计记的是归一化错误码，那句话的语气会随文案改动而变，把它写进
      * 「为什么没成」那一格，三个月后按它做统计就废了。
      *
-     * @param toolName 工具名，空白时不写
      * @param toolCallId 这次调用的编号，可为 null。审批闸在计量层之外，拦下时 {@code ToolContext}
      *     里通常还没有这个键——那是顺序决定的，不是漏传
      */

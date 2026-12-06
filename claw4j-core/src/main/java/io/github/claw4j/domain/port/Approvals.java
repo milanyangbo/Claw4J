@@ -100,8 +100,6 @@ public interface Approvals {
         /**
          * 不接受"以后都放行"的那一档：没有持久放行落点的审批都走它。
          *
-         * @param executionId 哪一轮发起的，可以为 {@code null}
-         * @param origin 来处，可以为 {@code null}
          * @param frozenPlan 冻结件，可以为 {@code null}
          */
         public Ask(String executionId, String owner, String toolName, String argsDigest, String argsText,
@@ -112,8 +110,6 @@ public interface Approvals {
         /**
          * 既没有冻结件、也不接受长期放行的那一档。
          *
-         * @param executionId 哪一轮发起的，可以为 {@code null}
-         * @param origin 来处，可以为 {@code null}
          */
         public Ask(String executionId, String owner, String toolName, String argsDigest, String argsText,
                    Origin origin) {
@@ -182,7 +178,6 @@ public interface Approvals {
      * 一条请求现在的样子（给接口与卡片渲染用）。
      *
      * @param expired 是否已过期（按库的时钟判）
-     * @param allowAlways 这条请求接不接受"以后都放行"
      */
     record Pending(String id, String executionId, String owner, String toolName, String argsSummary,
                    String status, boolean expired, Instant expiresAt, boolean allowAlways) {

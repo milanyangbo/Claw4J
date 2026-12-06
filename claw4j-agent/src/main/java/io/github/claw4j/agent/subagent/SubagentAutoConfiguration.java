@@ -203,7 +203,6 @@ public class SubagentAutoConfiguration {
      * "先派一个子 Agent 再让它调"就是绕过审批的那条路。闸只对 {@code approvals} 里列出的工具生效，
      * 而 exec 自己那一层闸在工具内部，两处不重叠。
      *
-     * @param meterRegistry 指标登记表，可为空
      * @param approvals 审批，可为 {@code null}（没有就不套闸）
      * @param required 要人批的名单，不可为 {@code null}（没有就是空）
      * @return 子 Agent 的可用工具
@@ -226,7 +225,6 @@ public class SubagentAutoConfiguration {
      * {@code tool_call_id} 恒空（票 06 的坑：NOOP 下当前观测永远是 null）；观测给了、审计为
      * {@code null} 时编号有值却没地方写。线上那一路两个都给。
      *
-     * @param meterRegistry 指标登记表，可为空
      * @param approvals 审批，可为 {@code null}
      * @param required 要人批的名单，不可为 {@code null}
      * @param audit 审计接缝，可为 {@code null}（不记账）

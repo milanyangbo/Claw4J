@@ -136,7 +136,6 @@ public interface AuditQuery {
      * @param toolName 工具名，运行类事件为 null
      * @param argsDigest 参数指纹，运行类事件为 null。扩展字段，不进读接口
      * @param approvalId 放行这次调用的审批编号。同样是扩展字段，不进读接口
-     * @param at 发生时刻
      * @param message 消息专有的那一组；运行与工具事件为 null
      */
     record Row(long seq, int schemaVersion, String eventId, int sourceSequence, String eventType,

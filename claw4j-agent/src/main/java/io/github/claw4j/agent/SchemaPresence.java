@@ -55,7 +55,6 @@ final class SchemaPresence implements InitializingBean {
      *
      * <p>抽成纯函数是为了不连库也能验——判错方向会让每个没跑迁移的部署都起不来。
      *
-     * @param present 库里查到的表名
      * @return 缺的表名，按 required 的顺序
      */
     static List<String> missing(Set<String> present, List<String> required) {

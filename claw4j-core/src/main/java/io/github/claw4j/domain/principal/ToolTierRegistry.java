@@ -107,7 +107,6 @@ public interface ToolTierRegistry {
      * 也要能被 {@code group:plugins} 一次点名。两件事必须同源，否则"档里看得见、
      * {@code deny: [group:plugins]} 关不掉"会在某次加工具之后悄悄出现。
      *
-     * @param profiles 它们共同的画像，通常是 {@code {CODING, MESSAGING}}
      * @return 只读的登记表
      */
     static ToolTierRegistry external(Collection<String> toolNames, ToolTier... profiles) {

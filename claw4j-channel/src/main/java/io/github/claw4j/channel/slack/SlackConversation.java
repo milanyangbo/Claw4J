@@ -56,7 +56,6 @@ public final class SlackConversation {
     /**
      * 取 {@code conversationId} 里的线程根。
      *
-     * @param conversationId 频道，或"频道|线程根"；可为 {@code null}
      * @return 竖线右边那一段；没有线程根就返回空串（空串是合法值，意思是"发顶层"）
      */
     public static String threadTsOf(String conversationId) {

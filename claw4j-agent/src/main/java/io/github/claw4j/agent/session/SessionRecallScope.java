@@ -123,7 +123,6 @@ public final class SessionRecallScope {
      *
      * @param sessionId 当前这一段；跨会话档不用它，但仍然要传——它是"你在哪个上下文里问的"，
      *                  空的话连该不该查都判断不了
-     * @param search 查询条件
      * @return 命中的事件；没命中时是空列表
      */
     public List<SessionEvent> events(String sessionId, CrossSessionEvents.Search search) {

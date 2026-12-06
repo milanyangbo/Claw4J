@@ -145,9 +145,6 @@ final class CronSchedule {
     /**
      * 解析一个字段。
      *
-     * @param spec 字段原文
-     * @param min 允许的最小值
-     * @param max 允许的最大值
      * @param name 字段名，只用于报错
      * @return 命中集合与"是否限定过"
      */

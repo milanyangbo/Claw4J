@@ -60,8 +60,6 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
     private final Supplier<String> apiKey;
 
     /**
-     * @param http HTTP 客户端
-     * @param json JSON 编解码
      * @param settings 端点、模型、超时、候选数、阈值与失败策略
      * @param apiKey 取凭据真值的入口，每次请求现取
      */
@@ -250,8 +248,6 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
      * <p>收成一个对象而不是八个参数：{@code candidates}、{@code minScore} 与 {@code failFast}
      * 挨在一起时，按位置传参一次错位就是"阈值当成了条数"，而编译照样过。
      *
-     * @param url 完整端点
-     * @param model rerank 模型名
      * @param timeout 超时
      * @param candidates 送进重排的条数，至少 1
      * @param minScore 重排分下限，{@code 0} = 不剔
@@ -271,9 +267,6 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
     /**
      * 请求体。字段名用注解钉死：端点是 OpenAI 兼容格式，snake_case 是它的契约。
      *
-     * @param model 模型名
-     * @param query 用户问题
-     * @param documents 候选正文
      * @param topN 要返回几条
      * @param returnDocuments 是否回传正文，本类固定 false
      */

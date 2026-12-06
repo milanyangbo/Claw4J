@@ -254,7 +254,6 @@ public class ScheduleStore {
      * <p>读不到库时抛出，不在这里吞：吞掉之后调用方分不出「这一轮没有到点任务」与「这张表根本读不出来」。
      * 前者是常态，后者要么该告警，要么该有人去跑迁移。
      *
-     * @param lease 认领之后占用多久
      * @return 本轮认领到的任务
          */
     public List<Due> claim(int max, Duration lease) {
@@ -324,7 +323,6 @@ public class ScheduleStore {
     /**
      * 这个人建过的定时任务，最近建的在前。
      *
-     * @param owner 归属键，与 run 的口径一致
      * @return 任务列表；读不到库时为空列表
      */
     public List<Schedule> listOf(String owner) {

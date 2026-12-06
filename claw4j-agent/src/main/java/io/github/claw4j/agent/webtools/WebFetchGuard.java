@@ -134,7 +134,6 @@ public final class WebFetchGuard implements ToolCallback {
     /**
      * 这个地址是不是"不该从 agent 里访问"的。
      *
-     * @param address 解析后的地址
      * @return 该拒绝就是 true
      */
     static boolean forbidden(InetAddress address) {

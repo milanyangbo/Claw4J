@@ -80,7 +80,6 @@ public final class SubagentDelegation implements ToolCallback {
      * 带着给定的身份跑一段——只给后台任务用（另一个线程上 {@link ThreadLocal} 是空的）。
      *
      * @param principal 提交后台任务那一刻的身份
-     * @param <T> 返回类型
      * @return {@code body} 的结果
      */
     static <T> T callAs(Principal principal, Supplier<T> body) {

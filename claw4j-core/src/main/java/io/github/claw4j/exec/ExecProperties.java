@@ -146,7 +146,6 @@ public record ExecProperties(Mode mode,
     /**
      * 只配预设的那一档，其余取默认。测试与"只想写 mode"的调用方用它，免得摆九个参数。
      *
-     * @param mode 预设
      * @param workspace 工作目录，可以为 {@code null}
      * @param allow 白名单，可以为 {@code null}
      * @return 配置对象

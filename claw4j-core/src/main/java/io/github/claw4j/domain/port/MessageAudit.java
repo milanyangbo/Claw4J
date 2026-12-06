@@ -75,9 +75,7 @@ public interface MessageAudit {
      * @param executionId 这一轮的编号，可为 null（定时任务、审批续跑没有入站那一轮）
      * @param agentId 哪个 agent 产出的，可为 null（落 unknown）
      * @param targetRef 投递目标（原文），可为 null
-     * @param reasonCode 原因码，没有时为 null
      * @param failureStage 失败发生在哪一段，没有失败时为 null
-     * @param direct 是不是私聊；null 表示不知道（落 {@code unknown}）
      */
     record Outbound(String executionId, String agentId, String channel, String chatRef, String targetRef,
                     MessageOutcome outcome, String reasonCode, String failureStage,

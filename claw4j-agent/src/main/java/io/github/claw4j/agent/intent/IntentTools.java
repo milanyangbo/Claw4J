@@ -39,9 +39,6 @@ public final class IntentTools implements ToolCallbackProvider {
         this.store = store;
     }
 
-    /**
-     * @return 只含 {@code intent} 的清单
-     */
     @Override
     public ToolCallback[] getToolCallbacks() {
         return MethodToolCallbackProvider.builder().toolObjects(this).build().getToolCallbacks();

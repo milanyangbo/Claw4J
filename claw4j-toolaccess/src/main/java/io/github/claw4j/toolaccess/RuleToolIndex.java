@@ -152,7 +152,6 @@ public final class RuleToolIndex implements ToolIndex {
      *
      * <p>名字太短的（&lt;= 2 个字符）不参与：{@code sh}、{@code fs} 这种在英文句子里到处撞。
      *
-     * @param tools 规则点名的工具
      * @return 写到其中一个就返回 true
      */
     static boolean namesTool(String query, List<String> tools) {
@@ -207,7 +206,6 @@ public final class RuleToolIndex implements ToolIndex {
      * 的 catch 变成一次空结果，与"这个词确实没有对应工具"分不开。这里直接抛，
      * 坏掉的是启动，一眼能看见。
      *
-     * @param rules 配置里的规则表
      * @return 编译好的规则，顺序不变
      * @throws IllegalStateException 某条规则的正则编译不过
      */

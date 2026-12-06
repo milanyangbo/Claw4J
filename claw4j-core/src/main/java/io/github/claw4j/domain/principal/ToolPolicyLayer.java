@@ -37,7 +37,6 @@ public record ToolPolicyLayer(String label, Set<String> allow, Set<String> deny,
     /**
      * 只有黑名单的一层。
      *
-     * @param deny 要排除的工具名
      * @return 这一层
      */
     public static ToolPolicyLayer denying(String label, Set<String> deny) {

@@ -84,8 +84,7 @@ public final class ToolDescriptionTranslator {
     }
 
     /**
-     * @param model 用哪条链翻译；{@code null} 表示不做
-     * @param jdbc 译文表；{@code null} = 只缓存在进程内
+     * 译文表；{@code null} = 只缓存在进程内
      */
     public ToolDescriptionTranslator(ChatModel model, ToolSearchProperties.ZhDescription config,
                                      JdbcTemplate jdbc) {

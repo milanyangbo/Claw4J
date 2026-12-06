@@ -80,10 +80,7 @@ public class HybridDocumentRetriever implements DocumentRetriever {
     }
 
     /**
-     * @param vector 向量那一路，不能为 null
-     * @param keyword 全文那一路，{@code hybrid.enabled=false} 时为 null
-     * @param joiner 两路融合，不能为 null
-     * @param observations 观测注册表，可为 null（按 NOOP 处理）
+     * 观测注册表，可为 null（按 NOOP 处理）
      */
     public HybridDocumentRetriever(DocumentRetriever vector, DocumentRetriever keyword,
                                    WeightedScoreJoiner joiner, ObservationRegistry observations) {
@@ -138,8 +135,6 @@ public class HybridDocumentRetriever implements DocumentRetriever {
      * trace 上这一路是空白，读起来与"这一路返回了 0 条"一模一样，而两者的下一步完全不同
      * ——前者要去看服务，后者要看召回。
      *
-     * @param retriever 这一路的检索器
-     * @param query 本次检索
      * @param lane span 上的取值（{@code vector} / {@code keyword}）
      * @param failures 失败的收集处；调用方据此决定"两路都挂"还是"一路挂了照常"
      * @param mustSucceed 只有一路时传 true：日志不能说"按空处理"，因为调用方随后就会抛

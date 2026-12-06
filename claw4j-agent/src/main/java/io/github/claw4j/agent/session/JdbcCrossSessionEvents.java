@@ -81,7 +81,7 @@ public final class JdbcCrossSessionEvents implements CrossSessionEvents {
     private final String select;
 
     /**
-     * @param schema 会话 schema 名；空表示用 {@link SessionSchema} 的默认值
+     * 会话 schema 名；空表示用 {@link SessionSchema} 的默认值
      */
     public JdbcCrossSessionEvents(JdbcTemplate jdbc, String schema) {
         this.jdbc = jdbc;

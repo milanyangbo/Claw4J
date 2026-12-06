@@ -26,7 +26,6 @@ public final class SessionSchema {
     /**
      * 在 JDBC URL 上追加 {@code currentSchema} 参数。
      *
-     * @param url 主库的 JDBC URL
      * @return 带 {@code currentSchema} 的 URL
      * @throws IllegalArgumentException schema 为空或带空白时。拼进 URL 的空参数不会报错，
      *                                  它只是让会话表悄悄落到 public——那正是这段代码要防的事

@@ -13,7 +13,6 @@ import java.util.Objects;
  * 报错要能指出是哪一份，否则"少了一条规矩"这件事只能靠逐份文件比对 — 而那正是没人会做的事。
  *
  * @param source 出处：文件路径或人设里的绝对路径，只用于排错
- * @param text 这一段的正文
  */
 public record PromptSection(String source, String text) {
 

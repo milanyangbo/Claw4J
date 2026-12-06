@@ -78,7 +78,6 @@ public class HybridToolIndex implements ToolIndex {
      *
      * <p>这是唯一的入口，因为"谁包在里面"直接决定收窄对不对，不该留给调用方摆。
      *
-     * @param categories 分组规则
      * @param keyword 关键字索引（未分组）
      * @param vector 向量索引（未分组）
      * @param keywordWeight 关键字占多少；0 = 纯向量，1 = 纯关键字（= 现状，用于对照）
@@ -159,9 +158,6 @@ public class HybridToolIndex implements ToolIndex {
         return this.keyword;
     }
 
-    /**
-     * @return 向量那一路（已分组）
-     */
     public ToolIndex vectorWing() {
         return this.vector;
     }

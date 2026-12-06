@@ -48,9 +48,6 @@ public final class GenerationRefs {
         BY_EXECUTION.put(executionId, new Ref(traceId, spanId, now));
     }
 
-    /**
-     * @return 这对标识；没有（观测关着、或已过期）时为 null
-     */
     public static Ref of(String executionId) {
         return executionId == null ? null : BY_EXECUTION.get(executionId);
     }

@@ -29,7 +29,7 @@ public final class ModelRoles {
     private final Map<ModelRole, ChatModel> byRole;
 
     /**
-     * @param byRole 每个角色对应的模型；main 必须有
+     * 每个角色对应的模型；main 必须有
      */
     public ModelRoles(Map<ModelRole, ChatModel> byRole) {
         if (!byRole.containsKey(ModelRole.main)) {

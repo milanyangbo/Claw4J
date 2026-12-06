@@ -19,7 +19,7 @@ public final class JdbcSessionAdmin implements SessionAdmin {
     private final SessionRepository repository;
 
     /**
-     * @param repository 会话仓储（框架的，装配的是 JDBC 实现）
+     * 会话仓储（框架的，装配的是 JDBC 实现）
      */
     public JdbcSessionAdmin(SessionRepository repository) {
         this.repository = Objects.requireNonNull(repository, "repository");

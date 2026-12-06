@@ -27,7 +27,6 @@ import java.util.UUID;
  * @param toolCallId 模型侧的调用编号，落库是 {@code sha256:<64 hex>}：原值进账本前哈希
  * @param toolName 工具名；运行类事件为空
  * @param argsDigest 参数指纹；运行类事件为空
- * @param approvalId 放行这次调用的审批编号；没有审批时为空
  * @param sourceId 来源键：同一件事的多次投递共用它；与 {@code sourceSequence} 组成唯一键
  * @param sourceSequence 来源内序号：1 = started，2 = finished
  * @param message 消息专有的那一组（方向、结果、假名引用）；运行与工具事件为空
@@ -292,7 +291,6 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
      * 这条行既能落下去，也不会污染任何一次真实运行的查询。
      *
      * @param scope 这次变更发生在哪段会话、谁改的
-     * @param to 改之后的档
      * @param until 到什么时候自动失效；为 null 表示这段配置没有到期（{@code ttl} 被关掉）
      * @return 一条变更事件
      */

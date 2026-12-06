@@ -101,8 +101,6 @@ public final class ElevatedCommand {
      * 而"没改"与"改成了 off"在字符串上分不开。
      *
      * @param invocation 命令
-     * @param elevations 状态
-     * @param principal 发起人
      * @return 结果；{@code changed()} 为真才是一次切换
      */
     public static Result execute(Invocation invocation, Elevations elevations, Principal principal,

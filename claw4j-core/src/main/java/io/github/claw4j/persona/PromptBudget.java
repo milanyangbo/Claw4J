@@ -32,7 +32,7 @@ public final class PromptBudget {
     private final int totalMax;
 
     /**
-     * @param partMax 单段上限
+     * 单段上限
      */
     public PromptBudget(int partMax, int totalMax) {
         if (partMax <= 0 || totalMax <= 0) {
@@ -99,9 +99,6 @@ public final class PromptBudget {
      */
     public record Result(PromptParts parts, int original, int fitted) {
 
-        /**
-         * @return 是否发生了截断
-         */
         public boolean truncated() {
             return fitted < original;
         }

@@ -256,7 +256,6 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     private final Supplier<PromptArchive> archive;
 
     /**
-     * @param tracer 桥接出来的 tracer
      * @param meters 指标注册表，可为 null
      * @param captureContent 是否记录提示词 / 思维链 / 工具内容
      * @param langfuse 是否额外写 {@code langfuse.*} 那一套键
@@ -448,7 +447,6 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      * 按 span 名补 Langfuse 类型：RAG 检索是 {@code retriever}，MCP 调用是 {@code tool}。这两类不走 Spring AI
      * 的 observation，只能按名字前缀认；不认的话在 Langfuse 里都是普通 span。
      *
-     * @param span 当前 span
      */
     private static void tagTypeByName(Observation.Context context, Span span) {
         String name = context.getName();
@@ -736,7 +734,6 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      * 而写一个编出来的时刻比空着更坏。
      *
      * @param context 观察上下文（取 {@link #EXECUTION_KEY}）
-     * @param span 这一条 generation 的 span
      */
     private void tagCompletionStart(Observation.Context context, Span span) {
         if (!langfuse || !(context.get(EXECUTION_KEY) instanceof String executionId)) {
@@ -759,7 +756,6 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      * 采样率一调低、或者只想看 Grafana，成本就整片消失——而同一份 token 走的是 Counter，
      * 那种场景下还在。
      *
-     * @param span 这一段 span
      */
     private void recordCost(ChatModelObservationContext model, Span span) {
         Usage usage = usageOf(model);
@@ -802,7 +798,6 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     /**
      * 标准要求的标签。
      *
-     * @param model 模型名
      * @param withModality 带不带 {@code gen_ai.token.modality}；直方图不按模态拆
      * @return 成对的 key/value
      */
@@ -907,7 +902,6 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      * 的判断搭一套 OTel tracer 夹具）。
      *
      * @param context 当前 observation 上下文（编号从里面取）
-     * @param full 整份提示词
      */
     void archiveForReplay(Observation.Context context, String full) {
         if (full == null || full.length() <= MAX_CHARS) {

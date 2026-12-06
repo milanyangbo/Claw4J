@@ -39,8 +39,7 @@ public final class JdbcProgressCards implements ProgressCards {
     private final ObjectMapper json = JsonMapper.builder().build();
 
     /**
-     * @param jdbc 主连接池
-     * @param schema 会话 schema 名；表名靠 {@link SessionSchema#qualifier(String)} 拼，不写死
+     * 会话 schema 名；表名靠 {@link SessionSchema#qualifier(String)} 拼，不写死
      */
     public JdbcProgressCards(JdbcTemplate jdbc, String schema) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");

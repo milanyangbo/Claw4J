@@ -20,7 +20,7 @@ public final class SlackPrincipalResolver implements Function<String, Optional<P
     private final SlackProperties slack;
 
     /**
-     * @param slack 本通道的登记表（{@code users} 白名单）
+     * 本通道的登记表（{@code users} 白名单）
      */
     public SlackPrincipalResolver(SlackProperties slack) {
         this.slack = slack;

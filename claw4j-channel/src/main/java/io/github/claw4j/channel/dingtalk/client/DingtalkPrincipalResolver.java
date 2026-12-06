@@ -20,7 +20,7 @@ public final class DingtalkPrincipalResolver implements Function<String, Optiona
     private final DingtalkProperties dingtalk;
 
     /**
-     * @param dingtalk 本通道的登记表（{@code users} 白名单）
+     * 本通道的登记表（{@code users} 白名单）
      */
     public DingtalkPrincipalResolver(DingtalkProperties dingtalk) {
         this.dingtalk = dingtalk;

@@ -119,7 +119,6 @@ public class JdbcExecAllowlist {
      * {@code resolveExecApprovalAllowedDecisions}，它在"本次只能一次性持久化"时也只返回
      * {@code allow-once} 与 {@code deny}。
      *
-     * @param plan 冻结件，可以为 {@code null}
      * @return 每段都能取到可执行名时为 {@code true}
      */
     static boolean remembers(FrozenPlan plan) {

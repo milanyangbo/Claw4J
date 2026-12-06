@@ -80,7 +80,6 @@ public final class ToolPolicyAssembler {
     /**
      * 带沙箱层的一版。
      *
-     * @param config 工具策略配置
      * @param context 本轮上下文；{@code sandboxed} 为真时第 9 层才生效
      * @param sandboxTools 沙箱会话的三张表；null 按全空
      * @param mcpToolNames MCP 那批工具的名字，供 {@code bundle-mcp} 展开
@@ -212,7 +211,6 @@ public final class ToolPolicyAssembler {
      * 工具是额外闸门"）——外部工具的副作用在沙箱里更难观察，所以默认关、要开显式写。
      *
      * @param ctx 本轮上下文，只有 {@code sandboxed} 为真时才建层
-     * @param tools 沙箱工具配置
      * @return 这一层；不需要时返回 {@code null}
      */
     private static ToolPolicyLayer sandboxLayer(ToolPolicyContext ctx, SandboxProperties.Tools tools,

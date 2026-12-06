@@ -67,7 +67,6 @@ public class HttpChatChannel implements ChatChannel {
     }
 
     /**
-     * @param agentPort 真正干活的 agent
      * @param streamExecutor 流式专用线程池（阻塞调用，不能占 Tomcat 线程）
      * @param messageAudit 消息审计，可为 {@link MessageAudit#NONE}
      * @param observations 观测注册表；用来把 HTTP 那条 span 带进业务线程

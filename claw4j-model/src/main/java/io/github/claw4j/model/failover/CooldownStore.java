@@ -68,7 +68,7 @@ public final class CooldownStore {
     }
 
     /**
-     * @param clock 时钟（测试用固定时钟）
+     * 时钟（测试用固定时钟）
      */
     public CooldownStore(Clock clock) {
         this.clock = clock;

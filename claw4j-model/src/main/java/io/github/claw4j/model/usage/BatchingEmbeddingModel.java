@@ -43,9 +43,6 @@ public class BatchingEmbeddingModel implements EmbeddingModel {
 
     private final EmbeddingModel delegate;
 
-    /**
-     * @throws IllegalArgumentException 传入 {@code null}
-     */
     public BatchingEmbeddingModel(EmbeddingModel delegate) {
         if (delegate == null) {
             throw new IllegalArgumentException("要包一个真模型：没有 delegate 就没有向量");

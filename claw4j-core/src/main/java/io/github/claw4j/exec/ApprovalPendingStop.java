@@ -98,7 +98,6 @@ public final class ApprovalPendingStop extends ToolCallConfirmationRequiredExcep
      *
      * <p>「不要再发这条命令」写成无条件是安全的：批准即执行，前后不再冲突。
      *
-     * @param approvalId 审批编号，可以为 null
      * @return 面向用户的文本
      */
     public static String text(String approvalId) {

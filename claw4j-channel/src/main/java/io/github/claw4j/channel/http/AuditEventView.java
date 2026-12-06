@@ -25,7 +25,6 @@ import io.github.claw4j.domain.port.AuditQuery;
  * @param conversationKind direct / group / channel / unknown
  * @param deliveryKind text / media / other
  * @param failureStage queue / platform_send / unknown
- * @param durationMs 处理耗时
  * @param redaction 恒为 {@code metadata_only}
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)

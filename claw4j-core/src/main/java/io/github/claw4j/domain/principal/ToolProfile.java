@@ -50,8 +50,6 @@ public record ToolProfile(ToolTier profile, Set<String> allow, Set<String> deny,
     /**
      * 不带 {@code alsoAllow} 的构造：它默认空。
      *
-     * @param allow 白名单
-     * @param deny 黑名单
      */
     public ToolProfile(ToolTier profile, Set<String> allow, Set<String> deny) {
         this(profile, allow, deny, Set.of());

@@ -39,8 +39,7 @@ public final class JdbcStandingIntents implements StandingIntents {
     private final JdbcTemplate jdbc;
 
     /**
-     * @param jdbc 主连接池
-     * @param schema 会话 schema 名（与进度卡同一个来源）
+     * 会话 schema 名（与进度卡同一个来源）
      */
     public JdbcStandingIntents(JdbcTemplate jdbc, String schema) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");

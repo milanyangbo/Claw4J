@@ -56,8 +56,6 @@ public class ConversationDelivery {
     /**
      * 带上消息审计的那一份。
      *
-     * @param deliveries 各通道的推送实现，为 null 时按空处理
-     * @param registry 指标注册表，为 null 时不记指标
      * @param messageAudit 消息审计，null 时按空实现
      */
     public ConversationDelivery(List<OutboundDelivery> deliveries, MeterRegistry registry,

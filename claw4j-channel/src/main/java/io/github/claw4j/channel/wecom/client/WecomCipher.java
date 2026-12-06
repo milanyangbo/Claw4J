@@ -92,7 +92,6 @@ public class WecomCipher {
      * 逐字节的时间差能反推出前缀，这是签名比对的经典写法。
      *
      * @param signature 平台带来的 {@code msg_signature}
-     * @param timestamp 平台带来的时间戳
      * @return 四个值齐全且签名一致时为 {@code true}
      */
     public boolean verify(String signature, String timestamp, String nonce, String encrypted) {

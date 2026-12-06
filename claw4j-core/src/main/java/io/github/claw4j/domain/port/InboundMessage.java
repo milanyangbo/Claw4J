@@ -46,11 +46,6 @@ public record InboundMessage(Principal principal,
     /**
      * 带上通知策略，会话与段按通道派生。
      *
-     * @param principal 发起者
-     * @param chatId 通道侧的会话标识
-     * @param text 用户说的话
-     * @param receivedAt 通道收到消息的时间
-     * @param eventId 通道侧的事件标识
      * @param channel 通道标识，可以为 {@code null}
      * @param notifyPolicy 通知策略；null 取 {@link NotifyPolicy#DEFAULT}
      */
@@ -62,11 +57,6 @@ public record InboundMessage(Principal principal,
     /**
      * 用默认通知策略，会话与段按通道派生。
      *
-     * @param principal 发起者
-     * @param chatId 通道侧的会话标识
-     * @param text 用户说的话
-     * @param receivedAt 通道收到消息的时间
-     * @param eventId 通道侧的事件标识
      * @param channel 通道标识，可以为 {@code null}
      */
     public InboundMessage(Principal principal, String chatId, String text, Instant receivedAt,
@@ -77,11 +67,6 @@ public record InboundMessage(Principal principal,
     /**
      * 不带通道标识与通知策略。
      *
-     * @param principal 发起者
-     * @param chatId 通道侧的会话标识
-     * @param text 用户说的话
-     * @param receivedAt 通道收到消息的时间
-     * @param eventId 通道侧的事件标识
      */
     public InboundMessage(Principal principal, String chatId, String text, Instant receivedAt, String eventId) {
         this(principal, chatId, text, receivedAt, eventId, null, NotifyPolicy.DEFAULT, null, null, true);
@@ -90,8 +75,6 @@ public record InboundMessage(Principal principal,
     /**
      * 只带最小字段的构造，收到时间取当前时刻。
      *
-     * @param chatId 通道侧的会话标识
-     * @param text 用户说的话
      */
     public InboundMessage(Principal principal, String chatId, String text) {
         this(principal, chatId, text, Instant.now(), null, null, NotifyPolicy.DEFAULT, null, null, true);

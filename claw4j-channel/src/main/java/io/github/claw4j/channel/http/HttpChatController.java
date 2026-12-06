@@ -100,7 +100,6 @@ public class HttpChatController {
      * 照着 {@code AgentPort} 契约实现的下一个通道必然踩坑。客户端消失要切断上游：超时或断开时
      * {@code cancel(true)} 中断模型调用，中断能生效的前提写在 {@code AgentPort#stream} 的契约里。
      *
-     * @param user 请求头里的用户标识，允许缺失（缺失即 401）
      * @return 已挂上超时与取消回调的 emitter
      */
     @PostMapping(path = "/stream", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -165,7 +164,6 @@ public class HttpChatController {
      * <p>抽成方法而不是写三行，是因为这个判断错了没有任何报错：连接断得干干净净，日志里一行
      * 错误都没有，只是这一轮的结论永远不出现。得有用例能钉住它。
      *
-     * @param agent 这一轮的任务
      */
     static void bindLifecycle(SseEmitter emitter, CompletableFuture<Void> agent) {
         emitter.onTimeout(() -> agent.cancel(true));
@@ -371,7 +369,6 @@ public class HttpChatController {
      * 一个正在等答案的问题。不带宽的 {@code creator}：客户端不需要知道是谁在问，
      * 它自己就是那个人。
      *
-     * @param multiSelect 能不能多选
      */
     public record PendingQuestion(String header, String question, List<QuestionGate.Option> options,
                                   boolean multiSelect) {

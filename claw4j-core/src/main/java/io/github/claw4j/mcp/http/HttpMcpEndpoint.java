@@ -63,7 +63,6 @@ public final class HttpMcpEndpoint {
 
     /**
      * @param name server 名，只用于日志与报错
-     * @param baseUri base URI
      * @param path 路径；留空用 SDK 默认（{@code /mcp} / {@code /sse}）
      * @param secrets 句柄的解析器，只在写 header 时被用到
      * @param sse true 走旧版 SSE，false 走 Streamable HTTP

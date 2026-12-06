@@ -12,7 +12,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * <p>条件只剩一条：配了通义那家的 key（DeepSeek 没有 embedding 接口）。关掉缓存之后这个 bean
  * 还在，但没人调它——它是懒的，第一次 {@code embed} 才发请求。
  *
- * @param model 向量模型名
  * @param dimensions 维度，必须与两张表的 {@code vector(1024)} 一致；改它要同时改两个迁移
  */
 @ConfigurationProperties("claw4j.model.embedding")

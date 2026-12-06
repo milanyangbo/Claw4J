@@ -55,8 +55,6 @@ public class JdbcReadOnlySqlExecutor implements ReadOnlySqlExecutor {
     /**
      * 指定行数上限与语句超时。
      *
-     * @param jdbc 查询用的客户端，连接来自同一个池
-     * @param transactionManager 事务管理器，只读标记挂在它开的事务上
      * @param maxRows 返回给模型的最大行数；内部多取一行用来判断截断
      * @param statementTimeout 单条语句的超时
      */

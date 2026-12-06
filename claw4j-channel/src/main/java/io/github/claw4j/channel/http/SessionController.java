@@ -189,7 +189,6 @@ public class SessionController {
      * 侧边栏一行。
      *
      * @param id 会话 id（打开逐轮时原样带回路径里）
-     * @param createdAt 建的时候
      * @param lastActivityAt 最后一条消息的时刻；一条消息都没有时等于 {@code createdAt}
      * @param title 显示名：首条用户消息截断 40 字，没有消息时是"新对话"
      */
@@ -215,7 +214,6 @@ public class SessionController {
     /**
      * 一条会话里的这些轮。
      *
-     * @param createdAt 建的时候
      * @param hasMore 更早的还有没有（这一版不给"往前翻"的参数，先让人知道有）
      * @param turns 从早到晚；窗口按轮补齐，所以条数可能比 {@code limit} 多
      */
@@ -230,7 +228,6 @@ public class SessionController {
     /**
      * 一轮。
      *
-     * @param at 说的时刻
      * @param role {@code user} / {@code assistant}
      * @param text 正文；带工具调用的那一轮可能只有工具名，正文为空
      */

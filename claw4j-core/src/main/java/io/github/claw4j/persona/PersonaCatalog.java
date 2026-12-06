@@ -104,7 +104,6 @@ public final class PersonaCatalog {
      * <p>它存在是为了让"没配目录"这条路径与"配了目录"走同一套拼装逻辑：两条路各写一份提示词
      * 拼装，早晚会有一条漏掉时间上下文。
      *
-     * @param persona 现成的人设
      * @return 只含这一份人设的目录内容
      */
     public static Catalog single(Persona persona, List<PromptSection> sections, List<GlossarySection> glossary) {

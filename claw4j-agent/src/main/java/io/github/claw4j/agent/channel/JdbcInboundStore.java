@@ -156,7 +156,6 @@ public class JdbcInboundStore implements InboundStore {
     /**
      * 入队；重复投递时回报"它是哪一种重复"。
      *
-     * @param event 入站事件
      * @return 入队结果，重复时是四种 DUPLICATE_* 之一
      */
     @Override
@@ -187,7 +186,6 @@ public class JdbcInboundStore implements InboundStore {
     /**
      * 认领最早的一条待处理事件，跳过正在跑的车道。
      *
-     * @param queueName 队列名
      * @param blockedLanes 正在跑的车道，这些车道的事件本轮不挑
      * @param claimOwner 认领人，写进 {@code claim_owner} 供排障
      * @return 认领到的事件与令牌；没有可挑的时为 {@link Optional#empty()}

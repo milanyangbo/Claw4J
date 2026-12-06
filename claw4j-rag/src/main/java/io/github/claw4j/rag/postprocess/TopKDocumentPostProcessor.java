@@ -27,7 +27,7 @@ public class TopKDocumentPostProcessor implements DocumentPostProcessor {
     private final int topK;
 
     /**
-     * @param topK 保留几段，必须为正
+     * 保留几段，必须为正
      */
     public TopKDocumentPostProcessor(int topK) {
         if (topK <= 0) {
@@ -40,7 +40,6 @@ public class TopKDocumentPostProcessor implements DocumentPostProcessor {
      * 保住前 {@code topK} 条，其余丢掉。不重排、不合并：顺序是上游（融合 + 重排）的事，
      * 这里再动一次就等于有两个排序规则。
      *
-     * @param query 本次查询
      * @return 前 {@code topK} 条
      */
     @Override

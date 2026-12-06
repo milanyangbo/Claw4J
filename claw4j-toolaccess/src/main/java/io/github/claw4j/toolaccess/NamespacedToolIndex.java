@@ -37,10 +37,6 @@ public class NamespacedToolIndex implements ToolIndex {
     /** 每个会话这一轮有哪些工具、各属于哪组。会话之间工具集可以不同（档位、人设），不能共用一份。 */
     private final Map<String, Map<String, String>> bySession = new ConcurrentHashMap<>();
 
-    /**
-     * @param delegate 真正检索的那一档
-     * @param categories 分组规则
-     */
     public NamespacedToolIndex(ToolIndex delegate, ToolCategories categories) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         this.categories = Objects.requireNonNull(categories, "categories");

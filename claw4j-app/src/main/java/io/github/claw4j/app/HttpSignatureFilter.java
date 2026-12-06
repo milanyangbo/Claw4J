@@ -127,11 +127,9 @@ public class HttpSignatureFilter extends OncePerRequestFilter {
     /**
      * 算一遍签名。
      *
-     * @param method HTTP 方法
      * @param path 请求路径（含 context path）
      * @param timestamp 时间戳原串（进串的是原值，不是解析后的数）
      * @param user 用户标识原值，缺失为空串
-     * @param body 原始报文
      * @return Base64 的签名
      */
     String sign(String method, String path, String timestamp, String user, byte[] body) {

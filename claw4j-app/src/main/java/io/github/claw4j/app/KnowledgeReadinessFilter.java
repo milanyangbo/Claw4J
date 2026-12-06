@@ -103,7 +103,6 @@ public class KnowledgeReadinessFilter extends OncePerRequestFilter {
      * <p>中断按"没等到"处理并把中断标志还回去：客户端断开会中断这条线程，
      * 那不是我们的失败，但也不该继续处理这个请求。
      *
-     * @param index 同步状态
      * @return 落定返回 true
      */
     private boolean await(KnowledgeIndexState index, RagProperties config) {
@@ -123,7 +122,6 @@ public class KnowledgeReadinessFilter extends OncePerRequestFilter {
      * 与健康检查的口径一致。
      *
      * @param request 请求，只用来记日志
-     * @param index 同步状态
      */
     private void reject(HttpServletRequest request, HttpServletResponse response,
                         KnowledgeIndexState index) throws java.io.IOException {

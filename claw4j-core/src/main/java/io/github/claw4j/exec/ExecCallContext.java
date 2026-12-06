@@ -16,11 +16,6 @@ import io.github.claw4j.domain.principal.Principal;
  * <p>取不到时不退回任何默认身份：没有身份的调用一律由端口拒绝。给默认值会让「上下文没接上」表现成
  * 「某个人批过」，而那个人根本不存在。
  *
- * @param sessionKey 这一轮属于哪段对话，可以为 null
- * @param channel 卡片往哪个通道发，可以为 null
- * @param chatRef 通道内的会话地址，可以为 null
- * @param executionId 这一轮是哪一轮，可以为 null
- * @param elevation 这一段会话的提权档，null 按不提权
  * @param toolName 这一次调的工具名，可为 null；审批行据此记录
  * @param argsJson 模型给的参数原文，可以为 null；审批行要拿它与审批编号按参数指纹配对
  * @param approvedBy 替哪条批准执行的，可为 null；有值就不再问一次审批
@@ -71,8 +66,6 @@ public record ExecCallContext(Principal principal, String sessionKey, String cha
      * {@code set} 一个上下文再断言，验的就不是生产路径。
      *
      * @param context 这一次的上下文，可以为 {@code null}（这一次不绑）
-     * @param body 要跑的那段调用
-     * @param <T> 返回类型
      * @return body 的返回值
      */
     public static <T> T with(ExecCallContext context, java.util.function.Supplier<T> body) {

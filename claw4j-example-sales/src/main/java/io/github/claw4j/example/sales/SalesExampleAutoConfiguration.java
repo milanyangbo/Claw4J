@@ -128,7 +128,6 @@ public class SalesExampleAutoConfiguration {
      * 同 {@link #exposed(SalesProperties)}，但按给定的工具名问。两个工具各有各的过滤结论，
      * 用一个布尔值代表全部会把"只关了 querySales"变成"两个都还在"。
      *
-     * @param toolName 工具名
      * @return 这个工具在不在
      */
     private static boolean exposed(SalesProperties properties, String toolName) {

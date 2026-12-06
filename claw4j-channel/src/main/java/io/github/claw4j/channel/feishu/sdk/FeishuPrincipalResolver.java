@@ -18,7 +18,7 @@ public final class FeishuPrincipalResolver implements Function<String, Optional<
     private final FeishuChannelProperties feishu;
 
     /**
-     * @param feishu 本通道的登记表（{@code users} 白名单）
+     * 本通道的登记表（{@code users} 白名单）
      */
     public FeishuPrincipalResolver(FeishuChannelProperties feishu) {
         this.feishu = feishu;

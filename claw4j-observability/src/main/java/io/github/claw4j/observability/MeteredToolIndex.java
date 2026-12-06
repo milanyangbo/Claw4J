@@ -51,7 +51,7 @@ public class MeteredToolIndex implements ToolIndex {
     private final MeterRegistry registry;
 
     /**
-     * @param registry 指标注册表；为 {@code null} 表示没装 actuator，照常转发只是不记
+     * 指标注册表；为 {@code null} 表示没装 actuator，照常转发只是不记
      */
     public MeteredToolIndex(ToolIndex delegate, MeterRegistry registry) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");

@@ -37,7 +37,6 @@ public interface StandingIntents {
     /**
      * 显式取消。
      *
-     * @param id 意图编号
      * @return 是否改动了行
      */
     boolean cancel(String owner, String id);
@@ -45,10 +44,8 @@ public interface StandingIntents {
     /**
      * 这一轮可以参与匹配的候选。
      *
-     * @param owner 归属人
      * @param channel 这一轮的频道，可为 null
      * @param sender 这一轮的发送者，可为 null
-     * @param now 现在
      * @param limit 上限（它的口径是 256）
      * @param fullTextQuery 全文召回的查询串，null 表示不过滤（含 CJK 的原话走这一档）
      * @return 候选，按创建时间升序
@@ -59,7 +56,6 @@ public interface StandingIntents {
     /**
      * 记一次触发：复查作用域之外的一切（状态、过期、冷却、预算）后 {@code fire_count + 1}。
      *
-     * @param id 意图编号
      * @return 真的记上了才 true；冷却中、用完了、过期了都是 false
      */
     boolean fire(String id, Instant now);
@@ -67,12 +63,9 @@ public interface StandingIntents {
     /**
      * 新建参数。
      *
-     * @param owner 归属人
      * @param description 命中时提醒什么
      * @param channelScope 作用频道，null 表示任意
      * @param senderScope 作用发送者，null 表示任意
-     * @param creatorSender 谁建的
-     * @param expiresAt 到期时刻
      * @param maxFires 最多触发几次
      */
     record New(String owner, String description, String triggerKeywords, String channelScope,

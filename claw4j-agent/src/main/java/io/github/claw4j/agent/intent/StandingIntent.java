@@ -11,13 +11,7 @@ import java.util.Locale;
  * @param description 命中时提醒什么
  * @param channelScope 作用频道；null 表示任意
  * @param senderScope 作用发送者；null 表示任意
- * @param creatorSender 谁建的
- * @param status 六态
- * @param expiresAt 到期时刻
  * @param maxFires 最多触发几次
- * @param fireCount 已经触发几次
- * @param lastFiredAt 上一次触发的时刻
- * @param createdAt 创建时刻
  * @param sourceSessionId 出处；只是记录，不参与作用域判定
  */
 public record StandingIntent(String id, String owner, String description, String triggerKeywords,
@@ -42,31 +36,19 @@ public record StandingIntent(String id, String owner, String description, String
         /** 过期。 */
         EXPIRED;
 
-        /**
-         * @return 库里存的小写形式
-         */
         public String id() {
             return name().toLowerCase(Locale.ROOT);
         }
 
-        /**
-         * @return 对应状态
-         */
         public static Status of(String raw) {
             return Status.valueOf(raw.strip().toUpperCase(Locale.ROOT));
         }
     }
 
-    /**
-     * @return 是否已过期
-     */
     public boolean expiredAt(Instant now) {
         return !expiresAt.isAfter(now);
     }
 
-    /**
-     * @return 是否还在冷却里
-     */
     public boolean coolingDown(Instant now) {
         return lastFiredAt != null && lastFiredAt.plusSeconds(cooldownSeconds).isAfter(now);
     }

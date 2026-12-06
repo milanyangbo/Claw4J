@@ -52,7 +52,6 @@ public interface ExecApprovalPort {
     /**
      * 待批的一条命令。
      *
-     * @param command 模型的原始命令
      * @param cwd 它将在哪个目录里跑
      * @param reason 为什么要问（给人看的理由，不是判定依据）
      */

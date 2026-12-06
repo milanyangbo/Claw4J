@@ -57,7 +57,6 @@ class StreamTimeoutCheck implements InitializingBean {
      * 而得有一个用例钉住它。
      *
      * @param streamTimeout {@code claw4j.channel.http.stream-timeout}；null 表示没开，不判
-     * @param askEnabled 提问工具装没装
      * @throws IllegalStateException 连接比等人的时间还短
      */
     static void verify(Duration streamTimeout, boolean askEnabled, int askTimeoutSeconds) {

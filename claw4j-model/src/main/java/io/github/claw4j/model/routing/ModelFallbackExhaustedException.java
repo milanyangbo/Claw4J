@@ -36,10 +36,7 @@ public class ModelFallbackExhaustedException extends RuntimeException {
     }
 
     /**
-     * @param message 可读摘要
-     * @param attempts 每一跳
-     * @param soonestRecovery 最早恢复时刻，没有时传 null
-     * @param cause 最后一个真实异常
+     * 最早恢复时刻，没有时传 null
      */
     public ModelFallbackExhaustedException(String message, List<Attempt> attempts,
                                            Instant soonestRecovery, Throwable cause) {

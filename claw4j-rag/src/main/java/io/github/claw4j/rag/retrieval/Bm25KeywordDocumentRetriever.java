@@ -67,8 +67,7 @@ public class Bm25KeywordDocumentRetriever implements DocumentRetriever {
     private final int candidates;
 
     /**
-     * @param jdbc JDBC 句柄
-     * @param candidates 候选上限，交给 SQL 的 {@code limit}
+     * 候选上限，交给 SQL 的 {@code limit}
      */
     public Bm25KeywordDocumentRetriever(JdbcTemplate jdbc, String sourceKind, int candidates) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");

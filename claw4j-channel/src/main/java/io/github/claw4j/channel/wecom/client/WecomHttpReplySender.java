@@ -153,7 +153,6 @@ class WecomHttpReplySender implements WecomReplySender {
         return value;
     }
 
-    /** @return 平台返回的 errcode／errmsg；{@code 0} 是成功 */
     private Result post(String accessToken, String userId, String text) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("touser", userId);

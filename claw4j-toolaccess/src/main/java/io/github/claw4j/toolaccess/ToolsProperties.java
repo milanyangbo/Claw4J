@@ -93,8 +93,6 @@ public record ToolsProperties(ToolTier profile,
      * 一层策略的配置：画像可选（只有按模型那一层用它），三张表的含义与全局一致。
      *
      * @param profile 这一层换成哪个画像；{@code null} 表示不换
-     * @param allow 白名单
-     * @param deny 黑名单
      */
     public record PolicyRule(ToolTier profile, List<String> allow, List<String> deny, List<String> alsoAllow) {
 
@@ -112,7 +110,6 @@ public record ToolsProperties(ToolTier profile,
      * {@code ToolPolicyAssembler}），配置只负责在上面加自己的收窄。
      *
      * @param allow 白名单；空表示不加这一层
-     * @param deny 黑名单
      */
     public record SubagentTools(List<String> allow, List<String> deny) {
 

@@ -67,7 +67,7 @@ public final class PrincipalMemoryAdvisor implements BaseAdvisor {
     private final Map<String, AutoMemoryToolsAdvisor> advisors = new ConcurrentHashMap<>();
 
     /**
-     * @param root 记忆根目录，每个人在它下面一个子目录
+     * 记忆根目录，每个人在它下面一个子目录
      */
     public PrincipalMemoryAdvisor(Path root) {
         this.root = Objects.requireNonNull(root, "root").toAbsolutePath().normalize();
@@ -114,7 +114,6 @@ public final class PrincipalMemoryAdvisor implements BaseAdvisor {
      * {@code systemMessage.mutate().text(newSystemText)}），所以必须把现有正文自己拼回来。少拼这一下，人设与
      * 记忆说明会被整段覆盖，模型拿到的是一个只剩索引的系统提示。
      *
-     * @param request 已经过库那份处理过的请求
      * @return 带上索引的请求
      */
     private ChatClientRequest withIndex(ChatClientRequest request, Path directory) {

@@ -73,7 +73,6 @@ public interface SessionQuery {
     /**
      * 侧边栏的一行。
      *
-     * @param createdAt 建的时候
      * @param lastActivityAt 最后一条事件的时刻；没有事件时等于 {@code createdAt}
      * @param title 显示名：首条用户消息截断，没有消息时是"新对话"
      */
@@ -83,8 +82,6 @@ public interface SessionQuery {
     /**
      * 一条会话的逐轮。
      *
-     * @param createdAt 建的时候
-     * @param hasMore 后面还有没有
      */
     record Conversation(String id, Instant createdAt, List<Turn> turns, boolean hasMore) {
     }
@@ -92,7 +89,6 @@ public interface SessionQuery {
     /**
      * 一轮。
      *
-     * @param at 说的时刻
      * @param role {@code user} / {@code assistant} / {@code tool} / {@code system}
      * @param text 正文；工具轮可能为空（那是"调了什么"，不在这一列）
      */

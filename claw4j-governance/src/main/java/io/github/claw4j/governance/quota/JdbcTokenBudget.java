@@ -70,15 +70,14 @@ public final class JdbcTokenBudget implements TokenBudget {
     private final Clock clock;
 
     /**
-     * @param properties 上限、时区与换窗口的小时，必填
+     * 上限、时区与换窗口的小时，必填
      */
     public JdbcTokenBudget(JdbcTemplate jdbc, QuotaProperties properties) {
         this(jdbc, properties, Clock.systemUTC());
     }
 
     /**
-     * @param properties 上限、时区与换窗口的小时，必填
-     * @param clock 时间来源；测试用它把"现在"钉住
+     * 时间来源；测试用它把"现在"钉住
      */
     public JdbcTokenBudget(JdbcTemplate jdbc, QuotaProperties properties, Clock clock) {
         this.jdbc = jdbc;

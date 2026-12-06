@@ -484,7 +484,6 @@ public class JdbcApprovals implements Approvals {
     /**
      * 落结论。
      *
-     * @param reason 拒绝理由，可为 null
      * @return 影响的行数，0 表示那一行已经不是「等着且没过期」了
      */
     private int claim(String approvalId, String approver, ApprovalChoice choice, String reason) {

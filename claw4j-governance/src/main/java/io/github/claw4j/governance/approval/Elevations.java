@@ -61,7 +61,6 @@ public final class Elevations {
     /**
      * 改这一段的档。
      *
-     * @param level 新档位
      * @return 生效到什么时候；{@link Elevation#OFF} 时为 {@code null}（没有"有效期"这回事）
      */
     public Instant set(String conversationKey, Elevation level) {

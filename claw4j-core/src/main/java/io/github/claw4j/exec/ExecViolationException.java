@@ -19,7 +19,6 @@ public class ExecViolationException extends RuntimeException {
     /**
      * 用一句说明与一个底层原因建异常。
      *
-     * @param message 拦下的是哪一条边界、拿到的值是什么
      */
     public ExecViolationException(String message, Throwable cause) {
         super(message, cause);

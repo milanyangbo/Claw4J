@@ -99,7 +99,6 @@ final class ApprovalNotes {
      * <p>两种情形分开写而不是一句通吃：没有理由时上面根本不存在「理由：」那一段，
      * 一句"照上面那段说"就落空了，模型只能自己补一个——那正是要防的事。
      *
-     * @param reason 拒绝理由，可为 null
      * @return 交给模型的文本
      */
     static String deniedNote(String toolName, String reason) {

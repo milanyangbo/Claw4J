@@ -22,7 +22,7 @@ public final class WecomPrincipalResolver implements Function<String, Optional<P
     private final WecomProperties wecom;
 
     /**
-     * @param wecom 本通道的登记表（{@code users} 白名单）
+     * 本通道的登记表（{@code users} 白名单）
      */
     public WecomPrincipalResolver(WecomProperties wecom) {
         this.wecom = wecom;

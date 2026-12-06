@@ -22,7 +22,7 @@ final class SessionAddress {
     private final SessionScopeProperties scopes;
 
     /**
-     * @param scopes 键的分段规则，可以为 null（按两侧默认值）
+     * 键的分段规则，可以为 null（按两侧默认值）
      */
     SessionAddress(SessionScopeProperties scopes) {
         this.scopes = scopes;

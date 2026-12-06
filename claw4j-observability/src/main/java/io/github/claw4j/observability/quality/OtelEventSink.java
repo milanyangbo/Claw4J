@@ -50,7 +50,7 @@ public class OtelEventSink implements QualityScoreSink {
     private final Logger logger;
 
     /**
-     * @param provider logs 的 provider；没有 logs 出口时装配层不会建这个对象
+     * logs 的 provider；没有 logs 出口时装配层不会建这个对象
      */
     public OtelEventSink(LoggerProvider provider) {
         this.logger = provider.get(INSTRUMENTATION);

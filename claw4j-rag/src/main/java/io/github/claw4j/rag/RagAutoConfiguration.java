@@ -200,7 +200,6 @@ public class RagAutoConfiguration {
      * <p>BM25 那条没有把八项词项规则传进去，因为它们对它不生效。传进去也不报错，
      * 但会让人以为改 {@code anchor-pattern} 能影响 BM25 的结果。
      *
-     * @param jdbc JDBC 句柄
      * @return 全文那一路的检索器
      */
     private static DocumentRetriever keywordRetriever(JdbcTemplate jdbc, RagProperties properties) {

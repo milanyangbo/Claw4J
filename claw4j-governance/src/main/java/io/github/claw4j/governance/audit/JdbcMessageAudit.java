@@ -51,7 +51,7 @@ public class JdbcMessageAudit implements MessageAudit {
     private final boolean enabled;
 
     /**
-     * @param enabled 是否写消息行（配置 {@code claw4j.audit.messages}）
+     * 是否写消息行（配置 {@code claw4j.audit.messages}）
      */
     public JdbcMessageAudit(AuditLedger ledger, AuditPseudonyms pseudonyms, boolean enabled) {
         this.ledger = ledger;

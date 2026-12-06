@@ -78,8 +78,6 @@ public record SessionScopeProperties(String dmScope, String groupScope) {
     /**
      * 群聊的 peer 段。
      *
-     * @param channel 通道名，缺省已由调用方落成 {@code '-'}
-     * @param chatId 通道里的地址，缺省同上
      * @return 要拼进会话键的那一段
      */
     public String groupPeerOf(String channel, String chatId) {

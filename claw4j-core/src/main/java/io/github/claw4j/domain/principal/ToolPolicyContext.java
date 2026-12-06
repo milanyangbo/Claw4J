@@ -34,7 +34,6 @@ public record ToolPolicyContext(String agentId,
     /**
      * 只有身份与通道的上下文：主链每轮最少能拿到这两样。
      *
-     * @param channel 通道名
      * @return 上下文
      */
     public static ToolPolicyContext of(String channel, String senderId) {

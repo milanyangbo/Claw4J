@@ -10,7 +10,7 @@ public class PrincipalRejectedException extends RuntimeException {
     private final String reason;
 
     /**
-     * @param reason 给客户端看的理由，只放"缺什么"
+     * 给客户端看的理由，只放"缺什么"
      */
     public PrincipalRejectedException(String reason) {
         super(reason);

@@ -68,7 +68,7 @@ public final class AskUserTool {
     }
 
     /**
-     * @param events 会话事件流，可为 null
+     * 会话事件流，可为 null
      */
     public AskUserTool(QuestionGate gate, TurnEventSink events) {
         this.gate = gate;
@@ -313,7 +313,6 @@ public final class AskUserTool {
      * @param id 答案键，同一批里唯一，{@code snake_case}
      * @param header 短标签，最多 12 字
      * @param options 选项；可以为空——空表示自由问答
-     * @param multiSelect 能不能多选
      */
     public record Question(
             @JsonPropertyDescription("Unique snake_case answer key for this question, e.g. deploy_target. "

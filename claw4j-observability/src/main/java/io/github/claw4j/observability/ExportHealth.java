@@ -71,7 +71,6 @@ final class ExportHealth {
     /**
      * 按条数记一次最终结果。
      *
-     * @param count 这一批的条数
      */
     void record(CompletableResultCode result, int count) {
         result.whenComplete(() -> {

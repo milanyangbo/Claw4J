@@ -67,8 +67,7 @@ public class SectionExpander implements DocumentPostProcessor {
     private final int maxChars;
 
     /**
-     * @param jdbc JDBC 句柄
-     * @param maxChars 父块字符上限，超过就不聚合
+     * 父块字符上限，超过就不聚合
      */
     public SectionExpander(JdbcTemplate jdbc, String sourceKind, int maxChars) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
@@ -79,7 +78,6 @@ public class SectionExpander implements DocumentPostProcessor {
     /**
      * 把同章节的多条命中换成一条父块，其余原样保留。
      *
-     * @param query 本次查询
      * @param documents 重排后的候选，按名次
      * @return 聚合后的候选；父块占据它这一组里最靠前的名次
      */

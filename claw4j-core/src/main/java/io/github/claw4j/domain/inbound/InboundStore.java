@@ -32,7 +32,6 @@ public interface InboundStore {
      * <p>这一句必须是原子的（库里是 {@code on conflict do nothing} 再加一次回读）：两条重推
      * 几乎同时到达时，只有一条能插进去，另一条必须看到"已经有了"。
      *
-     * @param event 要入队的那条
      * @param laneKey 串行车道，通常是 conversationId
      * @return 落库结果；重复时是它属于哪一种重复
      */
@@ -55,7 +54,6 @@ public interface InboundStore {
     /**
      * 完成：状态置 completed、内容清空、留 tombstone。
      *
-     * @param claim 认领凭据
      * @param metadataJson 随行记下的元数据，可以为 {@code null}
      * @return 令牌对不上（已被别人接管）时为 {@code false}
      */
@@ -64,7 +62,6 @@ public interface InboundStore {
     /**
      * 交还：回 pending、{@code attempts + 1}、记下原因。
      *
-     * @param claim 认领凭据
      * @return 令牌对不上时为 {@code false}
      */
     boolean release(ClaimRef claim, String lastError);
@@ -72,7 +69,6 @@ public interface InboundStore {
     /**
      * 终止：进死信，记原因。到上限与"永久失败"都走它。
      *
-     * @param claim 认领凭据
      * @param reason 机器可读的原因码
      * @return 令牌对不上时为 {@code false}
      */

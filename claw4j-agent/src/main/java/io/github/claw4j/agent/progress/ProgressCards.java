@@ -32,7 +32,6 @@ public interface ProgressCards {
      *
      * <p>两个字段都空 = 清空（置 null 并 +1，不删行），与它的 "retain revision tombstones" 一致。
      *
-     * @param write 这一份
      * @return 三态之一
      * @throws Rejected 超限或内容不合法
      */
@@ -77,8 +76,6 @@ public interface ProgressCards {
      * @param revision 版本，从 1 开始，每次写 +1
      * @param markdown 备注，可为 null
      * @param steps 计划，可为空
-     * @param createdAt 第一次写入的时间
-     * @param updatedAt 最后一次写入的时间
      */
     record Card(String sessionKey, long revision, String markdown, List<Step> steps,
                 Instant createdAt, Instant updatedAt) {
@@ -116,7 +113,7 @@ public interface ProgressCards {
         private static final long serialVersionUID = 1L;
 
         /**
-         * @param message 对模型可读的原因，会作为工具结果回给它
+         * 对模型可读的原因，会作为工具结果回给它
          */
         public Rejected(String message) {
             super(message);

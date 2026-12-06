@@ -60,7 +60,6 @@ public final class ModelRouter implements ChatModel {
     /**
      * 一个候选。
      *
-     * @param ref 引用
      * @param model 真正干活的模型
      */
     public record Candidate(ModelRef ref, ChatModel model, Origin origin) {
@@ -91,9 +90,6 @@ public final class ModelRouter implements ChatModel {
     /**
      * @param chain 候选链，第一个是 requested
      * @param endpoints 每个候选的端点（闸的键要用）
-     * @param cooldowns 冷却表
-     * @param gate 准入闸
-     * @param probes 探测节流
      */
     public ModelRouter(List<Candidate> chain, Map<ModelRef, Integer> capacities,
                        Map<ModelRef, String> endpoints, CooldownStore cooldowns,

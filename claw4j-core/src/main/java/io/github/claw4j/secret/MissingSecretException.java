@@ -15,9 +15,6 @@ public final class MissingSecretException extends IllegalStateException {
 
     private final String handle;
 
-    /**
-     * @param name 句柄名
-     */
     public MissingSecretException(String name, String where) {
         super("句柄 " + SecretValue.SCHEME + name + " 取不到真值：环境变量 "
                 + SecretResolver.environmentName(name) + " 不存在或为空。"

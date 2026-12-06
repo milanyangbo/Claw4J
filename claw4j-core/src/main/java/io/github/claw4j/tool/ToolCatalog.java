@@ -62,7 +62,6 @@ public final class ToolCatalog implements ToolCallbackProvider {
     /**
      * 活清单，每次 {@link #tools()} 都问一次来源。
      *
-     * @param profile 筛出这份清单用的档位与 allow / deny
      * @param source 每次解析时调用；必须只读状态、不发起连接（每轮都会调）
      */
     public ToolCatalog(String agent, ToolProfile profile, Supplier<List<ToolCallback>> source) {
@@ -72,7 +71,6 @@ public final class ToolCatalog implements ToolCallbackProvider {
     /**
      * 按上下文解析的清单。
      *
-     * @param agent 人设名
      * @param profile 筛出这份清单用的画像与全局白/黑
      * @param resolver 每次解析时调用，入参是本轮上下文。它必须只读状态、不发起连接
      */

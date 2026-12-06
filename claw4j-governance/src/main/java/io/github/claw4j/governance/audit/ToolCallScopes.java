@@ -51,7 +51,6 @@ public final class ToolCallScopes {
      * ——被拦下的调用走到那里时键还不存在。这是包装顺序决定的，不是漏传；不为了填这一格去改顺序
      * ——把计量提到最外会让「被审批拒掉」也算进「被调了几次」。
      *
-     * @param toolContext 工具上下文，可为 null
      * @return 调用编号；没有时返回 null
      */
     public static String toolCallIdOf(ToolContext toolContext) {

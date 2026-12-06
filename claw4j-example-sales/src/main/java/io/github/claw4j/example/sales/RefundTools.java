@@ -44,7 +44,7 @@ public class RefundTools {
     private final Path file;
 
     /**
-     * @param file 明细文件；为 null 时用 {@link #DEFAULT_FILE}
+     * 明细文件；为 null 时用 {@link #DEFAULT_FILE}
      */
     public RefundTools(Path file) {
         this.file = file == null ? DEFAULT_FILE : file;

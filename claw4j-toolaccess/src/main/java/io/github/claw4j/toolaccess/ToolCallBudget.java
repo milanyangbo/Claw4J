@@ -68,7 +68,6 @@ public final class ToolCallBudget {
     /**
      * 带熔断的工具循环 manager，供 {@code ChatClient.builder} 显式传入。
      *
-     * @param observationRegistry 观测注册表，透传给框架的 manager
      * @param totalCalls 整轮上限；非正数按 {@code MAX_TOTAL_CALLS}。写 0 不是不限，会一直绕下去
      * @param perToolCalls 单工具上限；非正数按 {@code MAX_CALLS_PER_TOOL}
      * @return 生效的 {@code ToolCallingManager}

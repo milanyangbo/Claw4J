@@ -219,7 +219,6 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
      * @param enabled 默认开。关掉只损失排序质量，不损失召回
      * @param candidates 送进重排的条数；小于 topK 时按 topK 用
      * @param baseUrl 端点前缀；是 {@code compatible-api} 不是 {@code compatible-mode}，所以单独配
-     * @param model rerank 模型名
      * @param timeout 超时。超时按"候选原样返回"处理，不抛
      * @param apiKey 凭据句柄，默认复用 qwen 那把
      * @param minScore 重排分下限，默认 {@link #DEFAULT_MIN_SCORE}；配 {@code 0} 表示不剔

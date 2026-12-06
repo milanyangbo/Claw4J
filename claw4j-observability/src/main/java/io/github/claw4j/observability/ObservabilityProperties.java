@@ -148,7 +148,6 @@ public record ObservabilityProperties(Boolean enabled,
      * @param model 模型名，与 {@code gen_ai.request.model} 同值
      * @param inputTokens 输入 token 数，<b>含</b>命中缓存的那部分
      * @param cachedInputTokens 其中命中缓存的 token 数，可为 0
-     * @param outputTokens 输出 token 数
      * @param at 这一轮完成的时刻，用来查时段费率；为 null 时按标价
      * @return 成本；模型未配置单价时为空
      */
@@ -301,7 +300,6 @@ public record ObservabilityProperties(Boolean enabled,
      * 只是没区分命中，这与「整个模型没配价」是两件事。
      *
      * @param input 未命中缓存的输入价
-     * @param output 输出价
      * @param cacheRead 命中缓存的输入价，可为 null（按 {@code input} 算）
      */
     public record ModelPrice(Double input, Double output, Double cacheRead) {
@@ -346,7 +344,6 @@ public record ObservabilityProperties(Boolean enabled,
          * 这个时刻、这个模型，命中这个窗口吗。
          *
          * @param model 模型名；为 null 时只有不带名单的窗口命中
-         * @param at 时刻
          * @return 命中为真
          */
         boolean covers(String model, Instant at) {
@@ -359,7 +356,6 @@ public record ObservabilityProperties(Boolean enabled,
         /**
          * 这个时刻在其一时段里吗（不看模型）。
          *
-         * @param at 时刻
          * @return 命中为真
          */
         boolean covers(Instant at) {

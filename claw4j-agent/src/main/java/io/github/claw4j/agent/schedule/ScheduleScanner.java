@@ -177,7 +177,6 @@ public class ScheduleScanner {
      * （{@code src/cron/isolated-agent/run-prepare.ts:190}）。会话键在这里算好交出去，不让编排层从
      * {@code conversationId} 猜。
      *
-     * @param now 本次触发时刻
      * @return 交给 {@link TaskLauncher} 的消息
      */
     private static InboundMessage message(ScheduleStore.Due task, Principal owner, Instant now) {
