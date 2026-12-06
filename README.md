@@ -60,6 +60,8 @@ curl -s -X POST http://localhost:8080/api/chat \
 - 没有 key 应用**起不来**，不降级。
 - 健康检查在另一个端口：`curl -s localhost:9090/actuator/health`。
 
+起不来、或者跑起来之后行为不对，先翻 [README-QA.md](README-QA.md) 开头那张「按症状翻」的表。
+
 ## 使用
 
 ### HTTP 接口
