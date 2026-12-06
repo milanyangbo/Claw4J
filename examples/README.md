@@ -14,6 +14,7 @@
 | `mcp/` | 二层：MCP server（跨进程） | `claw4j.capability.mcp.servers`（三个 server 都写在 `application-local.yml` 里） |
 | `guard/` | 不属于能力层：入站拦截的词表 | `claw4j.guard.sensitive-words-file`，**默认就指向这里** |
 | `knowledge/` | 知识库：一份可检索的文档目录 | `claw4j.rag.directory=examples/knowledge`（`local` 已配） |
+| `demo/` | 不参与构建：审批验收的落点数据、对账产物、网页演示的假后端 | 见下文「网页演示的假后端」 |
 
 `guard/sensitive-words.txt` 是唯一一个默认生效的：一行一个词，`#` 开头是注释，命中任意一条
 整轮拒答。不想拦就把键清空（拦不拦得住单看这份文件，见
@@ -159,6 +160,24 @@ java -jar claw4j-app/target/claw4j-app-0.1.0-SNAPSHOT.jar \
 ```bash
 ./mvnw -Preal-cli -pl claw4j-core test -Dtest=RealCliMcpEndToEndTest
 ```
+
+## 网页演示的假后端（`demo/demo_page_mock.py`）
+
+`claw4j-app` 里嵌着一页 `/demo/index.html`（调试与演示用，不是产品界面）。它要一个后端才能动，
+而这一页上最该看的几件事——弹框上还剩多久、到点怎么收——用真模型跑一次要等 15 分钟
+（问题默认等 900 秒、审批 TTL 10 分钟）。所以有一份假后端，只回固定形状的 JSON：
+
+```bash
+python3 examples/demo/demo_page_mock.py                            # 两张卡各带倒计时
+PORT=8107 DELAY=3 PAST=1 python3 examples/demo/demo_page_mock.py   # 期限设到过去
+```
+
+打开 `http://localhost:<端口>/demo/index.html?chat=web-1`。`DELAY` 是期限秒数，`PAST=1` 把它挪到
+过去——"到点自己收起"这类行为只能靠时间推进才看得见，别的办法验不了。
+它不解析请求体、不落库、不认人：五个 `/api` 路径都是写死的回话，认人、幂等、审批人名单由应用自己管。
+
+同一目录下另两样不是这个用途：`claw4j-approval/` 是审批验收往 `refunds.jsonl` 追加数据的地方，
+`reconcile/` 是对账题写出的文件。两个目录都不进 git。
 
 ## 这一组不进 CI
 
