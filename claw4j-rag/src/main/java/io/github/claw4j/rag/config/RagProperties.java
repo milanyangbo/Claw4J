@@ -320,7 +320,7 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
         /**
          * 默认模型。
          *
-         * <p>用 {@code qwen3-rerank} 而不是 {@code gte-rerank-v2}：后者将于 2026-05-30 下线，
+         * <p>用 {@code qwen3-rerank} 而不是 {@code gte-rerank-v2}：后者官方已宣布 2026-05-30 下线，
          * 而前者单请求支持 500 条文档（这里最多送 10 条）。
          */
         public static final String DEFAULT_MODEL = "qwen3-rerank";

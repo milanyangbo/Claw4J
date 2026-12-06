@@ -16,10 +16,9 @@ import org.springframework.ai.model.tool.ToolCallingManager;
  * <p>需要它是因为没有 per-turn 超时。OpenClaw 用 {@code agents.defaults.timeoutSeconds} 给整轮一个
  * 期限；靠墙钟要等几十分钟才停，而一个只在工具里打转的循环，靠次数三跳就停。
  *
- * <p><b>默认值 8 / 20 是 2026-11-28 从 3 / 6 提上来的。</b>依据是两次实测的中止都不是「模型在打转」：
- * 一次是模型在一条消息里发 4 个 {@code Read}（读 4 个文件），第 4 个就撞了单工具 3；另一次是派单
- * 连发 2–3 次检索。**并行批次按「每次调用」计数**，所以单工具上限必须容得下一次正常批次。
- * 提上来之后离框架默认（Spring AI 2.0.2 的 40 / 150）还差得远，仍拦得住真正的原地打转。
+ * <p><b>默认值 8 / 20 的依据是两次实测</b>：中止掉的都不是「模型在打转」——一次是一条消息里读
+ * 4 个文件，第 4 个撞了单工具 3；一次是派单连发 2–3 次检索。**并行批次按「每次调用」计数**，
+ * 单工具上限必须容得下一次正常批次。它比框架默认（40 / 150）小得多，仍拦得住真正的原地打转。
  *
  * <p>超限必须是 {@code THROW}：{@code ToolCallingAdvisor} 会接住
  * {@code ToolCallLimitExceededException}，把当前回答直接交给客户端
@@ -42,11 +41,9 @@ public final class ToolCallBudget {
     /**
      * 同一个工具在一轮里最多被调用几次，含第一次尝试与后续自纠错。
      *
-     * <p>取 40：与 Spring AI 的 {@code DefaultToolCallingManager.DEFAULT_MAX_CALLS_PER_TOOL} 一致。
-     * 这个数是"一轮内的固定计数"，不是限流——每轮从 0 开始、轮内不回补，管的是"这一轮是不是在
-     * 绕圈"。原先取 8 是按轻量问答估的，深度勘察（一次读十来个文件）一轮就撞线，
-     * 而撞线会把这一轮结束掉（2026-12-04 演示 recon15 现场）。真正的兜底是
-     * {@code claw4j.agent.turn-timeout}，与 OpenClaw 用时间兜底同一取向。
+     * <p>取 40：与框架的 {@code DEFAULT_MAX_CALLS_PER_TOOL} 一致。它是"一轮内的固定计数"，
+     * 不是限流——每轮从 0 开始、轮内不回补，管的是"这一轮是不是在绕圈"。深度勘察一轮读十来个
+     * 文件，取小了就会撞线并把这一轮结束掉。真正的兜底是 {@code claw4j.agent.turn-timeout}。
      */
     public static final int MAX_CALLS_PER_TOOL = 40;
 

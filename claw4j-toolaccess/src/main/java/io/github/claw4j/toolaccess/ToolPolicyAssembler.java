@@ -35,7 +35,7 @@ import java.util.Set;
  *   <li>按渠道群（第 7 层）：没有渠道群概念，{@code ToolPolicyContext} 的 {@code groupId} 恒为 null。</li>
  * </ul>
  *
- * <p>第 9 层（沙箱会话的工具白/黑）2026-11-18 补上：{@code context.sandboxed()} 为真时把
+ * <p>第 9 层（沙箱会话的工具白/黑）：{@code context.sandboxed()} 为真时把
  * {@code claw4j.tools.sandbox.tools} 作为一层插在第 8 层之后、子 Agent 之前。
  */
 public final class ToolPolicyAssembler {
