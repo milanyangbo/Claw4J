@@ -94,10 +94,10 @@ public final class ChunkPlanner {
     /**
      * 句子组：第 i 组 = 第 {@code i-buffer} 到 {@code i+buffer} 句拼起来。
      *
-     * <p>分组的理由：单句向量对噪声敏感（"此外"这种短句几乎不携带主题），拼上邻居再算距离，
-     * 断点才落在话题真的变了的位置。组数与句数相同，所以组间距离可以一一对应到"第几句之后断"。
+     * <p>单句向量对噪声敏感（"此外"这种短句几乎不携带主题），拼上邻居再算距离，断点才落在话题真的
+     * 变了的位置。组数与句数相同，所以组间距离可以一一对应到"第几句之后断"。
      *
-     * @param sentences  {@link #sentences} 的返回值
+     * @param sentences {@link #sentences} 的返回值
      * @param bufferSize 前后各取几句；负数按 0 处理
      * @return 与 {@code sentences} 等长的组列表
      */
@@ -138,13 +138,13 @@ public final class ChunkPlanner {
     }
 
     /**
-     * 叠加"句首转折词"断点：第 i 句以转折 / 转场词开头时，i 就是一个新块的起点。
+     * 叠加"句首转折词"断点：第 i 句以转折词开头时，i 就是一个新块的起点。
      *
-     * <p>典型调用是 {@code withTransitionBreaks(sentences, distanceBreakpoints(...))}；
-     * 向量算不出来时传空列表，规则照常生效。
+     * <p>典型调用是 {@code withTransitionBreaks(sentences, distanceBreakpoints(...))}；向量算不出来时
+     * 传空列表，规则照常生效。
      *
      * @param sentences 句子列表，下标要与 {@code breaks} 同源
-     * @param breaks    已有的断点，可以为 {@code null}
+     * @param breaks 已有的断点，可以为 {@code null}
      * @return 合并后的断点，升序且不含 0
      */
     public static List<Integer> withTransitionBreaks(List<String> sentences, List<Integer> breaks) {
@@ -164,12 +164,11 @@ public final class ChunkPlanner {
     /**
      * 按断点切片，返回每块的句子下标区间 {@code [start, end)}。
      *
-     * <p>不做最小块合并：LangChain 的 {@code min_chunk_size} 缺省是 {@code None}，也就是不合并，
-     * 这里照默认——加一个"多短算短"的字符阈值，正好是这一层想去掉的东西。代价是连续转折会切出
-     * 很短的块，那是规则的结果。
+     * <p>不做最小块合并：LangChain 的 {@code min_chunk_size} 缺省就是 {@code None}。加一个"多短算短"
+     * 的字符阈值，正好是这一层想去掉的东西；代价是连续转折会切出很短的块，那是规则的结果。
      *
      * @param sentences 句子列表
-     * @param breaks    断点，可以为 {@code null}；越界或非递增的项被忽略
+     * @param breaks 断点，可以为 {@code null}；越界或非递增的项被忽略
      * @return 首尾相接、覆盖全部句子的区间
      */
     public static List<int[]> blocks(List<String> sentences, List<Integer> breaks) {
@@ -190,13 +189,11 @@ public final class ChunkPlanner {
     }
 
     /**
-     * 这一句是不是以转折 / 转场词开头。
-     *
-     * <p>只认句首：句中出现的"然而"（引用、举例、否定句）不算。把转折词当子串匹配，
-     * 会把"政策里提到的『然而』并不存在"这类句子一起切碎。
+     * 这一句是不是以转折词开头。只认句首：句中出现的"然而"（引用、举例、否定句）不算，当子串匹配会
+     * 把"政策里提到的『然而』并不存在"这类句子一起切碎。
      *
      * @param sentence 一句文本，可以为 {@code null}
-     * @return 去掉列表符号、引号等前置装饰后，以 {@link #TRANSITIONS} 里的词开头时为 {@code true}
+     * @return 去掉列表符号、引号等前置装饰后以 {@link #TRANSITIONS} 里的词开头时为 {@code true}
      */
     public static boolean startsWithTransition(String sentence) {
         if (sentence == null) {

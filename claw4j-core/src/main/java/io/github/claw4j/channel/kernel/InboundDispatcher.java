@@ -149,11 +149,9 @@ public class InboundDispatcher {
     /**
      * 建一个不登记收件地址、不发回执、不落库的调度器。
      *
-     * @param agentPort 回答的来源
-     * @param executor 执行认领与执行任务的线程池
-     * @param principalResolver 平台用户标识到 {@link Principal} 的解析
-     * @param replySender 回推的目标通道
-     * @param platformName 答复里用来称呼平台的名字
+     * <p>各参数的含义见八参那个构造器（{@link #InboundDispatcher(AgentPort, java.util.concurrent.Executor,
+     * java.util.function.Function, ReplySender, String, String, String, InboundStore)}），重载只差"少带了
+     * 哪几样"，逐条重复一遍没有增量。
      */
     public InboundDispatcher(AgentPort agentPort,
                              Executor executor,
@@ -164,14 +162,7 @@ public class InboundDispatcher {
     }
 
     /**
-     * 建一个带上通道标识的调度器，不回执、不落库。
-     *
-     * @param agentPort 回答的来源
-     * @param executor 执行认领与执行任务的线程池
-     * @param principalResolver 平台用户标识到 {@link Principal} 的解析
-     * @param replySender 回推的目标通道
-     * @param platformName 答复里用来称呼平台的名字
-     * @param channel 本通道的标识。null 表示这条消息不登记收件地址（A05）
+     * 同上，多带通道标识；仍不回执、不落库。
      */
     public InboundDispatcher(AgentPort agentPort,
                              Executor executor,
@@ -183,16 +174,8 @@ public class InboundDispatcher {
     }
 
     /**
-     * 建一个带通道标识与回执的调度器，不落库。
-     *
-     * @param agentPort 回答的来源
-     * @param executor 执行认领与执行任务的线程池
-     * @param principalResolver 平台用户标识到 {@link Principal} 的解析
-     * @param replySender 回推的目标通道
-     * @param platformName 答复里用来称呼平台的名字
-     * @param channel 本通道的标识。null 表示这条消息不登记收件地址（A05）
-     * @param receipt 认出人之后先推的一句"收到了"（例如企业微信）。null 或空白表示不回执：
-     *                通道自己能被动回复时（飞书）就不需要它，多推一句只是噪音
+     * 同上，多带回执：认出人之后先推一句"收到了"（例如企业微信）。通道自己能被动回复时（飞书）不需要
+     * 它，多推一句只是噪音。
      */
     public InboundDispatcher(AgentPort agentPort,
                              Executor executor,
@@ -205,15 +188,15 @@ public class InboundDispatcher {
     }
 
     /**
-     * 建一个没有提问设施的调度器：那句「答复」不存在，所有消息都走正常一轮。
+     * 八参的那个：带通道标识、回执与落点，但没有提问设施（那句「答复」不存在，所有消息走正常一轮）。
      *
      * @param agentPort 回答的来源
      * @param executor 执行认领与执行任务的线程池
      * @param principalResolver 平台用户标识到 {@link Principal} 的解析
      * @param replySender 回推的目标通道
      * @param platformName 答复里用来称呼平台的名字
-     * @param channel 本通道的标识。null 表示这条消息不登记收件地址（A05）
-     * @param receipt 认出人之后先推的一句"收到了"
+     * @param channel 本通道的标识。null 表示这条消息不登记收件地址
+     * @param receipt 认出人之后先推的那句"收到了"；null 或空白表示不回执
      * @param store 入站事件的落点，null 表示不落库
      */
     public InboundDispatcher(AgentPort agentPort,
@@ -339,8 +322,8 @@ public class InboundDispatcher {
     /**
      * 收下一条事件并立刻返回：方法返回就是 ACK，这里不等 Agent。
      *
-     * <p>落不了库就抛：平台会因此重推，也就没有越过一条没落库的消息。这是本类唯一允许抛的
-     * 地方，其余失败都在执行那一侧收口（回推一句说明，或放回队列重试）。
+     * <p>落不了库就抛：平台会因此重推，也就没有越过一条没落库的消息。这是本类唯一允许抛的地方，其余
+     * 失败都在执行那一侧收口。
      *
      * @param event 平台上刚收到的那条消息
      * @throws RuntimeException 入队写入失败时原样抛出，交给平台重推
@@ -380,13 +363,13 @@ public class InboundDispatcher {
     }
 
     /**
-     * 这句话是不是在回答一个正等着的问题（票 02）。
+     * 这句话是不是在回答一个正等着的问题。
      *
-     * <p>在<b>入队之前</b>判：答复要回到正在等它的那一轮，而不是开新的一轮。放在入队之后的话，
-     * 同一段对话的车道正被那一轮占着，这条会被当成"忙"跳过——等它的那一轮永远等不到，
-     * 而用户那边看起来是"我说了、它没反应"。
+     * <p>在入队之前判：答复要回到正在等它的那一轮，而不是开新的一轮。放在入队之后的话，同一段对话的
+     * 车道正被那一轮占着，这条会被当成"忙"跳过——等它的那一轮永远等不到，而用户那边看起来是"我说了、
+     * 它没反应"。
      *
-     * <p>认不出人就不当答复（返回 false）：让正常那一轮去回一句"没有权限"，比在这里静默吞掉好。
+     * <p>认不出人就不当答复：让正常那一轮去回一句"没有权限"，比在这里静默吞掉好。
      *
      * @param event 平台上刚收到的那条消息
      * @param eventId 事件标识，只用于日志
@@ -429,10 +412,8 @@ public class InboundDispatcher {
     }
 
     /**
-     * 答复拆不开时回的一句。
-     *
-     * <p>直接用登记表给的那句（"这轮有 4 个问题，答复只拆出 3 段…"）：只说"格式不对"
-     * 等于让人再猜一次该怎么改。
+     * 答复拆不开时回的一句。直接用登记表给的那句（"这轮有 4 个问题，答复只拆出 3 段…"）：只说"格式
+     * 不对"等于让人再猜一次该怎么改。
      *
      * @param note 登记表给的说明，可能为 {@code null}
      * @return 回给用户的那句话

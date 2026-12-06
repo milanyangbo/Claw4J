@@ -60,12 +60,11 @@ public final class AgentSkills {
     /**
      * 把一个技能目录变成工具回调。
      *
-     * <p>先自己加载一遍（{@link SkillCatalog#load}）再交给 builder，代价是这个目录被读两次。
-     * 换来的两样东西值得这点开销：目录配错时错误信息里点名是哪个目录，而不是社区包那句
-     * 不带上下文的断言；"空目录"与"没配"在这里是两种明确的失败。启动期读几份 markdown，
-     * 不是热路径。
+     * <p>先自己加载一遍（{@link SkillCatalog#load}）再交给 builder，代价是这个目录被读两次。换来的
+     * 是目录配错时错误信息里点名是哪个目录，以及"空目录"与"没配"成为两种明确的失败。启动期读几份
+     * markdown，不是热路径。
      *
-     * @param directory 技能目录，目录树下每个 {@code SKILL.md} 是一份 Skill
+     * @param directory 技能目录，树下每个 {@code SKILL.md} 是一份 Skill
      * @return 名为 {@link #TOOL_NAME} 的工具回调
      * @throws IllegalStateException 目录不存在，或里面没有可用的 Skill
      */
@@ -136,19 +135,18 @@ public final class AgentSkills {
     }
 
     /**
-     * 把"这份技能的目录在哪"写进正文，并把 {@code {baseDir}} 换掉。
+     * 把"这份技能的目录在哪"写进正文，并把 {@code {baseDir}} 换成实际路径。
      *
-     * <p>社区包只在 {@code addSkillsDirectory} 那条路上补这一行；我们走 {@code addSkill}
-     * （为了校验过的就是进上下文的那一份），于是这一行要自己补——不补，随包的脚本就没法被指到。
+     * <p>社区包只在 {@code addSkillsDirectory} 那条路上补这一行；我们走 {@code addSkill}（为了校验过的
+     * 就是进上下文的那一份），于是这一行要自己补——不补，随包的脚本就没法被指到。
      *
      * <p>{@code {baseDir}} 是 OpenClaw 技能正文里的写法（"Run the helper script at
-     * {@code {baseDir}/scripts/run.sh}"）。原样替换而不是留一个占位符：模型不该被要求知道
-     * 某个框架的模板约定。两个写法同时给，是让"从 ClawHub 抄一份技能过来"能直接跑。
+     * {@code {baseDir}/scripts/run.sh"）。原样替换而不是留占位符：模型不该被要求知道某个框架的模板约定。
      *
-     * @param workspace     路径映射（本地是恒等，容器沙箱里换成容器内路径）
+     * @param workspace 路径映射（本地是恒等，容器沙箱里换成容器内路径）
      * @param skillDirectory 这份技能的目录
-     * @param content       正文
-     * @return 正文前面多一行目录、正文里的 {@code {baseDir}} 已替换
+     * @param content 正文
+     * @return 正文前面多一行目录、里面的 {@code {baseDir}} 已替换
      */
     private static String withBaseDirectory(Workspace workspace, Path skillDirectory, String content) {
         String display = workspace.display(skillDirectory.toString());
