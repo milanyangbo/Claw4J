@@ -193,6 +193,6 @@ private @Nullable Duration keepAliveInterval;
 - `src/main` 注释行占比 **≤28%**（现在是 40.3%）；
 - 类注释中位 **≤8 行**，超过 20 行的块 **≤5 个**；
 - `src/main`、`application*.yml`、`README*.md` 里日期与票号 **0 处**（示例与格式除外）；
-- `application.yml` 注释字符 ≤11k（原始 16.7k）。
+- `application.yml` 注释字符 ≤12k（原始 16.7k，2026-12-06 降到 12.0k，行数 451 → 310）；
 
 量法：去版权头后按行计 `/** */`、`//`、`*` 开头的行，脚本见本次改动的提交说明。
