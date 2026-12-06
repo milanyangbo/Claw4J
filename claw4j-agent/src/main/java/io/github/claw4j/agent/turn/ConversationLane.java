@@ -64,7 +64,7 @@ public final class ConversationLane {
     /**
      * 在这条对话的锁里跑一段活。
      *
-     * @param address 对话地址，由 {@link #addressOf} 生成；null 或空白表示不串行化，直接跑
+     * @param address 对话地址，由 {@link #addressOf} 生成；null 或空白表示不串行化
      * @param <T> 返回值类型
      * @return {@code work} 的返回值
      * @throws LaneBusyException 等到上限还没拿到锁。不能静默丢：已经 ACK 的消息没有任何回音，用户只会以为机器人

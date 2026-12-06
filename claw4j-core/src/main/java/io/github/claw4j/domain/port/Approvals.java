@@ -54,7 +54,7 @@ public interface Approvals {
      * 值班脚本、看板、以及"我刚发起的那件卡在哪一步"都拿不到编号，只能直连数据库——那等于把
      * 审批表的结构当成对外接口。这里列出来的每一行与 {@link #find} 是同一个形状。
      *
-     * @param query 过滤条件，为 {@code null} 时等价于 {@link PendingQuery#all()}
+     * @param query 过滤条件；null 等价于 {@link PendingQuery#all()}
      * @return 按发起时间倒序的待批列表；一条都没有时为空列表
      */
     List<Pending> pending(PendingQuery query);
@@ -78,7 +78,7 @@ public interface Approvals {
      *
      * @param sessionKey 会话键（含段），可以为 {@code null}
      * @param channel 卡片与结论的投递通道，可以为 {@code null}
-     * @param chatRef 通道内的地址，可以为 {@code null}
+     * @param chatRef 通道内的地址（HTTP 是 {@code http:<chatId>}），可为 null
      * @param principal 发起人，可以为 {@code null}（那时这条请求不会自动续跑）
      */
     record Origin(String sessionKey, String channel, String chatRef, Principal principal) {

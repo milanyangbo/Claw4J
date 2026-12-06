@@ -32,12 +32,11 @@ public interface AuditQuery {
      *
      * @param kind {@code agent_run} / {@code tool_action} / {@code message}
      * @param direction {@code inbound} / {@code outbound}；只有消息行有方向
-     *     （照 OpenClaw 的 {@code audit.activity.list}，{@code docs/gateway/protocol/ledgers.md:120-131}）
-     * @param channel 通道名；只有消息行有（OpenClaw 按 kind 强制 null，{@code audit-event-store.ts:103}）
-     * @param after 起始时刻（Unix 毫秒，含）；与 OpenClaw 的 {@code after} 同义（{@code ledgers.md:25-26}）
+     * @param channel 通道名；只有消息行有
+     * @param after 起始时刻（Unix 毫秒，含）
      * @param before 截止时刻（Unix 毫秒，含）
-     * @param beforeSeq 游标：只取比它小的（翻页用，来自上一页的 {@link Page#nextCursor()}）
-     * @param limit 每页条数，1–500，越界按 {@code audit.ts:71} 截断
+     * @param beforeSeq 游标：只取比它小的（翻页用）
+     * @param limit 每页条数，1–500，越界截断
      */
     record Filter(String executionId, String sessionKey, String agentId, String kind, String direction,
                   String status, String channel, Long after, Long before, Long beforeSeq,
@@ -101,8 +100,8 @@ public interface AuditQuery {
      * 也一样（{@code audit-event-store.ts:94-114}），{@code eventType} 是读的时候按这两格拼的。
      * 所以推导只此一处，任何"再写一份"的分支都会漂。
      *
-     * @param kind {@code agent_run} / {@code tool_action} / {@code message}，不可为 null
-     * @param direction 消息方向 {@code inbound} / {@code outbound}；非消息行传 null
+     * @param kind {@code agent_run} / {@code tool_action} / {@code message}
+     * @param direction {@code inbound} / {@code outbound}；非消息行传 null
      * @return 四个判别值之一；{@code kind} 不认识时返回 null（库里被 CHECK 约束挡着，走不到）
      */
     public static String eventTypeOf(String kind, String direction) {
@@ -125,15 +124,15 @@ public interface AuditQuery {
      * 列。留在这一层而不是交给每个读的人自己拼，是因为"进还是出"与"是运行还是工具"这两格一旦各拼一
      * 次，两边迟早对不上，而那种不一致不会报错，只会让客户端少认出一个变体。
      *
-     * @param schemaVersion 记录格式版本，恒为 1（与 OpenClaw 的 {@code schemaVersion} 同义）
+     * @param schemaVersion 记录格式版本，恒为 1
      * @param sourceSequence 来源内序号：1 = started，2 = finished
      * @param eventType 读侧变体判别，由 {@code kind} + 消息方向推出
      * @param kind {@code agent_run} / {@code tool_action} / {@code message}
      * @param errorCode 归一化错误码，成功时为 null
-     * @param redaction 恒为 {@code metadata_only}：让读的人一眼看见"这行没有内容"
-     * @param actorType 执行者的种类：{@code agent} / {@code system} / {@code channel_sender}
-     * @param actor 执行者的 id；通道来的人是假名（与 {@code accountRef} 同值）
-     * @param toolCallId 这次调用的编号；只有工具行有值（{@code audit-activity.ts:219}）
+     * @param redaction 恒为 {@code metadata_only}：这一行没有内容
+     * @param actorType 执行者种类：{@code agent} / {@code system} / {@code channel_sender}
+     * @param actor 执行者 id；通道来的人是假名（与 {@code accountRef} 同值）
+     * @param toolCallId 这次调用的编号；只有工具行有值
      * @param toolName 工具名，运行类事件为 null
      * @param argsDigest 参数指纹，运行类事件为 null。扩展字段，不进读接口
      * @param approvalId 放行这次调用的审批编号。同样是扩展字段，不进读接口

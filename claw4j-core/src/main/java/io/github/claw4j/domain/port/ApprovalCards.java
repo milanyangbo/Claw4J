@@ -34,7 +34,7 @@ public interface ApprovalCards {
      * 把一个待批请求推给某个会话。
      *
      * @param channelRef 通道内的地址（飞书是 {@code chat_id}）
-     * @param card       这条请求的当前样子。实现只负责把它画出来，不改里面的判断
+     * @param card 这条请求的当前样子。实现只负责把它画出来，不改里面的判断
      * @throws RuntimeException 推送失败（网络、限频、凭据过期），由调用方决定重试与否
      */
     void announce(String channelRef, Approvals.Pending card);

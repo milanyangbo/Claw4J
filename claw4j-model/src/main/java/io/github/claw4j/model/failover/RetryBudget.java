@@ -20,14 +20,14 @@ import java.time.Duration;
  * <p>用 Spring 自己的 {@link RetryPolicy} / {@link RetryTemplate}，不自己写退避：
  * 这几个旋钮（delay / multiplier / jitter / maxDelay / timeout / predicate）它都有。
  *
- * @param rateLimitMaxRetries     限流的重试次数
- * @param transientMaxRetries     其它瞬时的重试次数
- * @param transientWindow         其它瞬时的总时长窗口
- * @param delay                   首次重试前等多久
- * @param jitter                  抖动
- * @param multiplier              退避倍数
- * @param maxRateLimitDelay       限流那一路的单次封顶
- * @param maxTransientDelay       其它瞬时那一路的单次封顶
+ * @param rateLimitMaxRetries 限流的重试次数
+ * @param transientMaxRetries 其它瞬时的重试次数
+ * @param transientWindow 其它瞬时的总时长窗口
+ * @param delay 首次重试前等多久
+ * @param jitter 抖动
+ * @param multiplier 退避倍数
+ * @param maxRateLimitDelay 限流那一路的单次封顶
+ * @param maxTransientDelay 其它瞬时那一路的单次封顶
  */
 public record RetryBudget(long rateLimitMaxRetries,
                           long transientMaxRetries,

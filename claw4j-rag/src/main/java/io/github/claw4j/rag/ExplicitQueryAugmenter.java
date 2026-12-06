@@ -64,8 +64,8 @@ public final class ExplicitQueryAugmenter implements QueryAugmenter {
     private final Double lowScoreFloor;
 
     /**
-     * @param hit           有命中时的模板（就是原来那一套）
-     * @param formatter     段落排版，注入点只有这里
+     * @param hit 有命中时的模板（就是原来那一套）
+     * @param formatter 段落排版，注入点只有这里
      * @param lowScoreFloor 低分线，{@code null} 表示不判低分档
      */
     public ExplicitQueryAugmenter(PromptTemplate hit, Function<List<Document>, String> formatter,
@@ -80,7 +80,7 @@ public final class ExplicitQueryAugmenter implements QueryAugmenter {
     /**
      * 拼这一轮的用户消息。
      *
-     * @param query     原始查询（历史与 context 原样带过去）
+     * @param query 原始查询（历史与 context 原样带过去）
      * @return 换过 text 的查询
      */
     @Override

@@ -109,9 +109,9 @@ public final class SessionKeys {
      * {@code user_id} 都要用，各算一遍的话，口径一改就可能只改到一半——
      * 表现是"记得住，但召回查不到"。
      *
-     * @param owner   必须来自 {@link #ownerOf}，不要自己拼 {@code userId@x}
+     * @param owner 必须来自 {@link #ownerOf}，不要自己拼
      * @param channel 这条消息从哪来（{@code InboundMessage#channel()}）
-     * @param chatId  这一段对话在通道里的地址（{@code InboundMessage#chatId()}）；
+     * @param chatId 这一段对话在通道里的地址（{@code InboundMessage#chatId()}）；
      *                为空时落到 {@link #NO_CHAT}，表示"这条通道上不区分会话"
      * @return 不带段的对话键
      */
@@ -132,11 +132,11 @@ public final class SessionKeys {
      * <p>它就是会话 id 本身（ADR-0026 修订）：没有段，也没有挂在它上面的目标行。
      * 进度卡与意图仍按这个键存，所以它必须对同一段对话稳定。
      *
-     * @param owner   归属键，来自 {@link #ownerOf}
-     * @param direct  是不是私聊，来自 {@code InboundMessage#direct()}
+     * @param owner 归属键，来自 {@link #ownerOf}
+     * @param direct 是不是私聊，来自 {@code InboundMessage#direct()}
      * @param channel 通道，可以为 null
-     * @param chatId  通道里的地址，可以为 null
-     * @param scopes  两个 scope 的生效值，见 {@link SessionScopeProperties}
+     * @param chatId 这段对话在通道里的地址；空时落 {@code NO_CHAT}
+     * @param scopes 两个 scope 的生效值，见 {@link SessionScopeProperties}
      * @return 不含段的会话节点键
      */
     public static String conversationKeyOf(String owner, boolean direct, String channel, String chatId,
@@ -158,9 +158,9 @@ public final class SessionKeys {
      * 以及审批续跑时拿到的那个已经算好的键。新代码按
      * {@link #conversationKeyOf(String, boolean, String, String, SessionScopeProperties)} 走。
      *
-     * @param owner   归属键，来自 {@link #ownerOf}
+     * @param owner 归属键，来自 {@link #ownerOf}
      * @param channel 通道，可以为 null
-     * @param chatId  通道里的地址，可以为 null
+     * @param chatId 通道里的地址，可以为 null
      * @return 不含段的会话节点键
      */
     public static String conversationKeyOf(String owner, String channel, String chatId) {
@@ -170,8 +170,8 @@ public final class SessionKeys {
     /**
      * 便捷入口：一轮请求里 owner 与 sessionId 都要算，指纹只算一次。
      *
-     * @param channel   通道，可以为 null
-     * @param chatId    通道里的地址，可以为 null
+     * @param channel 通道，可以为 null
+     * @param chatId 通道里的地址，可以为 null
      * @return 不带段的对话键
      */
     public static String sessionIdOf(Principal principal, String channel, String chatId) {
@@ -190,8 +190,8 @@ public final class SessionKeys {
      * {@code accountId ?? "default"} 的口径一致：位置留着，将来加维度时 id 才不用重算。
      *
      * @param channel 通道名，可以为 null（落占位）
-     * @param kind    三档之一：{@code direct} / {@code group} / {@code channel}
-     * @param peerId  对端：私聊是用户，群聊是群
+     * @param kind 三档之一：{@code direct} / {@code group} / {@code channel}
+     * @param peerId 对端：私聊是用户，群聊是群
      * @return 这条通道会话的 id
      */
     public static String conversationRefOf(String channel, String kind, String peerId) {

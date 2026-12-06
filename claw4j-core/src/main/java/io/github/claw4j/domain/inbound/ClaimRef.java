@@ -12,9 +12,9 @@ import java.util.UUID;
  * <p>队列名进身份也是同一个道理：主键是 {@code (queueName, eventId)}，同一个平台的两个 bot
  * 会收到同一个 {@code eventId}，它们该各跑一次。
  *
- * @param queueName 队列名（一个通道一份，见 {@link QueuedInbound#queueName()})
- * @param eventId   平台侧的事件标识
- * @param token     认领时发出的令牌；只有持有者能结算
+ * @param queueName 队列名（一个通道一份，见 {@link QueuedInbound#queueName()}）
+ * @param eventId 平台侧的事件标识
+ * @param token 认领时发出的令牌；只有持有者能结算
  */
 public record ClaimRef(String queueName, String eventId, UUID token) {
 

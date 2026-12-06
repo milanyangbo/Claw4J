@@ -44,14 +44,12 @@ public class AuditController {
     /**
      * 查一页审计。
      *
-     * @param executionId 这一轮的编号。**参数名沿线格式是 {@code executionId}**（票 16）：它的参数表里
-     *     只有"跨轮共享的关联"那个名字（{@code audit-activity.ts:410-420}），我们只有执行（ADR-0038）
-     *     ——所以参数跟着我们的名字走
+     * @param executionId 这一轮的编号；参数名沿线格式是 {@code executionId}
      * @param kind {@code agent_run} / {@code tool_action} / {@code message}
      * @param direction {@code inbound} / {@code outbound}（只有消息行有）
      * @param after 起始时刻，Unix 毫秒，含
      * @param before 截止时刻，Unix 毫秒，含
-     * @param cursor 游标：上一页的 {@code nextCursor}（不透明字符串，与 OpenClaw 同形）
+     * @param cursor 上一页的 {@code nextCursor}（不透明字符串）
      * @param limit 每页条数，1–500（越界在 {@link AuditQuery.Filter} 里钳位）
      * @return 200 加一页；参数矛盾或游标不认识时 400；没有装配查询时 404
      */
@@ -98,7 +96,7 @@ public class AuditController {
      * 一页审计。
      *
      * @param events 这一页，按 {@code sequence} 倒序
-     * @param nextCursor 下一页游标（字符串，与请求里的 {@code cursor} 同一个值）；没有更多时不存在
+     * @param nextCursor 下一页游标，与请求里的 {@code cursor} 同一个值；没有更多时不存在
      */
     public record AuditView(List<AuditEventView> events, String nextCursor) {
     }

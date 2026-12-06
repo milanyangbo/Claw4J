@@ -16,8 +16,7 @@ import java.time.ZoneId;
  * @param tokensPerUserPerDay 每个用户每个额度窗口能用的 token 数；{@code 0} 表示不限
  * @param maxConcurrentTurns 整机同时在跑的轮数上限；{@code 0} 表示不限
  * @param zone 额度窗口按哪个时区算；容器默认 UTC，差八小时会让晚上八点后的用量落进另一个窗口
- * @param atHour 额度窗口几点换一个新的（0–23）。默认 4，与 OpenClaw 的 {@code atHour} 同值：
- *     凌晨四点换窗口，跨夜的那场对话不会被劈成两半
+ * @param atHour 额度窗口几点换新的（0–23），默认 4：跨夜的那场对话不会被劈成两半
  */
 @ConfigurationProperties("claw4j.quota")
 public record QuotaProperties(long tokensPerUserPerDay, int maxConcurrentTurns,

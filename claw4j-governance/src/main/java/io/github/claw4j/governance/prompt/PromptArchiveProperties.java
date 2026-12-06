@@ -13,9 +13,9 @@ import java.time.Duration;
  * <p>打开之后保留期与条数上限默认取与审计同一口径（30 天 / 10 万行）。两个数都能改，
  * 但**改坏就起不来**：非正数的保留期意味着"永远不清"，那张表会一直长，而没人会发现。
  *
- * @param enabled  开不开。关着时一个 bean 都不建，一次库都不碰
+ * @param enabled 开不开。关着时一个 bean 都不建，一次库都不碰
  * @param retention 保留多久。超过就删。必须为正
- * @param maxRows  最多留多少行。超过就删最旧的。必须为正
+ * @param maxRows 最多留多少行。超过就删最旧的。必须为正
  */
 @ConfigurationProperties("claw4j.prompt-archive")
 public record PromptArchiveProperties(Boolean enabled, Duration retention, Integer maxRows) {

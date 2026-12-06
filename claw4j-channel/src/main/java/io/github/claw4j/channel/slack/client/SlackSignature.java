@@ -55,8 +55,8 @@ public final class SlackSignature {
     /**
      * 校验签名与时间戳窗口，两项都过才算通过。
      *
-     * @param timestamp header 里的 {@code X-Slack-Request-Timestamp}（秒）
-     * @param signature header 里的 {@code X-Slack-Signature}（{@code v0=...}）
+     * @param timestamp 请求头 {@code X-Slack-Request-Timestamp}（秒）
+     * @param signature 请求头 {@code X-Slack-Signature}（{@code v0=...}）
      * @param body 原始请求体，未反序列化的字符串
      * @return {@code true} 表示签名对得上，且时间戳在 5 分钟窗口内
      */

@@ -24,22 +24,16 @@ import java.util.UUID;
  * 编译错误——它会变成一行看起来正常的脏数据。
  *
  * @param errorCode 归一化错误码（{@link AuditErrorCode}），不是异常消息原文
- * @param toolCallId 这次调用在模型侧的编号，落库形状是 {@code sha256:<64 hex>}：原值只在
- *     {@code ToolContext} 里流转，进账本前哈希（同 OpenClaw 的 {@code auditToolCallId}）。它标识
- *     「这一次」调用，而 {@code argsDigest} 标识「这组参数」
+ * @param toolCallId 模型侧的调用编号，落库是 {@code sha256:<64 hex>}：原值进账本前哈希
  * @param toolName 工具名；运行类事件为空
  * @param argsDigest 参数指纹；运行类事件为空
  * @param approvalId 放行这次调用的审批编号；没有审批时为空
- * @param sourceId 来源键：同一件事的多次投递共用它（{@code exec:<executionId>} 或
- *     {@code tool:<executionId>:<工具>:<指纹>}）。与 {@code sourceSequence} 组成唯一键，重复投递靠
- *     {@code on conflict do nothing} 只留第一行（{@code audit-event-store.ts:81-116}）
+ * @param sourceId 来源键：同一件事的多次投递共用它；与 {@code sourceSequence} 组成唯一键
  * @param sourceSequence 来源内序号：1 = started，2 = finished
  * @param message 消息专有的那一组（方向、结果、假名引用）；运行与工具事件为空
- * @param occurredAt 这件事发生的时刻，不是落库时刻：入站消息取 {@code now - durationMs}，其余取构造
- *     那一刻。写成落库时刻的话，一条处理了八秒的消息会显示成"八秒之后才发生"，30 天保留期也按落库
- *     时刻算
- * @param detail 这次变更说了什么：目前只有 {@code elevated.changed} 用它，格式
- *     {@code <from>-><to> until <ISO-8601>}。详情不该挤进 {@code reason_code} 或 {@code args_digest}
+ * @param occurredAt 发生时刻，不是落库时刻；写成落库时刻会让时间线与保留期都偏
+ * @param detail 这次变更说了什么；只有 {@code elevated.changed} 用。详情不挤进 {@code reason_code} 与
+ *     {@code args_digest}
  */
 public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
                          AuditErrorCode errorCode, String toolCallId, String toolName,
@@ -56,10 +50,9 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
      * <p>其余四个字段可空：审计不能因为取不到身份就不写——「有个工具跑了」本身就是事实，只是那一格
      * 没人。为一行缺字段的审计去拒绝整个工具调用，是把记账当成了前置条件。
      *
-     * @param sessionId 那一段（含段的 id）；与 OpenClaw 的同名两列一致（{@code audit-event-store.ts:97-98}）
-     * @param requestedBy 触发这一轮的人。**扩展字段**：OpenClaw 的事件里没有它（人放在 execution
-     *     decision 那一层），我们放在库里供 SQL 追；读接口不返回
-     * @param channel 通道名；只有消息行会落库（{@code audit-event-store.ts:103}）
+     * @param sessionId 那一段（含段 id）
+     * @param requestedBy 触发这一轮的人；扩展字段，读接口不返回
+     * @param channel 通道名；只有消息行会落库
      */
     public record Scope(String executionId, String sessionKey, String sessionId, String agentId,
                         String requestedBy, String channel) {
@@ -129,7 +122,7 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
     /**
      * 一轮结束。
      *
-     * @param status 结局，只能是 succeeded / failed / cancelled / timed_out / unknown
+     * @param status 结局：{@code succeeded} / {@code failed} / {@code cancelled} / {@code timed_out} / ...
      * @param errorCode 归一化错误码，成功时为 null
      * @return 结束事件
      */

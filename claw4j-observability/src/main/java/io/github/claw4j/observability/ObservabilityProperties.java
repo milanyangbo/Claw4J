@@ -26,21 +26,17 @@ import java.util.TreeSet;
  * （{@code SinkConfiguredCondition}）。它们各有独立队列，一条挂掉不拖累另一条。
  *
  * @param enabled 总开关。关着时不建 provider、不建 exporter、不建线程
- * @param endpoint 通用 OTLP HTTP 的 base，如 {@code http://localhost:4318}；带了 {@code /v1/traces}
- *     也认（不会拼成两遍）
+ * @param endpoint 通用 OTLP HTTP 的 base，如 {@code http://localhost:4318}
  * @param serviceName resource 上的 {@code service.name}，默认 {@code claw4j}
- * @param sampleRatio 采样比例，0..1。用 ParentBased(TraceIdRatioBased)，否则子 span 可能被单独丢掉
+ * @param sampleRatio 采样比例 0..1，用 ParentBased(TraceIdRatioBased)
  * @param timeout 单次导出的超时，默认 10 秒：collector 不在同机时留出一次重试的余量
  * @param maxQueueSize batch 队列上限。满了会丢，丢的时候 OTel 自己打日志
- * @param serviceVersion resource 上的 {@code service.version}；为空时取本包的实现版本
- * @param environment resource 上的 {@code deployment.environment.name}。多环境共用一个后端时，没有
- *     它就分不出这条 trace 来自哪
- * @param captureContent 要不要把提示词、思维链、工具入参与返回写进 span。默认开——排障完全依赖它们，
- *     生产上它们是业务数据，部署方应按合规要求关掉
+ * @param serviceVersion resource 上的 {@code service.version}；空时取本包版本
+ * @param environment resource 上的 {@code deployment.environment.name}；多环境共用后端时靠它分
+ * @param captureContent 要不要把提示词、思维链、工具入参与返回写进 span；默认开
  * @param langfuse Langfuse 出口。不给就是关
- * @param providerName 标准指标里 {@code gen_ai.provider.name} 的值，必填且必须是标准枚举之一
- * @param pricing 各模型的单价（{@code $/1M tokens}），算 {@code gen_ai.usage.cost} 用。填标价，时段
- *     折扣见 {@link #pricingWindows}。空表示不算成本——宁可没有，也不写一个编出来的价
+ * @param providerName {@code gen_ai.provider.name} 的值，必填且必须是标准枚举
+ * @param pricing 各模型单价（{@code $/1M tokens}），算 {@code gen_ai.usage.cost}；空表示不算
  * @param pricingWindows 折扣时段：命中哪个窗口，这一轮的单价就整体乘它的因子。空 = 不分时段
  * @param logsEndpoint OTel 事件（logs）的出口。空 = 不发
  * @param quality 质量评估：1% 采样的相关性与忠实度判定
@@ -149,11 +145,11 @@ public record ObservabilityProperties(Boolean enabled,
      *
      * <p>单价单位是 {@code $/1M tokens}，与各家定价页一致；这里除一次 1e6。
      *
-     * @param model              模型名（与 {@code gen_ai.request.model} 同一个值）
-     * @param inputTokens        输入 token 数，<b>含</b>命中缓存的那部分
-     * @param cachedInputTokens  其中命中缓存的 token 数，可为 0
-     * @param outputTokens       输出 token 数
-     * @param at                 这一轮完成的时刻，用来查时段费率；为 null 时按标价
+     * @param model 模型名，与 {@code gen_ai.request.model} 同值
+     * @param inputTokens 输入 token 数，<b>含</b>命中缓存的那部分
+     * @param cachedInputTokens 其中命中缓存的 token 数，可为 0
+     * @param outputTokens 输出 token 数
+     * @param at 这一轮完成的时刻，用来查时段费率；为 null 时按标价
      * @return 成本；模型未配置单价时为空
      */
     public OptionalDouble costOf(String model, long inputTokens, long cachedInputTokens, long outputTokens,
@@ -184,7 +180,7 @@ public record ObservabilityProperties(Boolean enabled,
      * 于是"一条规则覆盖所有模型"仍然是最省事的写法，只是不再是唯一写法。
      *
      * @param model 模型名；null 表示只认不带名单的窗口
-     * @param at    时刻，可为 null（返回 1.0）
+     * @param at 时刻，可为 null（返回 1.0）
      * @return 折扣因子
      */
     public double factorAt(String model, Instant at) {
@@ -276,7 +272,7 @@ public record ObservabilityProperties(Boolean enabled,
      * <p>默认关，且默认 1%。1% 是行业里 LLM-as-a-judge 在线采样的常见档位：判一次要多打一次模型，
      * 全量等于把成本翻倍，而 1% 已经足够看出「这周的答案变差没有」。
      *
-     * @param enabled     开不开。关着时一次 judge 都不调
+     * @param enabled 开不开。关着时一次 judge 都不调
      * @param sampleRatio 采样率，0..1
      */
     public record Quality(Boolean enabled, Double sampleRatio) {
@@ -304,8 +300,8 @@ public record ObservabilityProperties(Boolean enabled,
      * 与没有这一档之前的行为一致。不设成「不知道」：模型这一条已经在价目表里了，
      * 只是没区分命中，这与「整个模型没配价」是两件事。
      *
-     * @param input     未命中缓存的输入价
-     * @param output    输出价
+     * @param input 未命中缓存的输入价
+     * @param output 输出价
      * @param cacheRead 命中缓存的输入价，可为 null（按 {@code input} 算）
      */
     public record ModelPrice(Double input, Double output, Double cacheRead) {
@@ -329,9 +325,9 @@ public record ObservabilityProperties(Boolean enabled,
      * 名单里写了 {@code pricing} 里没有的模型名会在启动期失败：拼错一个名字不会报错、只会让那一档
      * 永远不匹配，症状是"账单一倍"，而没人会想到配置。
      *
-     * @param label  名字，只用来让人读懂（{@code off-peak}）
+     * @param label 名字，只用来让人读懂（{@code off-peak}）
      * @param factor 因子，{@code 0.5} 表示半价；null 当 1.0
-     * @param utc    命中的时间段（UTC）；空表示永不命中
+     * @param utc 命中的时间段（UTC）；空表示永不命中
      * @param models 只对哪些模型生效；空表示全部
      */
     public record PricingWindow(String label, Double factor, List<UtcRange> utc, List<String> models) {
@@ -350,7 +346,7 @@ public record ObservabilityProperties(Boolean enabled,
          * 这个时刻、这个模型，命中这个窗口吗。
          *
          * @param model 模型名；为 null 时只有不带名单的窗口命中
-         * @param at    时刻
+         * @param at 时刻
          * @return 命中为真
          */
         boolean covers(String model, Instant at) {
@@ -378,7 +374,7 @@ public record ObservabilityProperties(Boolean enabled,
          *
          * @param days 生效的星期几；空表示每天
          * @param from 起点（含），null 当 00:00
-         * @param to   终点（不含），null 表示到当天结束
+         * @param to 终点（不含），null 表示到当天结束
          */
         public record UtcRange(List<DayOfWeek> days, LocalTime from, LocalTime to) {
 
@@ -409,9 +405,7 @@ public record ObservabilityProperties(Boolean enabled,
      * {@code http://localhost:3000/v1/traces} 上——404，而且 exporter 只记一条「导出失败」，
      * 看起来像 Langfuse 没起来。两种路径分开写死在各自的地方。
      *
-     * @param endpoint Langfuse 的基地址，例如 {@code http://localhost:3000}（自托管）或
-     *     {@code https://cloud.langfuse.com}。写全的
-     *     {@code …/api/public/otel/v1/traces} 也认
+     * @param endpoint Langfuse 基地址，如 {@code https://cloud.langfuse.com}
      * @param publicKey 项目公钥（{@code pk-lf-…}）。真 Langfuse 缺它必然 401
      * @param secretKey 项目私钥（{@code sk-lf-…}）
      */

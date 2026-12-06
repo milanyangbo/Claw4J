@@ -46,8 +46,8 @@ public final class CooldownStore {
     /**
      * 一条冷却。
      *
-     * @param until    到这个时刻之前别用
-     * @param reason   上一次失败的原因
+     * @param until 到这个时刻之前别用
+     * @param reason 上一次失败的原因
      */
     public record Cooldown(Instant until, FailoverReason reason, int failures) {
     }
@@ -77,8 +77,8 @@ public final class CooldownStore {
     /**
      * 记一次失败。
      *
-     * @param key               {@code provider} 或 {@code provider/model}，作用域见下面说明
-     * @param reason            失败原因
+     * @param key {@code provider} 或 {@code provider/model}
+     * @param reason 失败原因
      * @param providerRetryAfter 供应商给的时长，没有就是 null（只对限流有意义）
      * @return 这次之后的冷却；不冷却时为空
      */

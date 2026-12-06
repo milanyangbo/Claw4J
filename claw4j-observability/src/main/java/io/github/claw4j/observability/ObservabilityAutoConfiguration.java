@@ -201,9 +201,9 @@ public class ObservabilityAutoConfiguration {
      *
      * <p>抽出来是因为两条出口除 exporter 外完全一样：队列上限用同一个配置项，超了丢的策略也一致。
      *
-     * @param properties    观测配置（取队列上限）
-     * @param exporter      这一条出口的 exporter
-     * @param meters        指标注册表；为空时不包计数（观测没开就没有可看的地方）
+     * @param properties 观测配置（取队列上限）
+     * @param exporter 这一条出口的 exporter
+     * @param meters 指标注册表；为空时不包计数（观测没开就没有可看的地方）
      * @param componentName 这条出口在指标上的名字，两条出口要分得开
      * @return 配好的批量处理器
      */

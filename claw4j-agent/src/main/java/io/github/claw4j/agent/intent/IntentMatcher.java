@@ -70,7 +70,7 @@ public final class IntentMatcher {
     /**
      * 这一条意图是否被这句话命中。
      *
-     * @param text   用户这一句
+     * @param text 用户这一句
      * @return 命中即 true
      */
     public static boolean matches(StandingIntent intent, String text) {
@@ -88,7 +88,7 @@ public final class IntentMatcher {
     /**
      * 从候选里挑出命中的。
      *
-     * @param text       用户这一句
+     * @param text 用户这一句
      * @return 命中的，保持候选顺序
      */
     public static List<StandingIntent> match(List<StandingIntent> candidates, String text) {
@@ -111,7 +111,7 @@ public final class IntentMatcher {
     /**
      * 一条触发词是否命中。
      *
-     * @param text    文本
+     * @param text 文本
      * @return 命中即 true
      */
     private static boolean hit(String keyword, String text) {

@@ -64,7 +64,7 @@ public class DescriptiveToolSearchTool {
     private final Integer advisorMaxResults;
 
     /**
-     * @param toolIndex         工具索引，必填
+     * @param toolIndex 工具索引，必填
      * @param advisorMaxResults 模型没传 {@code maxResults} 时的缺省值
      */
     public DescriptiveToolSearchTool(ToolIndex toolIndex, @Nullable Integer advisorMaxResults) {
@@ -75,8 +75,8 @@ public class DescriptiveToolSearchTool {
     /**
      * 一次命中。
      *
-     * @param name        工具名，模型用它发起调用
-     * @param input       参数签名，例如 {@code (path: string, lines?: string)}；取不到时为空串
+     * @param name 工具名，模型用它发起调用
+     * @param input 参数签名，如 {@code (path: string, lines?: string)}；取不到为空串
      */
     public record ToolHit(String name, String description, String input) {
     }

@@ -62,9 +62,7 @@ public interface MessageAudit {
      * @param chatRef 通道内的会话地址（原文，实现负责假名化）
      * @param messageRef 这条消息在平台上的编号（原文）
      * @param reasonCode 原因码，没有时为 null
-     * @param direct 是不是私聊；null 表示这个调用方不知道（落 {@code unknown}）。
-     *     这个事实在通道解析时就有了（ADR-0029：Slack 看 {@code channel_type}、飞书看
-     *     {@code chat_type}），审计只是把它传下去，不自己猜
+     * @param direct 是不是私聊；null 表示不知道（落 {@code unknown}），不自己猜
      */
     record Inbound(String executionId, String agentId, String channel, String chatRef, String messageRef,
                    String actorId, MessageOutcome outcome, String reasonCode, long durationMs,

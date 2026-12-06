@@ -75,7 +75,7 @@ public final class McpToolProvider implements ToolCallbackProvider, AutoCloseabl
     /**
      * 带观测的一层工具来源。
      *
-     * @param connections  每个 server 一条连接
+     * @param connections 每个 server 一条连接
      * @param observations 观测注册表，可为 null（按 NOOP 处理）
      */
     public McpToolProvider(List<McpConnection> connections, ObservationRegistry observations) {

@@ -76,8 +76,8 @@ public final class SessionRecallScope {
      * "拒了"，对模型却是两句不同的话——一句让它补上下文，一句说明这是别人的会话。合成一个
      * false 之后，工具只能回一句含糊的"不能查"，排查时也分不清是宿主漏传还是越权尝试。
      *
-     * @param who       当前身份，可以为 null（单参入口就没有）
-     * @param sessionId 当前这一段，可以为 null
+     * @param who 当前身份，可以为 null（单参入口就没有）
+     * @param sessionId 当前这一段；跨会话档也要传，否则判断不了该不该查
      * @return 判定结果，{@link Admission#ADMITTED} 表示可以查
      */
     public Admission admit(Principal who, String sessionId) {
@@ -103,7 +103,7 @@ public final class SessionRecallScope {
      * <p>前缀只到 {@code <owner>:} 为止，所以其后接什么（通道、chatId、段）都成立。反过来，
      * 把新维度拼在 owner 前面会让这条校验对别人成立——那是一条静默的越权读。
      *
-     * @param who       当前身份，为 null 时返回 false
+     * @param who 当前身份，为 null 时返回 false
      * @param sessionId 待校验的会话 id，为 null 时返回 false
      * @return 前缀匹配则为 true
      */
@@ -123,7 +123,7 @@ public final class SessionRecallScope {
      *
      * @param sessionId 当前这一段；跨会话档不用它，但仍然要传——它是"你在哪个上下文里问的"，
      *                  空的话连该不该查都判断不了
-     * @param search    查询条件
+     * @param search 查询条件
      * @return 命中的事件；没命中时是空列表
      */
     public List<SessionEvent> events(String sessionId, CrossSessionEvents.Search search) {

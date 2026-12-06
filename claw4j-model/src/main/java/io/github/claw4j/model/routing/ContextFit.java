@@ -52,10 +52,10 @@ public final class ContextFit {
      *
      * <p>稳定分区：同组内保持原顺序，所以配置里的偏好还在。容量未知的（0）排到后面，但仍在链上。
      *
-     * @param refs       候选（只含失败位置之后的那些）
-     * @param required   需求下界
+     * @param refs 候选（只含失败位置之后的那些）
+     * @param required 需求下界
      * @param capacities 每个候选的有效容量；查不到按 0
-     * @param <T>        候选类型
+     * @param <T> 候选类型
      * @return 新的顺序，长度与入参相同
      */
     public static <T> java.util.List<T> preferFitting(java.util.List<T> refs, int required,

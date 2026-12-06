@@ -27,8 +27,8 @@ public interface ApprovedPlanRunner {
     /**
      * 一次要执行的调用。
      *
-     * @param approvalId 审批编号——闸靠它认出"这次已经批过"，审计里的 {@code approval_id} 也从它来
-     * @param argsJson 冻结住的参数（exec 是 {@code {"cwd":…,"command":…}}，其它工具是参数原文）
+     * @param approvalId 审批编号：闸靠它认出这次批过，审计的 {@code approval_id} 也从它来
+     * @param argsJson 冻结住的参数（exec 是 {@code cwd} 与 {@code command} 两个键，其它是原文）
      * @param owner 发起人（审批的归属人，也是执行身份）
      */
     record Approved(String approvalId, String toolName, String argsJson, String owner, String sessionKey,

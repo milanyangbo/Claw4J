@@ -90,9 +90,8 @@ public class OperationalTools {
     /**
      * 求一条 cron 接下来几次触发时间。
      *
-     * @param expression 五字段表达式（分 时 日 月 周），支持 {@code *}、{@code a-b}、
-     *                   {@code *}{@code /n}、{@code a-b/n} 与逗号列表；日与周不能同时限制
-     * @param count      要几次，1..20
+     * @param expression 五字段表达式（分 时 日 月 周），支持 {@code *}、{@code a-b}、{@code *}{@code /n} 与列表
+     * @param count 要几次，1..20
      * @return 触发时间列表，按时间递增；四年内凑不满时只有实际能凑到的那些
      * @throws IllegalArgumentException 表达式不合法，或四年内没有匹配的时间
      */

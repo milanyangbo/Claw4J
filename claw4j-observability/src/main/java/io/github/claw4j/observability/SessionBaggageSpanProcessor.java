@@ -35,7 +35,7 @@ public final class SessionBaggageSpanProcessor implements SpanProcessor {
      * 新 span 开始时，从父上下文里的 baggage 取两个键写成属性。
      *
      * @param parentContext 新 span 的父上下文（baggage 从这儿来）
-     * @param span          刚开始的 span
+     * @param span 刚开始的 span
      */
     @Override
     public void onStart(Context parentContext, ReadWriteSpan span) {

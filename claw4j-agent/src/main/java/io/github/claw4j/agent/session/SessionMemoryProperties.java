@@ -10,17 +10,12 @@ import java.time.Duration;
  * <p>前两项与部署相关，中间三项与压缩相关，最后一项是清理间隔。没有"要不要用记忆"这个选项，也没有
  * "换实现"这个选项。
  *
- * @param schema 会话表所在的 schema，默认 {@value SessionSchema#DEFAULT_SCHEMA}
+ * @param schema 会话表所在 schema，默认 {@value SessionSchema#DEFAULT_SCHEMA}
  * @param poolSize 会话连接池大小，默认 2：每轮一写一读的小事务，给多了只是占连接
- * @param contextWindow 上下文窗口的 token 数，压缩阈值按它的比例算。这是模型的元数据，而本仓库没有
- *     模型目录，暂放在这个命名空间；换模型只改这一个数
- * @param triggerRatio 到窗口的百分之多少就压，默认 0.5：留一半给"压完之后的这一轮"。比 OpenClaw
- *     保守——它按 {@code min(75% 窗口, 窗口 − reserve)} 触发，前提是有 overflow recovery
- * @param eventsToKeep 压缩时保留最近多少条事件不压，与框架 {@code CompactionWindow.DEFAULT_WINDOW}
- *     同值。OpenClaw 那边是 20000 token 的预算，这里是条数
- * @param cleanupInterval 过期会话的清理间隔。本类不读它，读的是 {@link SessionExpirySweep} 上
- *     {@code @Scheduled} 的占位符；出现在这里只为了在绑定期把坏值挡下来——{@code PT0S} 会让清理
- *     退化成热循环
+ * @param contextWindow 上下文窗口 token 数，压缩阈值按它的比例算
+ * @param triggerRatio 到窗口的百分之多少就压，默认 0.5：留一半给压完那一轮
+ * @param eventsToKeep 压缩时保留最近多少条事件，与 {@code CompactionWindow.DEFAULT_WINDOW} 同值
+ * @param cleanupInterval 清理间隔；本类不读它，只把坏值在绑定期挡下来
  */
 @ConfigurationProperties("claw4j.advisor.session")
 public record SessionMemoryProperties(String schema, int poolSize,

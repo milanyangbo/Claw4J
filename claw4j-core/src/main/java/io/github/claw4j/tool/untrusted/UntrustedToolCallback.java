@@ -60,7 +60,7 @@ public final class UntrustedToolCallback implements ToolCallback {
     /**
      * 包装：内容进上下文之前加边界与来源行。
      *
-     * @param withWarning 是否带边界提示句。web_search 不带（与 OpenClaw 一致），其余带
+     * @param withWarning 是否带边界提示句；{@code web_search} 不带，其余带
      * @param meters 计数用；可以为 null
      * @return 包装过的工具
      */

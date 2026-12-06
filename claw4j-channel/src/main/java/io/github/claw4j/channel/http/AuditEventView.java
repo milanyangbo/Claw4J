@@ -14,8 +14,7 @@ import io.github.claw4j.domain.port.AuditQuery;
  * <p>{@code args_digest} 与 {@code approval_id} 是扩展列，故意不外带：留在库里供 SQL 追，塞进报文
  * 就等于让这个接口不再是它那份 schema 的实例。
  *
- * @param eventType 变体判别：{@code agent_run} / {@code tool_action} / {@code inbound_message} /
- *     {@code outbound_message}
+ * @param eventType 变体判别：{@code agent_run} / {@code tool_action} / {@code *_message}
  * @param schemaVersion 恒为 1
  * @param sourceSequence 来源内序号：1 = started，2 = finished
  * @param occurredAt 发生时刻，Unix 毫秒

@@ -60,10 +60,10 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
     private final Supplier<String> apiKey;
 
     /**
-     * @param http     HTTP 客户端
-     * @param json     JSON 编解码
+     * @param http HTTP 客户端
+     * @param json JSON 编解码
      * @param settings 端点、模型、超时、候选数、阈值与失败策略
-     * @param apiKey   取凭据真值的入口，每次请求现取
+     * @param apiKey 取凭据真值的入口，每次请求现取
      */
     public RerankDocumentPostProcessor(HttpClient http, ObjectMapper json, Settings settings,
                                        Supplier<String> apiKey) {
@@ -116,8 +116,8 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
      * 让上层的检索失败（用户的这一轮对话失败）；{@code fallback} 时退回原顺序，<b>不写回、不剔</b>，
      * 因为此刻手上的分数还是融合分，拿它判重排阈值没有意义。
      *
-     * @param what    出事的环节
-     * @param pool    候选池，失败时原样返回它
+     * @param what 出事的环节
+     * @param pool 候选池，失败时原样返回它
      * @return {@code fallback} 下的候选池
      */
     private List<Document> failed(String what, Exception failure, List<Document> pool) {
@@ -169,7 +169,7 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
      * <p>被点到的候选分数<b>一定</b>排在前面（见 {@link Ranked#scored()}），因为补在后面的那些
      * 拿的是融合分，两个量纲不能混在一起判阈值。
      *
-     * @param results   服务返回的下标与分数
+     * @param results 服务返回的下标与分数
      * @return 重排后的列表（前 {@code scored} 条有重排分）
      */
     private Ranked rank(List<Document> documents, List<Result> results) {
@@ -239,7 +239,7 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
     /**
      * 重排后的候选池。
      *
-     * @param scored    前多少条带重排分；其余是服务没点到的，分数仍是融合分
+     * @param scored 前多少条带重排分；其余是服务没点到的，分数仍是融合分
      */
     private record Ranked(List<Document> documents, int scored) {
     }
@@ -250,12 +250,12 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
      * <p>收成一个对象而不是八个参数：{@code candidates}、{@code minScore} 与 {@code failFast}
      * 挨在一起时，按位置传参一次错位就是"阈值当成了条数"，而编译照样过。
      *
-     * @param url        完整端点
-     * @param model      rerank 模型名
-     * @param timeout    超时
+     * @param url 完整端点
+     * @param model rerank 模型名
+     * @param timeout 超时
      * @param candidates 送进重排的条数，至少 1
-     * @param minScore   重排分下限，{@code 0} = 不剔
-     * @param failFast   {@code true} = 失败抛出；{@code false} = 退回原顺序
+     * @param minScore 重排分下限，{@code 0} = 不剔
+     * @param failFast {@code true} = 失败抛出；{@code false} = 退回原顺序
      */
     public record Settings(String url, String model, Duration timeout, int candidates, double minScore,
                            boolean failFast) {
@@ -271,10 +271,10 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
     /**
      * 请求体。字段名用注解钉死：端点是 OpenAI 兼容格式，snake_case 是它的契约。
      *
-     * @param model           模型名
-     * @param query           用户问题
-     * @param documents       候选正文
-     * @param topN            要返回几条
+     * @param model 模型名
+     * @param query 用户问题
+     * @param documents 候选正文
+     * @param topN 要返回几条
      * @param returnDocuments 是否回传正文，本类固定 false
      */
     record Request(String model, String query, List<String> documents,
@@ -296,7 +296,7 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
     }
 
     /**
-     * @param index          对应输入 {@code documents} 中的下标
+     * @param index 对应输入 {@code documents} 中的下标
      * @param relevanceScore 0~1，同一请求内可比、跨请求不可比
      */
     @JsonIgnoreProperties(ignoreUnknown = true)

@@ -52,9 +52,9 @@ public interface ExecApprovalPort {
     /**
      * 待批的一条命令。
      *
-     * @param command  模型的原始命令
-     * @param cwd      它将在哪个目录里跑
-     * @param reason   为什么要问（给人看的理由，不是判定依据）
+     * @param command 模型的原始命令
+     * @param cwd 它将在哪个目录里跑
+     * @param reason 为什么要问（给人看的理由，不是判定依据）
      */
     record Request(String command, Path cwd, List<String> segments, String reason) {
 
@@ -83,7 +83,7 @@ public interface ExecApprovalPort {
      * 等于批准的是「某个时间点的意图」，那正是这条机制要挡的。
      *
      * @param kind 结论档位
-     * @param plan 冻结件；{@link Kind#DENY} 与 {@link Kind#UNDECIDED} 时为 {@code null}
+     * @param plan 冻结件；{@code DENY} 与 {@code UNDECIDED} 时为 null
      * @param approvalId 登记上的审批编号；没登记上时为 {@code null}
      * @param detail 给人看的一句话（卡片上、工具结果里都用它）
      */
@@ -138,7 +138,7 @@ public interface ExecApprovalPort {
          * 这一轮没有结论。
          *
          * @param approvalId 登记上的编号，可以为 {@code null}
-         * @param detail     为什么（"已登记，编号 X" 或 "这个部署没有审批设施"）
+         * @param detail 为什么（"已登记，编号 X" 或 "这个部署没有审批设施"）
          * @return 结论
          */
         public static Decision undecided(String approvalId, String detail) {

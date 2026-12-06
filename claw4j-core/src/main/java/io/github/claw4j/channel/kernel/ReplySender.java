@@ -15,7 +15,7 @@ public interface ReplySender {
      * 发一段文本。
      *
      * @param conversationId 回哪条会话，与 {@link InboundEvent#conversationId()} 同源
-     * @param text           已经切好的一段文本，不会为空
+     * @param text 已经切好的一段文本，不会为空
      * @throws RuntimeException 发送失败，实现按平台语义选择具体类型
      */
     void send(String conversationId, String text);

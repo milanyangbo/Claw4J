@@ -54,7 +54,7 @@ public class MeteredToolCallback implements ToolCallback {
     /**
      * 只加计量的包装。
      *
-     * @param registry 指标注册表；为 null 表示调用方没装 actuator，照常记录调用，只是没有指标可报
+     * @param registry 指标注册表；null 表示没装 actuator，照常记录调用
      */
     public MeteredToolCallback(ToolCallback delegate, MeterRegistry registry) {
         this(delegate, registry, null, ObservationRegistry.NOOP);
@@ -75,8 +75,7 @@ public class MeteredToolCallback implements ToolCallback {
      *
      * @param registry 指标注册表，可为 null
      * @param audit 审计接缝，可为 null
-     * @param observations 框架那个观测注册表；为 null 按
-     *     {@link ObservationRegistry#NOOP} 处理——少传一个参数不该让调用失败，只是拿不到编号
+     * @param observations 观测注册表；null 按 {@link ObservationRegistry#NOOP}，少传一个参数不该让调用失败
      */
     public MeteredToolCallback(ToolCallback delegate, MeterRegistry registry,
                                ToolCallAudit audit, ObservationRegistry observations) {

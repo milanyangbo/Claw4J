@@ -15,7 +15,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 那种情况启动失败，见 {@link SensitiveWords#load(java.nio.file.Path)}。
  *
  * @param sensitiveWordsFile 词表文件路径，相对路径按启动时的工作目录解析；空表示不装拦截
- * @param failureResponse    命中时原样返回给用户的文本
+ * @param failureResponse 命中时原样返回给用户的文本
  */
 @ConfigurationProperties("claw4j.guard")
 public record GuardProperties(String sensitiveWordsFile, String failureResponse) {

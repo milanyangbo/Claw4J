@@ -240,7 +240,7 @@ public final class ExternalContent {
      * 加边界（不限长）。
      *
      * @param body 正文，会先过 {@link #sanitize}
-     * @param withWarning 是否带 {@link #WARNING}。web_fetch 带，web_search 不带（与 OpenClaw 一致）
+     * @param withWarning 是否带 {@link #WARNING}；{@code web_fetch} 带，{@code web_search} 不带
      * @return 包好的文本
      */
     public static String wrap(String body, Source source, boolean withWarning) {

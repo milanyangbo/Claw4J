@@ -61,9 +61,7 @@ public class AgentContextAdvisor implements CallAdvisor, StreamAdvisor {
      * 构造。
      *
      * @param sections 要接在正文后面的共享段，按人设声明的顺序
-     * @param clock 必须带时区（{@code Clock.system(zone)}）。传 {@code Clock.systemUTC()} 也
-     *     能用，但那正是这里要防的事：容器里的默认时区通常是 UTC，晚上八点之后今天在模型
-     *     那里已经是明天
+     * @param clock 必须带时区；容器默认 UTC，晚上八点之后今天在模型那里已是明天
      */
     public AgentContextAdvisor(Persona persona, List<PromptSection> sections,
                               List<GlossarySection> glossary, Clock clock) {

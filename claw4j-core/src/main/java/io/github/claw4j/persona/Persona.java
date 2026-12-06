@@ -27,11 +27,11 @@ import java.util.Set;
  * <p>口径是引用，不是内容：{@code glossary} 写的是文件路径。抄进去的后果可预见——两份 agent 各写一遍，
  * 改一处必漏一处，而漏掉的那处会让两个助手对同一个数字给出两种说法。
  *
- * @param name 配置里点名它用的名字（{@code claw4j.agent.default}）
+ * @param name 点名它用的名字（{@code claw4j.agent.default}）
  * @param description 一句话说明它是干什么的。选不到 agent 时要靠它列候选，所以不能空
  * @param systemPrompt 正文。这个 agent 与别人不一样的那部分全写在这里
  * @param sections 通用段落的引用，按声明顺序接在正文之后；空表示全写在正文里
- * @param tier 覆盖全局 {@code claw4j.tools.profile}；空表示用全局那份
+ * @param tier 覆盖 {@code claw4j.tools.profile}；空表示用全局那份
  * @param glossary 口径文件的引用；空表示这个 agent 没有额外口径
  */
 public record Persona(String name,

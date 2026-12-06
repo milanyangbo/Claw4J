@@ -53,8 +53,7 @@ public class RefundTools {
     /**
      * 按状态分组。
      *
-     * @param month 月份，形如 {@code 2026-11}。只用来在回答里点名，不参与过滤——
-     *              演示文件本身就是一个月的数据，按它过滤反而会让"文件放错月份"变成静默的空结果
+     * @param month 月份，形如 {@code 2026-11}。只用于在回答里点名，不参与过滤
      * @return 一张按状态排的文本表；读不到文件时是一句说明
      */
     @Tool(name = "refundStatusBreakdown", description = DESCRIPTION)

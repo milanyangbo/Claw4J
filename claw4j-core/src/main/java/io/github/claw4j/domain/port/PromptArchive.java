@@ -24,7 +24,7 @@ public interface PromptArchive {
      * 那会把观测的失败变成回答的失败。
      *
      * @param executionId 这一轮的编号，作为主键；同一个编号再存一次就覆盖
-     * @param prompt      整份提示词，不能为 null
+     * @param prompt 整份提示词，不能为 null
      */
     void archive(String executionId, String prompt);
 }

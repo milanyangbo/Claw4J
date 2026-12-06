@@ -79,7 +79,7 @@ public final class ProcessStdioMcpEndpoint {
      * @param command 起哪个程序，argv 的第一个元素
      * @param inheritEnv 从父进程透传哪些变量名（默认只该有 {@code PATH}）
      * @param env 显式给出的变量，值是句柄；不传任何值时子进程没有环境变量（含 PATH）
-     * @param secrets 句柄的解析器，只在 {@link #openTransport()} 里被用到
+     * @param secrets 句柄解析器，只在 {@link #openTransport()} 里用到
      * @return 端点
      */
     public static ProcessStdioMcpEndpoint of(String name, String command, List<String> args,

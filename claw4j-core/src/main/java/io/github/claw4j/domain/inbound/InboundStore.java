@@ -32,7 +32,7 @@ public interface InboundStore {
      * <p>这一句必须是原子的（库里是 {@code on conflict do nothing} 再加一次回读）：两条重推
      * 几乎同时到达时，只有一条能插进去，另一条必须看到"已经有了"。
      *
-     * @param event   要入队的那条
+     * @param event 要入队的那条
      * @param laneKey 串行车道，通常是 conversationId
      * @return 落库结果；重复时是它属于哪一种重复
      */
@@ -45,9 +45,9 @@ public interface InboundStore {
      * <p>乐观更新（{@code update … where status = 'pending'}）：两个执行者同时认领时只有一个能成，
      * 另一个空手而归，而不是两条都拿到同一条。
      *
-     * @param queueName    队列名，一个通道一份
+     * @param queueName 队列名，一个通道一份
      * @param blockedLanes 正在跑的车道与刚刚放回去的车道。看着它才能串行
-     * @param claimOwner   认领人标识，写进认领行
+     * @param claimOwner 认领人标识，写进认领行
      * @return 认领到的那条；没有可认领的返回空
      */
     Optional<ClaimedInbound> claimNext(String queueName, Set<String> blockedLanes, String claimOwner);
@@ -55,7 +55,7 @@ public interface InboundStore {
     /**
      * 完成：状态置 completed、内容清空、留 tombstone。
      *
-     * @param claim        认领凭据
+     * @param claim 认领凭据
      * @param metadataJson 随行记下的元数据，可以为 {@code null}
      * @return 令牌对不上（已被别人接管）时为 {@code false}
      */
@@ -64,7 +64,7 @@ public interface InboundStore {
     /**
      * 交还：回 pending、{@code attempts + 1}、记下原因。
      *
-     * @param claim     认领凭据
+     * @param claim 认领凭据
      * @return 令牌对不上时为 {@code false}
      */
     boolean release(ClaimRef claim, String lastError);
@@ -72,8 +72,8 @@ public interface InboundStore {
     /**
      * 终止：进死信，记原因。到上限与"永久失败"都走它。
      *
-     * @param claim   认领凭据
-     * @param reason  机器可读的原因码
+     * @param claim 认领凭据
+     * @param reason 机器可读的原因码
      * @return 令牌对不上时为 {@code false}
      */
     boolean fail(ClaimRef claim, String reason, String message);
@@ -84,8 +84,7 @@ public interface InboundStore {
      * <p>丢了一个认领人不算一次投递失败，它的重试历史该保留。涨 {@code attempts} 的话，
      * "进程重启三次"就能把一条完全正常的消息的额度耗光。
      *
-     * @param lease     认领多久没结算算超时。启动时传 {@link Duration#ZERO}：那一刻只有一个进程，
-     *                  所有 {@code claimed} 都是孤儿
+     * @param lease 认领多久没结算算超时；启动时传 {@link Duration#ZERO}（全是孤儿）
      * @return 收回了几条
      */
     int recoverStaleClaims(String queueName, Duration lease);

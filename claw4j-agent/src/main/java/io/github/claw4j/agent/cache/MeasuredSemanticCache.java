@@ -38,7 +38,7 @@ final class MeasuredSemanticCache implements SemanticCache {
      *
      * <p>与 {@code ExportHealthSpanExporter.wrap} 同一个约定：观测没开就不该多一层壳。
      *
-     * @param meters   指标注册表，可为 null
+     * @param meters 指标注册表，可为 null
      * @return 计数版，或原对象
      */
     static SemanticCache wrap(SemanticCache delegate, MeterRegistry meters) {

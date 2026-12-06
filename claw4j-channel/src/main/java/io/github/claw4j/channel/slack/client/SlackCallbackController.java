@@ -83,10 +83,9 @@ public class SlackCallbackController {
      *
      * <p>返回即 ACK：认人、异步执行、回推全在 {@link InboundDispatcher} 里。
      *
-     * @param timestamp header 里的 {@code X-Slack-Request-Timestamp}（秒），验签用；
-     *     与当前相差超过 5 分钟即判为重放
-     * @param signatureHeader header 里的 {@code X-Slack-Signature}（{@code v0=...}）
-     * @param retryNum header 里的 {@code X-Slack-Retry-Num}，Slack 重投时才有；只记日志
+     * @param timestamp 请求头 {@code X-Slack-Request-Timestamp}（秒）；相差超过 5 分钟判重放
+     * @param signatureHeader 请求头 {@code X-Slack-Signature}（{@code v0=...}）
+     * @param retryNum 请求头 {@code X-Slack-Retry-Num}，重投时才有；只记日志
      * @param body 原始报文，未反序列化——签名覆盖它
      * @return 空串；只有握手会返回 {@code challenge} 原文
      */

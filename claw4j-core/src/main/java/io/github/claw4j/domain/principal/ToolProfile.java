@@ -50,8 +50,8 @@ public record ToolProfile(ToolTier profile, Set<String> allow, Set<String> deny,
     /**
      * 不带 {@code alsoAllow} 的构造：它默认空。
      *
-     * @param allow   白名单
-     * @param deny    黑名单
+     * @param allow 白名单
+     * @param deny 黑名单
      */
     public ToolProfile(ToolTier profile, Set<String> allow, Set<String> deny) {
         this(profile, allow, deny, Set.of());
@@ -74,9 +74,8 @@ public record ToolProfile(ToolTier profile, Set<String> allow, Set<String> deny,
      * <p>{@code group:*} 在这里展开（见 {@link ToolGroups}），所以配置里能写
      * {@code deny: [group:plugins]} 一次关掉所有外部工具。
      *
-     * @param allToolNames 组装出来的全部工具名（可以有重复：重名是配置错误，该在清单断言上红，
-     *                     不在这里悄悄合并）
-     * @param registries   各模块声明的画像登记表
+     * @param allToolNames 组装出来的全部工具名；重复项原样保留（该在清单断言上红）
+     * @param registries 各模块声明的画像登记表
      * @return 保留的工具名，以及挡掉的原因
      * @throws IllegalStateException 有工具没声明画像、或筛完一个都不剩
      */
@@ -192,14 +191,12 @@ public record ToolProfile(ToolTier profile, Set<String> allow, Set<String> deny,
      * <p>挡掉的原因分开记，是为了让启动日志能答出"这个部署是什么画像、挡掉了几个、为什么"——只报
      * 一个总数的话，看到"挡掉 6 个"的人分不清是该调 profile 还是该改 deny。
      *
-     * @param kept         留下的工具名，保持输入顺序
-     * @param byTier       因为画像里没有它被挡的
-     * @param byAllow      因为不在 allow 白名单里被挡的
-     * @param byDeny       因为 deny 被排除的
-     * @param widenBlocked 写进了 allow、却因为画像里没有它而不生效的。<b>要放宽得用 alsoAllow</b>，
-     *                     这份清单存在的唯一目的就是把那句话打进启动日志
-     * @param unused       配置里写了、但清单里不存在的名字。不一定错：部署裁剪掉某个模块时，针对它
-     *                     的 deny 条目自然落空。但拼错也长这样，所以日志要把它列出来
+     * @param kept 留下的工具名，保持输入顺序
+     * @param byTier 因为画像里没有它被挡的
+     * @param byAllow 因为不在 allow 白名单里被挡的
+     * @param byDeny 因为 deny 被排除的
+     * @param widenBlocked 写进了 allow 却因画像不生效的；要放宽得用 {@code alsoAllow}
+     * @param unused 配置里写了、清单里没有的名字；裁剪部署时落空是正常的
      */
     public record Selection(List<String> kept, List<String> byTier, List<String> byAllow,
                             List<String> byDeny, List<String> widenBlocked, List<String> unused) {

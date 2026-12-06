@@ -450,10 +450,10 @@ public final class ExecPolicy {
      *       "未命中"这回事。</li>
      * </ul>
      *
-     * @param settings    生效策略
-     * @param command     模型的原始命令，用来判 {@link #analysisOk}
+     * @param settings 生效策略
+     * @param command 模型的原始命令，用来判 {@link #analysisOk}
      * @param allowlisted 是否命中白名单（{@code security=full} 时忽略）
-     * @param durable     是否已有持久批准
+     * @param durable 是否已有持久批准
      * @return 该走哪条路
      */
     public static Verdict verdict(Settings settings, String command, boolean allowlisted,

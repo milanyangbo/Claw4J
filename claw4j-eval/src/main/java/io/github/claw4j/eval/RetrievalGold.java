@@ -15,10 +15,10 @@ import java.util.Set;
  * <p>绑句子不绑段号：段号随切块参数变，改一次 chunk-size 或切块算法，整份评估集就过期，
  * 而过期的评估集比没有更糟——它给出可信的假分数。
  *
- * @param id        kebab-case，报告与报错靠它定位
- * @param question  问给检索器的那句话
+ * @param id {@code 文档路径#块号}；不用向量表的 uuid，重建索引会换一批
+ * @param question 问给检索器的那句话
  * @param reference 参考答案，L2 的 LLM 指标要用；L1 不读它，但一起标好，免得以后再补一遍
- * @param spans     答案所在的原文片段，至少一处
+ * @param spans 答案所在的原文片段，至少一处
  */
 public record RetrievalGold(String id, String question, String reference, List<Span> spans) {
 
@@ -120,8 +120,8 @@ public record RetrievalGold(String id, String question, String reference, List<S
      * "…每日万" 与 "分之五计息…"，"万分之五"被劈成两半，整片 contains 在两段上都为假。
      * 要求重合到一定比例，才既能定位到块，又不会因为一次硬切就让整条 gold 崩掉。
      *
-     * @param piece  一个分片
-     * @param doc    这片应当落在哪份文档
+     * @param piece 一个分片
+     * @param doc 这片应当落在哪份文档
      * @return 命中的段 id
      */
     private List<String> hitsOf(String piece, String doc, List<Chunk> chunks) {
@@ -142,7 +142,7 @@ public record RetrievalGold(String id, String question, String reference, List<S
      * <p>用滚动数组的经典 DP：只留上一行，空间是 O(较短串)。
      * 语料里一段 800 字、一片 20 来字，这点开销比"读不懂为什么落不到"便宜得多。
      *
-     * @param left  一个串
+     * @param left 一个串
      * @return 最长连续重合的字数
      */
     static int longestCommonRun(String left, String right) {
@@ -282,7 +282,7 @@ public record RetrievalGold(String id, String question, String reference, List<S
      * <p>{@code doc} 不只是出处，它参与匹配：同一句话在两份文档里出现时（现行版与归档版），
      * 靠它决定命中的是哪一份，否则归档版会排在前面把现行版顶掉。
      *
-     * @param doc  文档相对路径
+     * @param doc 文档相对路径
      * @param span 答案所在的原句片段，比对时做归一化
      */
     public record Span(String doc, String span) {
@@ -295,7 +295,7 @@ public record RetrievalGold(String id, String question, String reference, List<S
         /**
          * 按文档与原句造一处证据。
          *
-         * @param doc  文档相对路径
+         * @param doc 文档相对路径
          * @return 校验过非空的一处证据
          */
         public static Span of(String doc, String span) {
@@ -306,11 +306,11 @@ public record RetrievalGold(String id, String question, String reference, List<S
     /**
      * 库里的一段。
      *
-     * @param id     {@code 文档路径#块号}，Ragas 的 id 型指标认这个；不用向量表的 uuid，
+     * @param id {@code 文档路径#块号}，Ragas 的 id 型指标认这个；不用向量表的 uuid，
      *               它重建索引就换一批，而"这段来自哪份文档的第几块"必须稳定
-     * @param doc    相对文档目录的路径
-     * @param index  文档内块号，从 1 开始
-     * @param text   段落正文
+     * @param doc 相对文档目录的路径
+     * @param index 文档内块号，从 1 开始
+     * @param text 段落正文
      */
     public record Chunk(String id, String doc, int index, String text) {
 
@@ -323,9 +323,9 @@ public record RetrievalGold(String id, String question, String reference, List<S
         /**
          * 按文档与块号造一段。
          *
-         * @param doc   相对路径
+         * @param doc 相对路径
          * @param index 块号，从 1 开始
-         * @param text  正文
+         * @param text 正文
          * @return id 为 {@code doc#index} 的段
          */
         public static Chunk of(String doc, int index, String text) {

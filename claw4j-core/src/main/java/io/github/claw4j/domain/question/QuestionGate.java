@@ -87,8 +87,7 @@ public interface QuestionGate {
     /**
      * 一句话被当成答复处理的结果。
      *
-     * @param note 给人看的一句话：只有 {@link Verdict#MALFORMED} 时非空，
-     *             内容是"这轮有几题、实际拆出几段"（通道用它回执，HTTP 用它填 {@code ProblemDetail}）
+     * @param note 给人看的一句话；只有 {@code MALFORMED} 时非空
      */
     record AnswerResult(Verdict verdict, String note) {
 
@@ -151,7 +150,7 @@ public interface QuestionGate {
      * @param channel 通道标识，与 {@code OutboundDelivery#channel()} 同口径
      * @param chatRef 通道内的会话地址；HTTP 是请求头里那个 chatId
      * @param creator 提问人。答复的人要与它权限一致
-     * @param timeout 最多等人多久；{@code null} 表示用部署的默认值（{@code claw4j.tools.ask.timeout-seconds}）
+     * @param timeout 最多等人多久；null 用部署默认（{@code claw4j.tools.ask.timeout-seconds}）
      */
     record Ask(String channel, String chatRef, Principal creator, String executionId,
                List<Question> questions, Duration timeout) {
@@ -168,7 +167,7 @@ public interface QuestionGate {
     /**
      * 一道题。
      *
-     * @param id 答案键，同一批问题里唯一（照 OpenClaw 的 {@code ask_user}，如 {@code deploy_target}）
+     * @param id 答案键，同一批问题里唯一（如 {@code deploy_target}）
      * @param header 短标签（界面上当芯片用，比如"部署目标"）
      * @param options 可选项；可以为空——空表示这是一句自由问答
      * @param multiSelect 能不能多选
@@ -197,8 +196,8 @@ public interface QuestionGate {
     /**
      * 一次提问的结局。
      *
-     * @param answers 按<b>问题 {@code id}</b> 分组的答案；非 {@link Status#ANSWERED} 时为空表
-     * @param note 给人看的一句话；只有 {@link Status#INVALID} 时非空
+     * @param answers 按问题 {@code id} 分组的答案；非 {@code ANSWERED} 时为空表
+     * @param note 给人看的一句话；只有 {@code INVALID} 时非空
      */
     record Outcome(Status status, Map<String, List<String>> answers, String note) {
 

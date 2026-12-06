@@ -45,9 +45,9 @@ public final class ProbeThrottle {
     /**
      * 现在能不能放一个探测过去。
      *
-     * @param key            路由键
-     * @param cooldownUntil  冷却到期时刻，没有冷却时传 null
-     * @param hasFallbacks   有没有别的候选；没有时"提前探"是唯一出路
+     * @param key 路由键
+     * @param cooldownUntil 冷却到期时刻，没有冷却时传 null
+     * @param hasFallbacks 有没有别的候选；没有时"提前探"是唯一出路
      * @return 可以探时为 true
      */
     public synchronized boolean mayProbe(String key, Instant cooldownUntil, boolean hasFallbacks) {

@@ -39,7 +39,7 @@ public interface SecretResolver {
      *
      * <p>报错只说句柄名与环境变量名，不回显值、不回显片段：一段失败日志要能贴进工单。
      *
-     * @param name  句柄名
+     * @param name 句柄名
      * @param where 配置项的全名，用来回答"是哪一行配错了"
      * @return 真值
      * @throws MissingSecretException 该句柄在环境里不存在或为空

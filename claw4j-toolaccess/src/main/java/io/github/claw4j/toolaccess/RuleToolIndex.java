@@ -54,8 +54,8 @@ public final class RuleToolIndex implements ToolIndex {
     private final Set<String> warned = ConcurrentHashMap.newKeySet();
 
     /**
-     * @param delegate   内层索引（正则 / Lucene / 向量 / 融合任意一档）
-     * @param rules      规则表，可以是空表（那时 {@link ToolSearch} 根本不会包这一层）
+     * @param delegate 内层索引（正则 / Lucene / 向量 / 融合任意一档）
+     * @param rules 规则表，可以是空表（空表时不会包这一层）
      * @param categories 分组规则，只用来判断规则点名的工具属不属于模型收窄的那一组
      * @throws IllegalStateException 某条规则的正则编译不过
      */
@@ -230,8 +230,8 @@ public final class RuleToolIndex implements ToolIndex {
      * 一条编译好的规则。
      *
      * @param pattern 匹配整句 query 用的正则
-     * @param tools   命中后要置顶的工具名，按配置顺序
-     * @param source  配置里写的那串正则，只用于日志与异常消息
+     * @param tools 命中后要置顶的工具名，按配置顺序
+     * @param source 配置里写的那串正则，只用于日志与异常消息
      */
     private record CompiledRule(Pattern pattern, List<String> tools, String source) {
     }

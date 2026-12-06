@@ -56,9 +56,9 @@ public class GuardedQueryRewriter implements QueryTransformer {
     private volatile QueryTransformer resolved;
 
     /**
-     * @param delegate 取真正的改写器；用 {@code Supplier} 是为了把"解析模型"推迟到第一次检索
-     * @param guard    保护层，决定跳过与校验
-     * @param timeout  超过就按原问题检索
+     * @param delegate 取真正的改写器；{@code Supplier} 把解析推迟到第一次检索
+     * @param guard 保护层，决定跳过与校验
+     * @param timeout 超过就按原问题检索
      */
     public GuardedQueryRewriter(Supplier<QueryTransformer> delegate, RewriteGuard guard, Duration timeout) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");

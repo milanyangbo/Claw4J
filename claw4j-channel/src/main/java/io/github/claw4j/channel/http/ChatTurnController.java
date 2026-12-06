@@ -230,8 +230,7 @@ public class ChatTurnController {
     /**
      * 提交的回执。
      *
-     * @param status {@code started} 已提交 / {@code running} 这个会话已有活动的一轮 /
-     *     {@code rejected} 线程池满
+     * @param status {@code started} 已提交 / {@code running} 已有活动一轮 / {@code rejected} 线程池满
      */
     public record SendResponse(String chatId, String status) {
     }

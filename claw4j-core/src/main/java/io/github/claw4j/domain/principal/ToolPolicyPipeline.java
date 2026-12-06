@@ -36,7 +36,7 @@ public record ToolPolicyPipeline(List<ToolPolicyLayer> layers) {
     /**
      * 逐层作用。
      *
-     * @param tools 初始清单，保持顺序；重复项原样保留（重名是配置错误，该在别处红，不在这里合并）
+     * @param tools 初始清单，保持顺序；重名原样保留（该在别处红）
      * @return 留下的清单，以及每一层删掉了什么
      */
     public Outcome apply(List<String> tools) {
@@ -73,7 +73,7 @@ public record ToolPolicyPipeline(List<ToolPolicyLayer> layers) {
     /**
      * 一次管线作用的结果。
      *
-     * @param kept  留下的工具名，保持输入顺序
+     * @param kept 留下的工具名，保持输入顺序
      * @param steps 真的删掉了东西的那几层，按作用顺序
      */
     public record Outcome(List<String> kept, List<Step> steps) {
@@ -99,8 +99,8 @@ public record ToolPolicyPipeline(List<ToolPolicyLayer> layers) {
      * <p>两个桶分开记而不是一个 {@code removed}：{@code deny} 与"不在 allow 里"是两条相反的
      * 配置意图，日志里混成一句时，看到"挡掉 3 个"的人分不清是该去删 deny 还是该去补 allow。
      *
-     * @param label      层标签，与配置键同形（{@code global} / {@code sender:id:alice}）
-     * @param denied     因为命中 deny 被排除的
+     * @param label 层标签，与配置键同形（{@code global} / {@code sender:id:alice}）
+     * @param denied 因为命中 deny 被排除的
      * @param notAllowed 因为 allow 非空且没命中被排除的
      */
     public record Step(String label, List<String> denied, List<String> notAllowed) {

@@ -242,8 +242,8 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
      * <p>判据取**用户原话**而不是模型的检索词：后者由模型改写，用户说"让我选"它可能写成
      * {@code deployment environment release pipeline}。用户说了什么，是这一层唯一稳定的输入。
      *
-     * @param selected  要交给模型的清单
-     * @param text      本轮用户消息正文，可为 null
+     * @param selected 要交给模型的清单
+     * @param text 本轮用户消息正文，可为 null
      */
     private void addMentioned(Map<String, ToolCallback> callbacks, Set<ToolCallback> selected,
                               @Nullable String text) {
@@ -315,8 +315,8 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
      * <p>名字对不上时静默跳过：登记方在，回调不在，说明它被工具策略（档位 / allow / deny）挡掉了，
      * 那是策略该有的结果。这里告警的话，每个挡掉的场景都会刷一条，而挡掉是常态。
      *
-     * @param injected  上游登记的注入工具名
-     * @param selected  要交给模型的清单
+     * @param injected 上游登记的注入工具名
+     * @param selected 要交给模型的清单
      */
     private void addInjected(Map<String, ToolCallback> callbacks, @Nullable Object injected,
                              Set<ToolCallback> selected) {

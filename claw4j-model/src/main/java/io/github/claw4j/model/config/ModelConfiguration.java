@@ -156,7 +156,7 @@ public class ModelConfiguration {
      * （RestClient）要 connect + read 两者；流式（WebClient）只设 connect，read 超时会掐断长回答。
      * 用 JDK 自带的 HttpClient，不为此引 reactor-netty。
      *
-     * @param config  这一家的配置
+     * @param config 这一家的配置
      * @return 同步与流式聊天模型
      */
     private static ChatModel deepSeek(ModelProperties.Provider config,
@@ -208,7 +208,7 @@ public class ModelConfiguration {
      * 所以取 readTimeout。SDK 内部重试关掉——重试与路由层的降级叠加会把"换一家试试"
      * 拖成"在这一家上死等三轮"。
      *
-     * @param config  这一家的配置
+     * @param config 这一家的配置
      * @return 走 OpenAI 兼容端点的同步与异步聊天模型
      */
     private static ChatModel openAiCompatible(ModelProperties.Provider config,

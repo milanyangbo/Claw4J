@@ -46,7 +46,7 @@ final class LiveMcpTiers implements ToolTierRegistry {
      *
      * <p>单独留出来是为了能被单测钉住：{@code toolNames()} 事后变长时，画像也要跟着答得出来。
      *
-     * @param names 现在有哪些名字（{@code group:plugins} 靠它）
+     * @param names 现在有哪些名字（{@code group:plugins} 用）
      * @return 画像登记
      */
     static ToolTierRegistry of(Predicate<String> knows, Supplier<Collection<String>> names) {

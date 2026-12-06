@@ -56,8 +56,8 @@ public class MeteredChatModel implements ChatModel {
     }
 
     /**
-     * @param route    路由名（{@code provider/model}）
-     * @param role     角色名（{@code main} / {@code utility}），可以为 null
+     * @param route 路由名（{@code provider/model}）
+     * @param role 角色名（{@code main} / {@code utility}），可为 null
      */
     public MeteredChatModel(ChatModel delegate, String route, String role, MeterRegistry registry) {
         this.role = role;

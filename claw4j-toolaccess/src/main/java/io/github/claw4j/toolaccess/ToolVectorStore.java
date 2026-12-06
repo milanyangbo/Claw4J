@@ -38,9 +38,9 @@ public final class ToolVectorStore {
      * <p>不建向量索引（与知识库那一份一致）：HNSW / IVFFlat 都是近似召回，漏掉的候选不会以任何
      * 方式被看见；工具只有几十个，顺序扫足够，等量级真上来了再单独一个迁移开。
      *
-     * @param jdbc        JDBC 句柄，必填
-     * @param embeddings  向量模型，必填
-     * @param dimensions  向量维度，必须与建表时的 {@code vector(N)} 一致
+     * @param jdbc JDBC 句柄，必填
+     * @param embeddings 向量模型，必填
+     * @param dimensions 向量维度，必须与建表时的 {@code vector(N)} 一致
      * @return 读写 {@code claw4j_tool.tool_index} 的向量库
      */
     public static VectorStore create(JdbcTemplate jdbc, EmbeddingModel embeddings, int dimensions) {

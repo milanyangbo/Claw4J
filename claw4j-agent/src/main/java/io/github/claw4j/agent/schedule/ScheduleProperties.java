@@ -22,8 +22,7 @@ import java.time.Duration;
  * @param maxPerScan 一次扫描最多认领几条，默认 5
  * @param failureThreshold 连续失败几次自动停用，默认 3
  * @param lease 一条被认领之后占多久，默认 5 分钟
- * @param sessionRetention 一次定时运行留下的会话留多久，默认 24 小时。它与「人的对话留 30 天」是两条口径
- *     （OpenClaw 的 {@code cron.sessionRetention} 默认也是 24h）
+ * @param sessionRetention 跑完留下的会话留多久，默认 24h（人的对话是 30 天）
  */
 @ConfigurationProperties("claw4j.schedule")
 public record ScheduleProperties(Duration scanInterval,

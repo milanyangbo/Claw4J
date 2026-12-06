@@ -64,7 +64,7 @@ public final class SandboxPromptSection {
      * 沙箱开着就给一段，关着就什么都不给。
      *
      * @param sandbox 沙箱配置，可为 null（没有这份配置的部署等于没开）
-     * @param exec    执行配置，可为 null；只用来判断要不要披露白名单的形状
+     * @param exec 执行配置，可为 null；只用来判断要不要披露白名单的形状
      * @return 要拼进提示词的那一段；没开沙箱时为空
      */
     public static Optional<PromptSection> of(SandboxProperties sandbox, ExecProperties exec) {

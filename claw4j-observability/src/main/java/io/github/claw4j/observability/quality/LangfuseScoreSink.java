@@ -35,7 +35,7 @@ public class LangfuseScoreSink implements QualityScoreSink {
     private final RestClient http;
 
     /**
-     * @param endpoint  基地址，例如 {@code http://localhost:3000}
+     * @param endpoint 基地址，例如 {@code http://localhost:3000}
      */
     public LangfuseScoreSink(String endpoint, String publicKey, String secretKey) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();

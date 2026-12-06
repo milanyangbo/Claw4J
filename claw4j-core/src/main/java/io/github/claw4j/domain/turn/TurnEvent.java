@@ -10,7 +10,7 @@ import java.time.Instant;
  *
  * <p>{@code seq} 在会话内单调，客户端拿它去重与排序；不跨会话比较，它没有全局含义。
  *
- * @param chatId 会话标识（通道解析出来的那个，就是 {@code InboundMessage#chatId()}）
+ * @param chatId 会话标识（{@code InboundMessage#chatId()}）
  * @param seq 会话内自增，从 1 开始
  * @param text 正文：文本增量是那一块字，其它类型是给人看的一句话
  * @param executionId 这一轮的编号（ADR-0027）；通道给得出来就带上，收尾那条一定有

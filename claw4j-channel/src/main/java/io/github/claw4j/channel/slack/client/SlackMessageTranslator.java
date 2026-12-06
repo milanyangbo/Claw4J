@@ -42,7 +42,7 @@ class SlackMessageTranslator {
      *
      * @param challenge 只有 {@link Kind#HANDSHAKE} 时非空
      * @param reason 只有 {@link Kind#IGNORED} 时非空，直接进日志
-     * @param event 只有 {@link Kind#TEXT} 与 {@link Kind#EMPTY_QUESTION} 时非空
+     * @param event 只有 {@code TEXT} 与 {@code EMPTY_QUESTION} 时非空
      */
     record Parsed(Kind kind, String challenge, String reason, SlackInboundEvent event) {
     }

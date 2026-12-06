@@ -14,7 +14,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * {@code @ConditionalOnProperty} 判，关掉即整套不装。同一个键在两处判断迟早会不一致。
  *
  * @param similarityThreshold 余弦相似度到多少算「同一个问题」
- * @param redisUri 缓存实例的地址；语义缓存落 Redis Stack（RediSearch + RedisJSON）
+ * @param redisUri 缓存实例地址；落 Redis Stack（RediSearch + RedisJSON）
  */
 @ConfigurationProperties("claw4j.advisor.cache")
 public record CacheProperties(Double similarityThreshold, String redisUri) {
@@ -23,13 +23,13 @@ public record CacheProperties(Double similarityThreshold, String redisUri) {
     public static final String DEFAULT_REDIS_URI = "redis://127.0.0.1:6379";
 
     /**
-         * 默认阈值 0.93，宁漏不误。
-         *
-         * <p>实测 {@code text-embedding-v3} 下：同义改写 0.91~0.95、换指标 0.91~0.92、换区域 0.90、换时间
-         * 0.995。纯阈值挡不住「换时间」，那是框架缺少「实体」这一维的代价；0.93 挡得住换区域与换指标，代价是
-         * 漏掉措辞差得多的同义改写。漏只是没省到钱，误是给出另一个问题的答案。
-         *
-         * <p>逐条实测数据与取舍在 {@code docs/design/semantic-cache.md}。
+     * 默认阈值 0.93，宁漏不误。
+     *
+     * <p>实测 {@code text-embedding-v3} 下：同义改写 0.91~0.95、换指标 0.91~0.92、换区域 0.90、换时间
+     * 0.995。纯阈值挡不住「换时间」，那是框架缺少「实体」这一维的代价；0.93 挡得住换区域与换指标，代价是
+     * 漏掉措辞差得多的同义改写。漏只是没省到钱，误是给出另一个问题的答案。
+     *
+     * <p>逐条实测数据与取舍在 {@code docs/design/semantic-cache.md}。
          */
     public static final double DEFAULT_SIMILARITY_THRESHOLD = 0.93;
 

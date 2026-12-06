@@ -60,8 +60,8 @@ public final class ModelRouter implements ChatModel {
     /**
      * 一个候选。
      *
-     * @param ref    引用
-     * @param model  真正干活的模型
+     * @param ref 引用
+     * @param model 真正干活的模型
      */
     public record Candidate(ModelRef ref, ChatModel model, Origin origin) {
 
@@ -89,11 +89,11 @@ public final class ModelRouter implements ChatModel {
     private final ProbeThrottle probes;
 
     /**
-     * @param chain      候选链，第一个是 requested
-     * @param endpoints  每个候选的端点（闸的键要用）
-     * @param cooldowns  冷却表
-     * @param gate       准入闸
-     * @param probes     探测节流
+     * @param chain 候选链，第一个是 requested
+     * @param endpoints 每个候选的端点（闸的键要用）
+     * @param cooldowns 冷却表
+     * @param gate 准入闸
+     * @param probes 探测节流
      */
     public ModelRouter(List<Candidate> chain, Map<ModelRef, Integer> capacities,
                        Map<ModelRef, String> endpoints, CooldownStore cooldowns,
@@ -112,7 +112,7 @@ public final class ModelRouter implements ChatModel {
     /**
      * 拼三段候选链：requested → fallbacks（去重）→ primary（末尾兜底，已在链上就不加）。
      *
-     * @param primary   配置里的主模型候选
+     * @param primary 配置里的主模型候选
      * @return 链
      */
     public static List<Candidate> chain(Candidate requested, List<Candidate> fallbacks, Candidate primary) {

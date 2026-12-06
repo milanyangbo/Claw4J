@@ -21,10 +21,9 @@ import io.github.claw4j.domain.principal.Principal;
  * @param chatRef 通道内的会话地址，可以为 null
  * @param executionId 这一轮是哪一轮，可以为 null
  * @param elevation 这一段会话的提权档，null 按不提权
- * @param toolName 这一次调的是哪个工具，可以为 null：审批行记的是工具名，不该由端口写死
+ * @param toolName 这一次调的工具名，可为 null；审批行据此记录
  * @param argsJson 模型给的参数原文，可以为 null；审批行要拿它与审批编号按参数指纹配对
- * @param approvedBy 这一次是替哪条批准执行的，可以为 null：框架执行那一趟带值，模型自己发起的调用永远是
- *     null，端口据此判断要不要再问一次审批
+ * @param approvedBy 替哪条批准执行的，可为 null；有值就不再问一次审批
  */
 public record ExecCallContext(Principal principal, String sessionKey, String channel, String chatRef,
                               String executionId, Elevation elevation, String toolName, String argsJson,

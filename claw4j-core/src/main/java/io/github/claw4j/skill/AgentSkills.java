@@ -67,7 +67,7 @@ public final class AgentSkills {
      * {@code allowed-tools} 之类不进清单（它们本来也不生效）；它也不带 {@code basePath}，所以「技能目录在哪」
      * 那一行由 {@link #withBaseDirectory} 自己补。不补，随包的脚本模型就指不到，只能靠猜路径。
      *
-     * @param reviewDirectory 审批标记目录；{@code null} 表示技能目录下的 {@code .review}
+     * @param reviewDirectory 审批标记目录；null 取技能目录下的 {@code .review}
      * @param requireApproval 没有审批标记时是否拒绝加载。false 只给「我知道自己在做什么」的部署
      * @return 名为 {@link #TOOL_NAME} 的工具回调
      * @throws IllegalStateException 目录不存在、里面没有 Skill，或没有一份通过审批

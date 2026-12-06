@@ -57,8 +57,7 @@ public final class ToolCallBudget {
      * 按默认的单工具上限建 manager。
      *
      * @param observationRegistry 观测注册表，透传给框架的 manager
-     * @param totalCalls 整轮上限，来自 {@code claw4j.agent.tool-call-limit}；非正数按
-     *     {@link #MAX_TOTAL_CALLS} 处理
+     * @param totalCalls 整轮上限，来自 {@code claw4j.agent.tool-call-limit}；非正数按 {@code MAX_TOTAL_CALLS}
      * @return 生效的 {@code ToolCallingManager}
      */
     public static ToolCallingManager toolCallingManager(ObservationRegistry observationRegistry,
@@ -70,11 +69,8 @@ public final class ToolCallBudget {
      * 带熔断的工具循环 manager，供 {@code ChatClient.builder} 显式传入。
      *
      * @param observationRegistry 观测注册表，透传给框架的 manager
-     * @param totalCalls 整轮上限，来自 {@code claw4j.agent.tool-call-limit}；非正数按
-     *     {@link #MAX_TOTAL_CALLS} 处理。写 0 不是「不限」——那会让一轮无限绕下去，
-     *     真要放开就写一个大数
-     * @param perToolCalls 单工具上限，来自 {@code claw4j.agent.tool-call-limit-per-tool}；
-     *     非正数按 {@link #MAX_CALLS_PER_TOOL} 处理
+     * @param totalCalls 整轮上限；非正数按 {@code MAX_TOTAL_CALLS}。写 0 不是不限，会一直绕下去
+     * @param perToolCalls 单工具上限；非正数按 {@code MAX_CALLS_PER_TOOL}
      * @return 生效的 {@code ToolCallingManager}
      */
     public static ToolCallingManager toolCallingManager(ObservationRegistry observationRegistry,

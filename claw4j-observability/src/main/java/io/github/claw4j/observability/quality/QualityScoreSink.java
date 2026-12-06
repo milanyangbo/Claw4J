@@ -24,11 +24,11 @@ public interface QualityScoreSink {
      * 外加「挂到哪」需要的 {@code traceId} 与 {@code spanId}（后者对应 Langfuse 的
      * {@code observationId}）。
      *
-     * @param traceId  链路 id，小写十六进制
-     * @param spanId   被评估的那条 generation 的 span id
-     * @param name     评估项名字：{@code relevance} 或 {@code faithfulness}
-     * @param value    分数，0 或 1
-     * @param label    人读的标签：{@code relevant}/{@code not_relevant}/{@code pass}/{@code fail}
+     * @param traceId 链路 id，小写十六进制
+     * @param spanId 被评估的那条 generation 的 span id
+     * @param name 评估项名字：{@code relevance} 或 {@code faithfulness}
+     * @param value 分数，0 或 1
+     * @param label 人读的标签：{@code relevant} / {@code not_relevant} / {@code pass} / {@code fail}
      */
     record Score(String traceId, String spanId, String name, double value, String label) {
 

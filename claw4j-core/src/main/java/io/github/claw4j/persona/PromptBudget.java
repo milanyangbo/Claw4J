@@ -32,7 +32,7 @@ public final class PromptBudget {
     private final int totalMax;
 
     /**
-     * @param partMax  单段上限
+     * @param partMax 单段上限
      */
     public PromptBudget(int partMax, int totalMax) {
         if (partMax <= 0 || totalMax <= 0) {
@@ -94,8 +94,8 @@ public final class PromptBudget {
     /**
      * 裁完的结果。
      *
-     * @param parts    两段
-     * @param fitted   裁完的字符数
+     * @param parts 两段
+     * @param fitted 裁完的字符数
      */
     public record Result(PromptParts parts, int original, int fitted) {
 

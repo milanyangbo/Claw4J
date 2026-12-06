@@ -65,7 +65,7 @@ public final class McpConnection implements AutoCloseable {
      * 建一条连接，只覆盖请求超时。
      *
      * @param endpoint MCP server 端点，建连接与重开都向它要传输
-     * @param requestTimeout 一次请求的等待上限；测试给 2 秒，让连不上这类故障早点红
+     * @param requestTimeout 一次请求的等待上限；测试给 2 秒，让连不上早点红
      */
     public McpConnection(McpServerEndpoint endpoint, Duration requestTimeout) {
         this(endpoint, requestTimeout, DEFAULT_INITIALIZATION_TIMEOUT);
@@ -74,8 +74,7 @@ public final class McpConnection implements AutoCloseable {
     /**
      * 建一条连接，两个超时都显式给出。
      *
-     * @param initializationTimeout 握手超时。要给 {@code npx} / {@code uvx} 这类启动器留余量：
-     *     SDK 默认的 20 秒会把一个正常的 server 判成连不上
+     * @param initializationTimeout 握手超时；SDK 默认 20 秒会把 {@code npx} 这类启动器判成连不上
      */
     public McpConnection(McpServerEndpoint endpoint, Duration requestTimeout, Duration initializationTimeout) {
         this.endpoint = Objects.requireNonNull(endpoint, "endpoint");

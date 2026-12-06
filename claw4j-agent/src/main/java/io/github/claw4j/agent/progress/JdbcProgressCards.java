@@ -39,10 +39,8 @@ public final class JdbcProgressCards implements ProgressCards {
     private final ObjectMapper json = JsonMapper.builder().build();
 
     /**
-     * @param jdbc   主连接池
-     * @param schema 会话 schema 名（来自配置）。表名靠
-     *               {@link SessionSchema#qualifier(String)} 拼，不写死字面量——
-     *               写死之后改配会继续指向旧 schema，而症状是功能悄悄失效
+     * @param jdbc 主连接池
+     * @param schema 会话 schema 名；表名靠 {@link SessionSchema#qualifier(String)} 拼，不写死
      */
     public JdbcProgressCards(JdbcTemplate jdbc, String schema) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");

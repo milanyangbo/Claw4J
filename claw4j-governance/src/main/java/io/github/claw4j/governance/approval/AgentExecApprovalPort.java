@@ -77,7 +77,7 @@ public class AgentExecApprovalPort implements ExecApprovalPort {
      * </ul>
      *
      * @param properties exec 配置，可以为 {@code null}
-     * @param plan       这一条请求冻结的计划，可以为 {@code null}
+     * @param plan 这一条请求冻结的计划，可以为 {@code null}
      * @return 接受时为 {@code true}；没有配置或落不了库时按不接受
      */
     public static boolean allowsAlways(ExecProperties properties, FrozenPlan plan) {

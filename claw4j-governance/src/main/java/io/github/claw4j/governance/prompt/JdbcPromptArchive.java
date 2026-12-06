@@ -45,7 +45,7 @@ public class JdbcPromptArchive implements PromptArchive {
     private final PromptArchiveProperties properties;
 
     /**
-     * @param jdbc       JDBC 句柄
+     * @param jdbc JDBC 句柄
      */
     public JdbcPromptArchive(JdbcTemplate jdbc, PromptArchiveProperties properties) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
@@ -86,7 +86,7 @@ public class JdbcPromptArchive implements PromptArchive {
     /**
      * 一次清理的结果。
      *
-     * @param expired   超过保留期删掉的
+     * @param expired 超过保留期删掉的
      */
     public record Report(int expired, int overLimit) {
     }

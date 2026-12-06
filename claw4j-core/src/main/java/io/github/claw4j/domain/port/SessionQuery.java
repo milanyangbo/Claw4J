@@ -74,7 +74,7 @@ public interface SessionQuery {
      * 侧边栏的一行。
      *
      * @param createdAt 建的时候
-     * @param lastActivityAt 最后一条事件的时刻；一条事件都没有时等于 {@code createdAt}
+     * @param lastActivityAt 最后一条事件的时刻；没有事件时等于 {@code createdAt}
      * @param title 显示名：首条用户消息截断，没有消息时是"新对话"
      */
     record Summary(String id, Instant createdAt, Instant lastActivityAt, String title) {

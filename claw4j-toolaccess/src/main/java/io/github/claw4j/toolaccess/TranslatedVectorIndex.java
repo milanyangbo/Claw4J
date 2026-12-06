@@ -24,8 +24,8 @@ public final class TranslatedVectorIndex implements ToolIndex {
     private final ToolDescriptionTranslator translator;
 
     /**
-     * @param delegate   真的向量索引
-     * @param translator 翻译器；{@link ToolDescriptionTranslator#NONE} 时整个让位、不做复制
+     * @param delegate 真的向量索引
+     * @param translator 翻译器；{@link ToolDescriptionTranslator#NONE} 时整个让位
      */
     public TranslatedVectorIndex(ToolIndex delegate, ToolDescriptionTranslator translator) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");

@@ -56,10 +56,10 @@ public final class RagMetadata {
      * {@code content_hash}），而 {@code Map.of} 遇到 null 直接 NPE——那会让"一条老数据"变成
      * "整次检索失败"。
      *
-     * @param path    相对文档目录的路径，可以为 null
-     * @param source  来源类别，可以为 null
+     * @param path 相对文档目录的路径，可以为 null
+     * @param source 来源类别，可以为 null
      * @param ordinal 文档内块号，文本形态，可以为 null
-     * @param hash    内容哈希，可以为 null
+     * @param hash 内容哈希，可以为 null
      * @param section 章节链，可以为 null
      * @return 只含非空键的 metadata
      */

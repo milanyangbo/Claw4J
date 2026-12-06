@@ -61,7 +61,7 @@ public final class Citation {
      * <p>注入 0 段时调用方不该问这个问题（没有可引的东西），这里按 {@code OK} 处理，
      * 免得某个漏判的分支把闲聊也算进"缺出处"。
      *
-     * @param answer   模型返回的正文，可空
+     * @param answer 模型返回的正文，可空
      * @return 判定
      */
     public static Verdict verdict(String answer, int injected) {

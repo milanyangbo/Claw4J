@@ -17,8 +17,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 注释里（ADR-0032）：生效值进启动日志（{@code SessionMemoryConfiguration}），而"多个人可及 +
  * {@code main}"由 {@code claw4j-app} 的 {@code SessionBoundaryCheck} 直接拒绝启动。
  *
- * @param dmScope    私聊的分段方式，见 {@link #DM_MAIN} 等四档
- * @param groupScope 群聊的分段方式，见 {@link #GROUP_PER_GROUP} 与 {@link #DM_MAIN}
+ * @param dmScope 私聊的分段方式，见 {@link #DM_MAIN} 等四档
+ * @param groupScope 群聊的分段方式，见 {@code GROUP_PER_GROUP} 与 {@code DM_MAIN}
  */
 @ConfigurationProperties("claw4j.advisor.session")
 public record SessionScopeProperties(String dmScope, String groupScope) {
@@ -58,7 +58,7 @@ public record SessionScopeProperties(String dmScope, String groupScope) {
      * 私聊的 peer 段。
      *
      * @param channel 通道名，缺省已由调用方落成 {@code '-'}
-     * @param chatId  通道里的地址，缺省同上
+     * @param chatId 通道里的地址，缺省同上
      * @return 要拼进会话键的那一段
      */
     public String directPeerOf(String channel, String chatId) {
@@ -79,7 +79,7 @@ public record SessionScopeProperties(String dmScope, String groupScope) {
      * 群聊的 peer 段。
      *
      * @param channel 通道名，缺省已由调用方落成 {@code '-'}
-     * @param chatId  通道里的地址，缺省同上
+     * @param chatId 通道里的地址，缺省同上
      * @return 要拼进会话键的那一段
      */
     public String groupPeerOf(String channel, String chatId) {

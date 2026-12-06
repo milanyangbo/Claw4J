@@ -64,8 +64,8 @@ public final class PersonaCatalog {
     /**
      * 读一个目录并选出这次生效的人设。
      *
-     * @param directory   人设目录（{@code claw4j.agent.directory}）
-     * @param defaultName 要用的那个人设（{@code claw4j.agent.default}）；空表示"目录里只有一份"
+     * @param directory 人设目录（{@code claw4j.agent.directory}）
+     * @param defaultName 要用的那份；空表示目录里只有一份
      * @return 全部人设、这次选中的那一个、以及它的口径
      * @throws IllegalStateException 目录不存在、没有 markdown、重名、点名的那个不存在、
      *                               多份却没点名、口径文件读不到
@@ -104,7 +104,7 @@ public final class PersonaCatalog {
      * <p>它存在是为了让"没配目录"这条路径与"配了目录"走同一套拼装逻辑：两条路各写一份提示词
      * 拼装，早晚会有一条漏掉时间上下文。
      *
-     * @param persona  现成的人设
+     * @param persona 现成的人设
      * @return 只含这一份人设的目录内容
      */
     public static Catalog single(Persona persona, List<PromptSection> sections, List<GlossarySection> glossary) {

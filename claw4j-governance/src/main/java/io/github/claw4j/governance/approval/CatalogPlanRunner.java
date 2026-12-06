@@ -40,7 +40,7 @@ public final class CatalogPlanRunner implements ApprovedPlanRunner {
     private final SandboxProperties sandbox;
 
     /**
-     * @param tools 按本轮上下文解析工具清单（生产是 {@code catalog::toolsFor}），必填
+     * @param tools 按本轮上下文解析清单（生产是 {@code catalog::toolsFor}），必填
      * @param sandbox 沙箱配置，可为 {@code null}
      */
     public CatalogPlanRunner(Function<ToolPolicyContext, List<ToolCallback>> tools,

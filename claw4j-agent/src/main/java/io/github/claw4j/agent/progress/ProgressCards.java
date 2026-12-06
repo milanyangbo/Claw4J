@@ -56,7 +56,7 @@ public interface ProgressCards {
      *
      * <p>工具入参里的 {@code activeForm} 不进卡：那是给模型看的措辞，不是进度。
      *
-     * @param step   做什么
+     * @param step 做什么
      */
     record Step(String step, Status status) {
     }
@@ -64,8 +64,8 @@ public interface ProgressCards {
     /**
      * 一次写入。
      *
-     * @param markdown         备注；当前恒为 null（工具入参里没有它），留着对齐形状
-     * @param steps            计划；空表示清空
+     * @param markdown 备注；当前恒为 null（工具入参里没有它），留着对齐形状
+     * @param steps 计划；空表示清空
      * @param expectedRevision 期望的版本；null 表示不做并发校验
      */
     record Write(String markdown, List<Step> steps, Long expectedRevision) {

@@ -276,7 +276,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 观测注册表，可以为 null（按 {@link ObservationRegistry#NOOP} 处理）
+         * @param value 观测注册表，可为 null（按 {@link ObservationRegistry#NOOP} 处理）
          * @return this
          */
         public Builder observations(ObservationRegistry value) {
@@ -625,7 +625,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
      * 空答计数 {@code claw4j.answer.empty}：模型跑完了，一个字都没给。与"工具超限"不同——超限有兜底文本，
      * 用户看得见；空答是静默的，这一轮还记成 COMPLETED。判定用 {@code trim()} 后长度为零。
      *
-     * @param text    这一轮的最终文本，可为 null
+     * @param text 这一轮的最终文本，可为 null
      * @param channel 通道标识，可为 null
      */
     private void recordEmptyAnswer(String text, String channel) {

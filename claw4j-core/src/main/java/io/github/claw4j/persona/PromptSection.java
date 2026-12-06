@@ -12,8 +12,8 @@ import java.util.Objects;
  * <p>{@code source} 仍然要留：它不进提示词，只进错误消息与指纹的输入。人设引用的文件读不到时，
  * 报错要能指出是哪一份，否则"少了一条规矩"这件事只能靠逐份文件比对 — 而那正是没人会做的事。
  *
- * @param source 出处：文件路径（相对人设目录）或人设里写的绝对路径。只用于排错，不拼进提示词
- * @param text   这一段的正文
+ * @param source 出处：文件路径或人设里的绝对路径，只用于排错
+ * @param text 这一段的正文
  */
 public record PromptSection(String source, String text) {
 

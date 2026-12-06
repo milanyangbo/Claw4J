@@ -72,11 +72,10 @@ public final class ToolSearch {
      * <p>中文化（{@code zh-description}）**两档都包在外面**：两翼读的是同一份中文译文
      * （lucene 吃译文让 base 档从 0.000 到 0.900）。
      *
-     * @param properties  检索配置，必填
-     * @param vectorStore 工具专用的向量库（{@link ToolVectorStore}），只有 hybrid 用得到，
-     *                    {@code lucene} 传 {@code null}
-     * @param categories  分组规则，必填
-     * @param translator  描述翻译器，两档都喂；不译时传 {@link ToolDescriptionTranslator#NONE}
+     * @param properties 检索配置，必填
+     * @param vectorStore 工具专用的向量库；只有 hybrid 用，{@code lucene} 传 null
+     * @param categories 分组规则，必填
+     * @param translator 描述翻译器；不译时传 {@link ToolDescriptionTranslator#NONE}
      * @return 索引，最外层是规则（配了才有），里面依次是分组与那一档的检索实现
      * @throws IllegalStateException {@code index=hybrid} 但没有工具向量库
      */

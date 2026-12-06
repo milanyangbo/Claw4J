@@ -20,7 +20,7 @@ import java.util.Set;
  * {@code apply_patch}（{@code Write} 与 {@code Edit} 本来就是两个独立的工具名），照抄会得到一条永远
  * 不生效的规则。
  *
- * @param label 这一层的名字，进审计与日志（如 {@code sender:id:alice}）
+ * @param label 这一层的名字，进审计与日志
  * @param allow 白名单；空表示这一层不收窄
  * @param deny 黑名单；先判，压过 allow 与 alsoAllow
  * @param alsoAllow 与 allow 合并的显式放宽
@@ -37,7 +37,7 @@ public record ToolPolicyLayer(String label, Set<String> allow, Set<String> deny,
     /**
      * 只有黑名单的一层。
      *
-     * @param deny  要排除的工具名
+     * @param deny 要排除的工具名
      * @return 这一层
      */
     public static ToolPolicyLayer denying(String label, Set<String> deny) {

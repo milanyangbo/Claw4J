@@ -17,7 +17,7 @@ public class ModelFallbackExhaustedException extends RuntimeException {
     /**
      * 一次尝试：正常试过、被冷却跳过、被闸跳过都算。
      *
-     * @param ref    失败/跳过的模型
+     * @param ref 失败/跳过的模型
      * @param reason 原因；被跳过时是跳过理由（冷却里记的那个）
      * @param status {@code failed} 或 {@code skipped}
      */
@@ -36,10 +36,10 @@ public class ModelFallbackExhaustedException extends RuntimeException {
     }
 
     /**
-     * @param message        可读摘要
-     * @param attempts       每一跳
+     * @param message 可读摘要
+     * @param attempts 每一跳
      * @param soonestRecovery 最早恢复时刻，没有时传 null
-     * @param cause          最后一个真实异常
+     * @param cause 最后一个真实异常
      */
     public ModelFallbackExhaustedException(String message, List<Attempt> attempts,
                                            Instant soonestRecovery, Throwable cause) {

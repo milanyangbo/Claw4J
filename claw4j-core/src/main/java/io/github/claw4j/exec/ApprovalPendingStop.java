@@ -37,7 +37,7 @@ public final class ApprovalPendingStop extends ToolCallConfirmationRequiredExcep
 
     /**
      * @param approvalId 审批编号，可以为 null
-     * @param toolName   要人批的工具名，只用于排障
+     * @param toolName 要人批的工具名，只用于排障
      */
     public ApprovalPendingStop(String approvalId, String toolName) {
         super(List.of(KEY_PREFIX + (approvalId == null ? "" : approvalId)));

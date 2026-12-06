@@ -93,7 +93,7 @@ final class CronSchedule {
     /**
      * 求接下来几次触发时间。
      *
-     * @param zone  时区，触发时间按它解释
+     * @param zone 时区，触发时间按它解释
      * @param after 从这个时刻之后开始算（不含这一分钟）
      * @param count 要几次，必须为正
      * @return 严格递增的本地时间；四年内凑不满时返回实际能凑到的那些
@@ -145,10 +145,10 @@ final class CronSchedule {
     /**
      * 解析一个字段。
      *
-     * @param spec       字段原文
-     * @param min        允许的最小值
-     * @param max        允许的最大值
-     * @param name       字段名，只用于报错
+     * @param spec 字段原文
+     * @param min 允许的最小值
+     * @param max 允许的最大值
+     * @param name 字段名，只用于报错
      * @return 命中集合与"是否限定过"
      */
     private static Parsed parseField(String spec, int min, int max, String name, String expression) {

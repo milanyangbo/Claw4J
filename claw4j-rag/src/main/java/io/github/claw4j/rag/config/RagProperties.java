@@ -15,16 +15,16 @@ import java.util.Locale;
  *
  * <p>默认关：建起一个知识库要一份文档目录与一次 embedding 调用，多数部署没有这两样。
  *
- * @param directory     文档目录。开着却没配它等于启动失败
- * @param topK          一次检索最终取回多少段
+ * @param directory 文档目录。开着却没配它等于启动失败
+ * @param topK 一次检索最终取回多少段
  * @param minSimilarity 相似度下限，只作用于向量那一路
- * @param chunkSize     一块最多多少 token（不是字符）
- * @param hybrid        混合检索（向量 + 全文两路）。关掉只剩向量
- * @param keyword       全文那一路的引擎与词项规则，引擎二选一
- * @param rerank        重排。关掉只影响顺序，不影响召回
- * @param parent        章节父块回填（small-to-big）。默认关
- * @param rewrite       检索前改写。默认关
- * @param answer        回答的范围约束。默认开
+ * @param chunkSize 一块最多多少 token（不是字符）
+ * @param hybrid 混合检索（向量 + 全文两路）。关掉只剩向量
+ * @param keyword 全文那一路的引擎与词项规则，引擎二选一
+ * @param rerank 重排。关掉只影响顺序，不影响召回
+ * @param parent 章节父块回填（small-to-big）。默认关
+ * @param rewrite 检索前改写。默认关
+ * @param answer 回答的范围约束。默认开
  */
 @ConfigurationProperties("claw4j.rag")
 public record RagProperties(String directory, Integer topK, Double minSimilarity, Integer chunkSize,
@@ -60,7 +60,7 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
     /**
      * 混合检索。
      *
-     * @param enabled            关掉 = 只有向量那一路
+     * @param enabled 关掉 = 只有向量那一路
      * @param candidatesPerRoute 每路各召回多少条，融合之后交给重排
      */
     public record Hybrid(Boolean enabled, Integer candidatesPerRoute) {
@@ -94,7 +94,7 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
      * IDF、长度归一都在引擎里。挂到 {@code substring} 下面之后，"这些值属于哪个引擎"由配置结构
      * 说出来，读的人不会以为切到 bm25 之后调 {@code max-anchors} 还有用。
      *
-     * @param engine    用哪个引擎：{@code substring}（默认）或 {@code bm25}
+     * @param engine 用哪个引擎：{@code substring}（默认）或 {@code bm25}
      * @param substring 只对 {@code substring} 生效的词项规则
      */
     public record Keyword(String engine, Substring substring) {
@@ -146,14 +146,14 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
          * 整句的 12 字符在中文与英文里差一个量级，权重 3 对 1 是"字面精确 vs 覆盖度"的比值——
          * 换语言与语料就该重标。默认值就是配置化之前写死的那套，行为不变。
          *
-         * @param anchorPattern     长锚点：以字母或数字开头、≥3 字符的连续 ASCII 片段
+         * @param anchorPattern 长锚点：以字母或数字开头、≥3 字符的连续 ASCII 片段
          * @param shortModelPattern 短型号：一个字母 + 1~2 位数字，两侧不接字母数字
-         * @param cjkPattern        bigram 的切分范围：只在这些串内部两两切，不跨标点
-         * @param maxAnchors        一条查询最多几个锚点（长短锚点共用这个名额）
-         * @param maxTerms          一条查询最多几个词项；SQL 里每个词项是一个 {@code or} 加一个 {@code case}
-         * @param wholeMaxChars     整句不超过多少字符才当词项
-         * @param wholeWeight       整句与锚点的权重（锚点复用这个值）
-         * @param bigramWeight      中文 bigram 的权重
+         * @param cjkPattern bigram 的切分范围：只在这些串内部两两切，不跨标点
+         * @param maxAnchors 一条查询最多几个锚点（长短锚点共用这个名额）
+         * @param maxTerms 一条查询最多几个词项；SQL 里每项是一个 {@code or} 加一个 {@code case}
+         * @param wholeMaxChars 整句不超过多少字符才当词项
+         * @param wholeWeight 整句与锚点的权重（锚点复用这个值）
+         * @param bigramWeight 中文 bigram 的权重
          */
         public record Substring(String anchorPattern, String shortModelPattern, String cjkPattern,
                                 Integer maxAnchors, Integer maxTerms, Integer wholeMaxChars,
@@ -216,14 +216,14 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
     /**
      * 重排。这是唯一一处直接调供应商 HTTP 的能力：框架没有 rerank 类型。
      *
-     * @param enabled    默认开。关掉只损失排序质量，不损失召回
+     * @param enabled 默认开。关掉只损失排序质量，不损失召回
      * @param candidates 送进重排的条数；小于 topK 时按 topK 用
-     * @param baseUrl    端点前缀。是 {@code compatible-api} 不是 {@code compatible-mode}，所以单独配一个
-     * @param model      rerank 模型名
-     * @param timeout    超时。超时按"候选原样返回"处理，不抛
-     * @param apiKey     凭据句柄，默认复用 qwen 那把
-     * @param minScore   重排分下限，默认见 {@link #DEFAULT_MIN_SCORE}；显式配 {@code 0} = 不剔
-     * @param onFailure  重排服务失败时怎么办：{@code fail}（默认，这一轮失败）/ {@code fallback}
+     * @param baseUrl 端点前缀；是 {@code compatible-api} 不是 {@code compatible-mode}，所以单独配
+     * @param model rerank 模型名
+     * @param timeout 超时。超时按"候选原样返回"处理，不抛
+     * @param apiKey 凭据句柄，默认复用 qwen 那把
+     * @param minScore 重排分下限，默认 {@link #DEFAULT_MIN_SCORE}；配 {@code 0} 表示不剔
+     * @param onFailure 重排失败时：{@code fail}（默认，这一轮失败）/ {@code fallback}
      */
     public record Rerank(Boolean enabled, Integer candidates, String baseUrl, String model, Duration timeout,
                          String apiKey, Double minScore, String onFailure) {
@@ -368,7 +368,7 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
      * 会被同文档同章节的全部块拼成的父块替代。默认关：它用 token 换上下文完整度，收益要靠对照
      * 实验证明，而段数变少与 top-k 是两个方向，必须分开量。
      *
-     * @param enabled  是否回填
+     * @param enabled 是否回填
      * @param maxChars 父块最多多少字符；超过就不聚合，保留原子块
      */
     public record Parent(Boolean enabled, Integer maxChars) {
@@ -394,10 +394,10 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
      * <p>两个正则都由部署方给，代码里没有词表：什么算"数值"、什么算"必须原样保留的标识"，
      * 售后合同、医疗指南、英文手册是三套答案。空 = 不做那一道检查。
      *
-     * @param enabled     是否改写
-     * @param timeout     等多久；超时按原问题检索
-     * @param target      拼进提示词的目标检索系统描述，如「知识库」
-     * @param prompt      自定义提示词；null 用内置中文模板，必须含 {@code {query}}
+     * @param enabled 是否改写
+     * @param timeout 等多久；超时按原问题检索
+     * @param target 拼进提示词的目标检索系统描述，如「知识库」
+     * @param prompt 自定义提示词；null 用内置中文模板，必须含 {@code {query}}
      * @param skipPattern 命中就跳过改写的正则；null = 从不跳过
      * @param keepPattern 改写结果必须原样保留的片段正则；null = 不做保留校验
      */
@@ -435,9 +435,8 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
      *
      * <p>默认开：关掉等于回到"多条信息请整合"，那是鼓励把多段都写进回答。
      *
-     * @param enabled      是否用新的范围约束。关 = 回到旧三条，用于对照实验
-     * @param instructions 自定义"用法"整段文本；null 用内置措辞。不能含花括号（&#123; / &#125;），
-     *                     那会让 {@code {query}} 与 {@code {context}} 的渲染错位，所以启动时就拦
+     * @param enabled 是否用新的范围约束。关 = 回到旧三条，用于对照实验
+     * @param instructions 自定义用法整段文本；null 用内置。不能含花括号，否则渲染错位
      */
     public record Answer(Boolean enabled, String instructions, Double lowScoreFloor) {
 
@@ -494,8 +493,8 @@ public record RagProperties(String directory, Integer topK, Double minSimilarity
      * 起来"，滚动发布会因此被探针判成失败而反复重启，所以默认挪到后台；留 {@code blocking} 给
      * 测试与"宁可慢也要一次成功"的部署。
      *
-     * @param mode        {@code background} 后台跑（默认）/ {@code blocking} 同步跑
-     * @param onNotReady  未就绪时请求怎么办：{@code wait} 等一会儿（默认）/ {@code reject} 立刻 503
+     * @param mode {@code background} 后台跑（默认）/ {@code blocking} 同步
+     * @param onNotReady 未就绪时：{@code wait} 等一会儿（默认）/ {@code reject} 立刻 503
      * @param waitTimeout {@code wait} 最多等多久，默认 30 秒；等不到回 503 + Retry-After
      */
     public record Sync(String mode, String onNotReady, Duration waitTimeout) {

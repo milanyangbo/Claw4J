@@ -74,7 +74,7 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
     }
 
     /**
-     * @param detailed 事件里带不带参数与结果（{@code claw4j.agent.tool-progress=raw}）
+     * @param detailed 带不带参数与结果（{@code claw4j.agent.tool-progress=raw}）
      */
     public ToolEventObservationHandler(TurnEventSink sink, boolean detailed) {
         this.sink = sink;

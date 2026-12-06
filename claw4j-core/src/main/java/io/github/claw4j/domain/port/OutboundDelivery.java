@@ -36,7 +36,7 @@ public interface OutboundDelivery {
     /**
      * 把这段文本送到这个地址。
      *
-     * @param text       要送的结果全文。空文本不该调到这里——"没有内容"由调用方先滤掉
+     * @param text 要送的结果全文；空文本由调用方先滤掉
      * @throws RuntimeException 发送失败，由投递那一段决定记录与重试
      */
     void send(String channelRef, String text);

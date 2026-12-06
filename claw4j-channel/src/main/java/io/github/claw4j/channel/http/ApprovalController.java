@@ -215,9 +215,7 @@ public class ApprovalController {
     /**
      * 一次决定的结果。
      *
-     * @param verdict 小写档位名（{@code granted}、{@code denied}、{@code expired}、
-     *                {@code not_found} 等），与库里 {@code approval_request.status} 不是一回事：
-     *                那个只有三种
+     * @param verdict 小写档位名（{@code granted} / {@code denied} …），与库里的三种状态不是一回事
      */
     public record DecisionResponse(String verdict, String detail) {
     }

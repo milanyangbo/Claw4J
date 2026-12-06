@@ -35,7 +35,7 @@ public record ApproverRoster(Set<String> approvers) {
     /**
      * 这个人能不能批这一条。
      *
-     * @param owner    提出这条请求的人
+     * @param owner 提出这条请求的人
      * @return 空表示可以批；否则是拒绝的理由档位——
      *         {@link ApprovalVerdict#NOT_APPROVER}（不在名单里）或
      *         {@link ApprovalVerdict#SELF_APPROVAL}（自己的请求）

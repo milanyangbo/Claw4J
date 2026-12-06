@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
  * 写两行互相矛盾的配置，结果是"不给"，不是"给"——排除是保守的那一侧。
  *
  * @param include 要留下的名字或通配；空表示"不按名字挑，全留"
- * @param exclude 要排掉的名字或通配；命中即排除，不看 {@code include} 是否留了它
+ * @param exclude 要排掉的名字或通配；命中即排除
  */
 public record ToolFilter(List<String> include, List<String> exclude) {
 
@@ -53,7 +53,7 @@ public record ToolFilter(List<String> include, List<String> exclude) {
     /**
      * 一个名字要不要留下。
      *
-     * @param toolName 工具名，用 provider 里的原名（MCP 就是 server 导出的那个，不加前缀）
+     * @param toolName 工具名，用 provider 里的原名，不加前缀
      * @return true 表示留下
      */
     public boolean matches(String toolName) {

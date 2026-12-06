@@ -80,10 +80,10 @@ public final class PromptComposition {
      * 无关的十六进制，只会让它把这串东西当成某种约束去迎合。模型该知道的边界已经由工具清单
      * 本身表达（看不见的工具就是没有），不需要第二份声明。
      *
-     * @param persona  人设（正文就是它的 {@code systemPrompt}）
+     * @param persona 人设（正文就是它的 {@code systemPrompt}）
      * @param sections 共享段，按人设声明的顺序接在正文后面
      * @param glossary 口径；空表示这个人设没有额外口径
-     * @param now      这一轮的时间，必须带时区
+     * @param now 这一轮的时间，必须带时区
      * @return 拼好的系统提示词
      */
     public static String compose(Persona persona, List<PromptSection> sections,
@@ -102,10 +102,10 @@ public final class PromptComposition {
      * <p>共享段排在正文之后、外部内容声明之前：它是这个人设本来就有的规矩，读起来该接着"你是谁"
      * 往下说；而外部内容声明是给整段提示词的注解，放在规矩之后比插在正文与规矩之间更顺。
      *
-     * @param persona  人设
+     * @param persona 人设
      * @param sections 共享段，空表示全写在正文里
      * @param glossary 口径；空表示没有额外口径
-     * @param now      这一轮的时间，必须带时区
+     * @param now 这一轮的时间，必须带时区
      * @return 两段
      */
     public static PromptParts composeParts(Persona persona, List<PromptSection> sections,
@@ -124,7 +124,7 @@ public final class PromptComposition {
      * <p>单独拿出来是因为指纹要按它算：指纹回答"这个部署跑的是哪一版人设"，而时间每轮都变，
      * 混进去的话指纹每小时都在动，等于没有指纹。
      *
-     * @param persona  人设
+     * @param persona 人设
      * @return 稳定段全文
      */
     private static String stableOf(Persona persona, List<PromptSection> sections,
@@ -164,7 +164,7 @@ public final class PromptComposition {
      * <p>覆盖范围是稳定段：正文、共享段、口径、外部内容声明。前四样里任何一样改了，这个人设说的话
      * 都可能变，指纹不变就是漏。
      *
-     * @param persona  人设
+     * @param persona 人设
      * @return 8 位十六进制
      */
     public static String fingerprint(Persona persona, List<PromptSection> sections,

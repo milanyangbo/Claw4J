@@ -14,13 +14,11 @@ import java.time.Instant;
  * @param channel 结果推回的通道；null 表示这个任务不推结果
  * @param cron 6 段 cron 原文
  * @param zone 时区；null 表示部署所在时区
- * @param notifyPolicy 通知策略。定时任务默认 {@link NotifyPolicy#SILENT}：无人值守的运行每趟推一条，只会把
- *     通知变成噪声
+ * @param notifyPolicy 通知策略；默认 {@code SILENT}：无人值守每趟推一条会变成噪声
  * @param nextRunAt 预先算好的下一次触发时刻
  * @param lastFiredAt 上一次真正跑过的时刻；从未跑过为 null
  * @param lastError 上一次失败的原因；成功之后为 null
- * @param disabledReason 停用原因。手动暂停时为空：停用有两种来源，合成一句「已停用」之后，收到通知的人
- *     判断不了要不要处理
+ * @param disabledReason 停用原因；手动暂停时为空。两种来源合成一句，收通知的人判断不了要不要处理
  */
 public record Schedule(String id,
                        String owner,

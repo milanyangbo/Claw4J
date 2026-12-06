@@ -21,8 +21,8 @@ final class MarkdownOutline {
     /**
      * 一行标题及其在原文里的起始下标。
      *
-     * @param level  级别，1–6
-     * @param text   标题文本（已去掉 {@code #} 与前后的空白）
+     * @param level 级别，1–6
+     * @param text 标题文本（已去掉 {@code #} 与前后的空白）
      */
     record Heading(int offset, int level, String text) {
     }
@@ -30,7 +30,7 @@ final class MarkdownOutline {
     /**
      * 一个可作为"章节"的位置：某条标题的起点，加上它到根的完整路径。
      *
-     * @param path   章节链，例如 {@code 第二章 退货 › 2.3 运费承担}
+     * @param path 章节链，例如 {@code 第二章 退货 › 2.3 运费承担}
      */
     record Section(int offset, String path, String title) {
     }
@@ -52,7 +52,7 @@ final class MarkdownOutline {
      * <p>回退到文件名而不是返回空串：知识库里的文件都是有意义的名字（{@code after-sales.md}），
      * 而空标题会让前缀变成 {@code 【 › 第二章】}，读起来像 bug。
      *
-     * @param path    相对文档目录的路径
+     * @param path 相对文档目录的路径
      * @return 非空的标题文本
      */
     static String title(String content, String path) {
@@ -90,7 +90,7 @@ final class MarkdownOutline {
      * 这个位置属于哪一章：最后一个起点不晚于它的章节。
      *
      * @param sections {@link #sections} 的结果
-     * @param offset   块在原文中的起始下标
+     * @param offset 块在原文中的起始下标
      * @return 章节链；在第一条标题之前时是空串
      */
     static String at(List<Section> sections, int offset) {
@@ -114,8 +114,8 @@ final class MarkdownOutline {
      * 而这一块的内容明明全在某一章下面。
      *
      * @param sections {@link #sections} 的结果
-     * @param body     块文本
-     * @param at       块在原文中的起始下标
+     * @param body 块文本
+     * @param at 块在原文中的起始下标
      * @return 章节链，可能为空
      */
     static String sectionOf(List<Section> sections, String body, int at) {
@@ -153,7 +153,7 @@ final class MarkdownOutline {
      * <p>章节路径为空（块在第一条标题之前）时只留标题。超过 {@link #MAX_PREFIX_CHARS} 时截断并
      * 加省略号——保留原文比保留一个长标题重要。
      *
-     * @param title   文档标题
+     * @param title 文档标题
      * @param section 章节链，可以为空
      * @return 以换行结尾的前缀，可以直接拼在块文本前面
      */

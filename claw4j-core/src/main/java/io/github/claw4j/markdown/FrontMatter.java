@@ -47,8 +47,7 @@ public final class FrontMatter {
      * 解析一份 markdown：{@code ---} 之间是配置，之后是正文。
      *
      * @param source 只用于报错时指明是哪一份定义
-     * @param listKeys 允许用 {@code - 名字} 逐行写的键；其余的键只认同行值，这样「列表写在别的键下面」
-     *     会当场报错而不是变成一段看起来正常的值
+     * @param listKeys 允许用 {@code - 名字} 逐行写的键；其余键只认同行值，折行会当场报错
      * @return 解析结果；没有 front matter 时键为空、正文是整份文件
      * @throws IllegalStateException front matter 没有收尾、列表项没有所属的键、键只能写同行却折了行、
      *     出现空列表项、或某一行既不是键值也不是列表项

@@ -17,10 +17,10 @@ import java.util.Set;
  * 调工具"是模型的决策，归 BFCL 的 {@code irrelevance} 档。所以空列表只剩一个含义——
  * 这条题漏写了 gold，它会让分数虚高，当场拒掉。
  *
- * @param id         kebab-case，报告与报错靠它定位
- * @param question   问给检索器的那句话（用户真的会这么说，不点工具名）
- * @param category   分类，用来分开报分：base / business / zh-en
- * @param goldTools  期望翻到的工具名，至少一个
+ * @param id kebab-case，报告与报错靠它定位
+ * @param question 问给检索器的那句话（用户真的会这么说，不点工具名）
+ * @param category 分类，用来分开报分：base / business / zh-en
+ * @param goldTools 期望翻到的工具名，至少一个
  */
 public record ToolGold(String id, String question, String category, List<String> goldTools) {
 

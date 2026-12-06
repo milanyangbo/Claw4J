@@ -46,7 +46,7 @@ public class SemanticTextSplitter extends TextSplitter {
 
     /**
      * @param embeddings 向量模型，用来算句子组的语义跃迁
-     * @param chunkSize  单块 token 上限，超了才硬切
+     * @param chunkSize 单块 token 上限，超了才硬切
      */
     public SemanticTextSplitter(EmbeddingModel embeddings, int chunkSize) {
         this.embeddings = Objects.requireNonNull(embeddings, "embeddings");

@@ -70,7 +70,7 @@ public final class ToolPolicyAssembler {
     /**
      * 这一轮用哪个画像、还要跑哪几层。
      *
-     * @param context 本轮上下文；用 {@link ToolPolicyContext#anonymous()} 得到"只有全局层"
+     * @param context 本轮上下文；{@code anonymous()} 表示只有全局层
      * @return 画像与层的列表，层按作用顺序排好
      */
     public static Decision decide(ToolsProperties config, ToolPolicyContext context) {
@@ -80,9 +80,9 @@ public final class ToolPolicyAssembler {
     /**
      * 带沙箱层的一版。
      *
-     * @param config       工具策略配置
-     * @param context      本轮上下文；{@code sandboxed} 为真时第 9 层才生效
-     * @param sandboxTools 沙箱会话的三张表（{@code claw4j.tools.sandbox.tools}）；{@code null} 按全空
+     * @param config 工具策略配置
+     * @param context 本轮上下文；{@code sandboxed} 为真时第 9 层才生效
+     * @param sandboxTools 沙箱会话的三张表；null 按全空
      * @param mcpToolNames MCP 那批工具的名字，供 {@code bundle-mcp} 展开
      * @return 画像与层的列表，层按作用顺序排好
      */
@@ -118,7 +118,7 @@ public final class ToolPolicyAssembler {
      * 一轮的结论。
      *
      * @param profile 这一轮用哪个画像（可能被 {@code byProvider} 换过）
-     * @param layers  在全局那层之后还要跑的层，按作用顺序
+     * @param layers 在全局那层之后还要跑的层，按作用顺序
      */
     public record Decision(ToolTier profile, List<ToolPolicyLayer> layers) {
 
@@ -211,8 +211,8 @@ public final class ToolPolicyAssembler {
      * 语义是"这一层不收窄"，但 MCP 那一道是额外的闸门（它自己文档里说的"沙箱会话里 MCP/插件
      * 工具是额外闸门"）——外部工具的副作用在沙箱里更难观察，所以默认关、要开显式写。
      *
-     * @param ctx      本轮上下文，只有 {@code sandboxed} 为真时才建层
-     * @param tools    沙箱工具配置
+     * @param ctx 本轮上下文，只有 {@code sandboxed} 为真时才建层
+     * @param tools 沙箱工具配置
      * @return 这一层；不需要时返回 {@code null}
      */
     private static ToolPolicyLayer sandboxLayer(ToolPolicyContext ctx, SandboxProperties.Tools tools,

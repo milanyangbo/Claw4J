@@ -63,8 +63,7 @@ public final class ToolCatalog implements ToolCallbackProvider {
      * 活清单，每次 {@link #tools()} 都问一次来源。
      *
      * @param profile 筛出这份清单用的档位与 allow / deny
-     * @param source 每次解析时调用。它必须只读状态、不发起连接：清单解析发生在每一轮请求里，
-     *               在这里握手等于把对端的延迟灌进对话
+     * @param source 每次解析时调用；必须只读状态、不发起连接（每轮都会调）
      */
     public ToolCatalog(String agent, ToolProfile profile, Supplier<List<ToolCallback>> source) {
         this(agent, profile, asFunction(source));
@@ -73,8 +72,8 @@ public final class ToolCatalog implements ToolCallbackProvider {
     /**
      * 按上下文解析的清单。
      *
-     * @param agent    人设名
-     * @param profile  筛出这份清单用的画像与全局白/黑
+     * @param agent 人设名
+     * @param profile 筛出这份清单用的画像与全局白/黑
      * @param resolver 每次解析时调用，入参是本轮上下文。它必须只读状态、不发起连接
      */
     public ToolCatalog(String agent, ToolProfile profile,
@@ -117,7 +116,7 @@ public final class ToolCatalog implements ToolCallbackProvider {
      * <p>上下文决定"按模型""按发送者""子 Agent 角色"那几层生不生效，所以它必须由<b>每轮的调用方</b>
      * 传进来，而不是在这里从某个静态状态里读——后者在流式路径上会读错线程。
      *
-     * @param context 本轮上下文；{@link ToolPolicyContext#anonymous()} 表示只有全局层
+     * @param context 本轮上下文；{@code anonymous()} 表示只有全局层
      * @return 筛完、包过的清单
      */
     public List<ToolCallback> toolsFor(ToolPolicyContext context) {

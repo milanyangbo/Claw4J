@@ -48,8 +48,8 @@ public final class WeightedScoreJoiner implements DocumentJoiner {
      * <p>参数顺序就是路别。{@link DocumentJoiner#join} 的 {@code Map} 签名不带路别信息，
      * 传反了会把余弦当词项命中数用，而且不报错。
      *
-     * @param vectorHits  向量命中，分是余弦（0~1）
-     * @param keywordHits 全文命中，分是命中的不同词项数（{@link KeywordDocumentRetriever} 写的）
+     * @param vectorHits 向量命中，分是余弦（0~1）
+     * @param keywordHits 全文命中，分是命中的不同词项数
      * @return 融合后的列表，按融合分降序，同分时按出处定序
      */
     public List<Document> join(List<Document> vectorHits, List<Document> keywordHits) {

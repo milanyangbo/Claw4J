@@ -90,7 +90,7 @@ class SessionBoundaryCheck implements InitializingBean {
     /**
      * 判定本身。抽成静态方法是为了不靠容器也能验——这一支用错方向就是串话，得有用例钉住。
      *
-     * @param dmScope  私聊边界生效值
+     * @param dmScope 私聊边界生效值
      * @throws IllegalStateException 多人可及（或含通配）而 {@code dmScope} 是 {@code main}
      */
     static void verify(Set<String> admitted, String dmScope) {

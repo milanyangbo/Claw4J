@@ -15,19 +15,16 @@ import java.util.Map;
  * <p>与 ADR-0021 原条目相反：按规模滑档（{@link Mode#AUTO}）。实测"行为不随工具数量变化"
  * 会让最常见的问法也白花一轮——{@code examples 目录下有哪些 md} 这种话，模型 5/5 都不去检索。
  *
- * @param index       看不见的那部分用哪种索引找回来，见 {@link Index}；不写取 {@link Index#LUCENE}<br>
- *                    <b>库的默认与应用的不同</b>：库不替调用方决定依赖向量库，所以留 {@code lucene}；
- *                    {@code claw4j-app} 的 {@code application.yml} 配的是 {@code hybrid} +
- *                    {@code keyword-weight: 0.5}（实测 R@5 0.880）。
- * @param maxResults  一次检索最多返回几个候选工具（框架约定 1–10，默认 5）
- * @param lucene      {@code index=lucene} 那一档的参数
- * @param mode        工具面怎么露，见 {@link Mode}；不写取 {@link Mode#AUTO}
+ * @param index 看不见的部分用哪种索引，见 {@link Index}；不写取 {@link Index#LUCENE}
+ * @param maxResults 一次检索最多返回几个候选工具（框架约定 1–10，默认 5）
+ * @param lucene {@code index=lucene} 那一档的参数
+ * @param mode 工具面怎么露，见 {@link Mode}；不写取 {@link Mode#AUTO}
  * @param revealBelow {@code mode=auto} 的阈值：工具数不超过它就不检索；0 或负数取 10
- * @param pinned      常驻工具名：每轮都在清单里，不经过检索；写错的名字忽略并告警
- * @param categories  类别（namespace）→ 工具名；不配则按名字前缀推导，见 {@link ToolCategories}
- * @param hybrid      {@code index=hybrid} 那一档的参数
+ * @param pinned 常驻工具名：每轮都在清单里，不经过检索；写错的名字忽略并告警
+ * @param categories 类别（namespace）→ 工具名；不配按名字前缀推导
+ * @param hybrid {@code index=hybrid} 那一档的参数
  * @param zhDescription 工具描述要不要在运行时译成中文，见 {@link ZhDescription}
- * @param rules       人写的正则规则，命中就把点名的工具置顶，见 {@link Rule}；默认空
+ * @param rules 人写的正则规则，命中就把点名的工具置顶，见 {@link Rule}；默认空
  */
 @ConfigurationProperties("claw4j.advisor.tool-search")
 public record ToolSearchProperties(Index index, int maxResults, Lucene lucene, Mode mode, int revealBelow,
@@ -162,8 +159,7 @@ public record ToolSearchProperties(Index index, int maxResults, Lucene lucene, M
      * "一个词都不重合"救回来（base 档 0.000 → 0.900）。
      *
      * @param enabled 要不要翻。默认关：它要在第一次拿到这份清单时花掉若干次 utility 调用
-     * @param tools   只翻这些工具（名字来自 {@code @Tool(name=…)}）。空 = 自动判定：描述里汉字少于
-     *                {@value ToolDescriptionTranslator#MIN_CJK_CHARS} 个才翻。名字写错不报错也不翻
+     * @param tools 只翻这些工具；空表示按描述里的汉字数自动判定
      */
     public record ZhDescription(boolean enabled, List<String> tools) {
 
@@ -185,12 +181,9 @@ public record ToolSearchProperties(Index index, int maxResults, Lucene lucene, M
      * <p>代价要认：规则不会自己跟着工具描述漂。工具改名、下线，规则就静默不命中，所以写错的工具名
      * 会打一行 WARN，规则本身也要有对应的用例兜着。
      *
-     * @param pattern 匹配整句 query 的正则（{@code find}，不是整句相等），如 {@code 报销|发票|开票}
-     * @param tools   命中后要置顶的工具名（{@code @Tool(name=…)} 的值），按此顺序排在最前
-     * @param gate    {@code true} 表示这条规则管的是一个"通用 / 控制类"工具（Bash / WebFetch /
-     *                TodoWrite / AskUserQuestionTool）：除了在检索里置顶，披露层还会在**用户原话**
-     *                命中它时直接把这个工具放进这一轮的清单（票 34），不指望模型先想起来去检索。
-     *                默认 {@code false}，只参与检索置顶
+     * @param pattern 匹配整句 query 的正则（{@code find}），如 {@code 报销|发票|开票}
+     * @param tools 命中后置顶的工具名，按此顺序排最前
+     * @param gate true 表示这条规则管通用 / 控制类工具：用户原话命中时直接放进本轮清单
      */
     public record Rule(String pattern, List<String> tools, boolean gate) {
 
@@ -267,8 +260,8 @@ public record ToolSearchProperties(Index index, int maxResults, Lucene lucene, M
      *
      * <p>留着是因为"换索引"与"露出多少"是两件事，改一件不该逼调用方填另一件的四个参数。
      *
-     * @param index      索引
-     * @param lucene     lucene 那档的参数
+     * @param index 索引
+     * @param lucene lucene 那档的参数
      */
     public ToolSearchProperties(Index index, int maxResults, Lucene lucene) {
         this(index, maxResults, lucene, null, 0, null, null, null, null, null);

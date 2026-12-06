@@ -13,21 +13,14 @@ import java.util.Objects;
  * 边界：认人由通道负责，授权由 Agent 侧负责。
  *
  * @param principal 发起者，由通道从自身凭据解析而来
- * @param chatId 通道侧对这条会话的标识（飞书是 chat_id + 用户，HTTP 是请求头）。它只是 Session 的
- *     寻址方式之一，不等于 Session 本身
+ * @param chatId 通道侧的会话标识（飞书 {@code chat_id}，HTTP 是请求头）
  * @param receivedAt 通道收到消息的时间，用于超时与去重
  * @param eventId 通道侧的事件标识，用于幂等。飞书超时重推会送两次同一个 eventId
- * @param channel 这条消息从哪个通道来，与 {@code OutboundDelivery#channel()} 同一个口径。带了它，
- *     审批卡片与结果才知道送回哪儿；null 表示这个通道没有推送能力，不影响回答
- * @param notifyPolicy 这一件事的通知策略：交互式提问是 {@code done_only}，定时任务传 {@code silent}
- * @param conversationId 这段对话的身份。null 表示按 {@code chatId} 派生；定时任务传
- *     {@code cron:<taskId>:<触发时刻>}，它跑在自己的会话里，不往用户那段对话里塞记录，也不吃用户那
- *     份预算
- * @param sessionId 整段会话的键。null 表示按通道 + chatId + 当前段派生；审批批准之后走的就是这条，
- *     回到发起请求的那一段对话里开新一轮——连续性靠会话而不靠那件事
- * @param direct 是不是私聊。决定会话键的 peer 段怎么拼：私聊按
- *     {@code claw4j.advisor.session.dm-scope}（默认所有私聊共用一个主会话），群聊按
- *     {@code group-scope} 按群隔离。判据来自通道，HTTP 与内部调用恒为 {@code true}
+ * @param channel 从哪个通道来，与 {@code OutboundDelivery#channel()} 同口径；null 表示不能推送
+ * @param notifyPolicy 这一件事的通知策略：提问是 {@code done_only}，定时任务传 {@code silent}
+ * @param conversationId 这段对话的身份；null 按 {@code chatId} 派生，定时任务传 {@code cron:<id>:<时刻>}
+ * @param sessionId 整段会话的键；null 按通道 + chatId + 当前段派生，审批续跑走这条
+ * @param direct 是不是私聊，决定 peer 段怎么拼：私聊按 {@code dm-scope}，群聊按群隔离
  */
 public record InboundMessage(Principal principal,
                              String chatId,
@@ -53,13 +46,13 @@ public record InboundMessage(Principal principal,
     /**
      * 带上通知策略，会话与段按通道派生。
      *
-     * @param principal    发起者
-     * @param chatId       通道侧的会话标识
-     * @param text         用户说的话
-     * @param receivedAt   通道收到消息的时间
-     * @param eventId      通道侧的事件标识
-     * @param channel      通道标识，可以为 {@code null}
-     * @param notifyPolicy 通知策略，{@code null} 时取 {@link NotifyPolicy#DEFAULT}
+     * @param principal 发起者
+     * @param chatId 通道侧的会话标识
+     * @param text 用户说的话
+     * @param receivedAt 通道收到消息的时间
+     * @param eventId 通道侧的事件标识
+     * @param channel 通道标识，可以为 {@code null}
+     * @param notifyPolicy 通知策略；null 取 {@link NotifyPolicy#DEFAULT}
      */
     public InboundMessage(Principal principal, String chatId, String text, Instant receivedAt,
                           String eventId, String channel, NotifyPolicy notifyPolicy) {
@@ -69,12 +62,12 @@ public record InboundMessage(Principal principal,
     /**
      * 用默认通知策略，会话与段按通道派生。
      *
-     * @param principal  发起者
-     * @param chatId     通道侧的会话标识
-     * @param text       用户说的话
+     * @param principal 发起者
+     * @param chatId 通道侧的会话标识
+     * @param text 用户说的话
      * @param receivedAt 通道收到消息的时间
-     * @param eventId    通道侧的事件标识
-     * @param channel    通道标识，可以为 {@code null}
+     * @param eventId 通道侧的事件标识
+     * @param channel 通道标识，可以为 {@code null}
      */
     public InboundMessage(Principal principal, String chatId, String text, Instant receivedAt,
                           String eventId, String channel) {
@@ -84,11 +77,11 @@ public record InboundMessage(Principal principal,
     /**
      * 不带通道标识与通知策略。
      *
-     * @param principal  发起者
-     * @param chatId     通道侧的会话标识
-     * @param text       用户说的话
+     * @param principal 发起者
+     * @param chatId 通道侧的会话标识
+     * @param text 用户说的话
      * @param receivedAt 通道收到消息的时间
-     * @param eventId    通道侧的事件标识
+     * @param eventId 通道侧的事件标识
      */
     public InboundMessage(Principal principal, String chatId, String text, Instant receivedAt, String eventId) {
         this(principal, chatId, text, receivedAt, eventId, null, NotifyPolicy.DEFAULT, null, null, true);
@@ -97,8 +90,8 @@ public record InboundMessage(Principal principal,
     /**
      * 只带最小字段的构造，收到时间取当前时刻。
      *
-     * @param chatId    通道侧的会话标识
-     * @param text      用户说的话
+     * @param chatId 通道侧的会话标识
+     * @param text 用户说的话
      */
     public InboundMessage(Principal principal, String chatId, String text) {
         this(principal, chatId, text, Instant.now(), null, null, NotifyPolicy.DEFAULT, null, null, true);

@@ -65,9 +65,9 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
     /**
      * 用给定的宿主后端与执行账号建后端。
      *
-     * @param properties      {@code claw4j.tools.exec} 的配置
-     * @param host            宿主上的执行后端
-     * @param accountName     当前执行账号
+     * @param properties {@code claw4j.tools.exec} 的配置
+     * @param host 宿主上的执行后端
+     * @param accountName 当前执行账号
      */
     public SandboxedExecBackend(ExecProperties properties, ExecBackend host, Set<String> environmentKeys,
                                 String accountName) {
@@ -78,10 +78,10 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
     /**
      * 完整的一档：接上审批端口。
      *
-     * @param properties      {@code claw4j.tools.exec} 的配置
-     * @param host            宿主上的执行后端
-     * @param accountName     当前执行账号
-     * @param approvals       审批端口；{@code null} 按"没有设施"处理，需要批的命令直接拒
+     * @param properties {@code claw4j.tools.exec} 的配置
+     * @param host 宿主上的执行后端
+     * @param accountName 当前执行账号
+     * @param approvals 审批端口；null 按「没有设施」，需要批的直接拒
      */
     public SandboxedExecBackend(ExecProperties properties, ExecBackend host, Set<String> environmentKeys,
                                 String accountName, ExecApprovalPort approvals) {
@@ -91,11 +91,11 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
     /**
      * 完整的一档：审批端口 + 复核器。
      *
-     * @param properties      {@code claw4j.tools.exec} 的配置
-     * @param host            宿主上的执行后端
-     * @param accountName     当前执行账号
-     * @param approvals       审批端口；{@code null} 按"没有设施"处理
-     * @param reviewer        复核器；{@code null} 按"恒回落"处理
+     * @param properties {@code claw4j.tools.exec} 的配置
+     * @param host 宿主上的执行后端
+     * @param accountName 当前执行账号
+     * @param approvals 审批端口；{@code null} 按"没有设施"处理
+     * @param reviewer 复核器；{@code null} 按"恒回落"处理
      */
     public SandboxedExecBackend(ExecProperties properties, ExecBackend host, Set<String> environmentKeys,
                                 String accountName, ExecApprovalPort approvals, ExecReviewer reviewer) {
@@ -105,12 +105,12 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
     /**
      * 完整的一档，并且指定"命令交给谁跑"。
      *
-     * @param properties      {@code claw4j.tools.exec} 的配置
-     * @param host            宿主上的执行后端
-     * @param accountName     当前执行账号
-     * @param approvals       审批端口；{@code null} 按"没有设施"处理
-     * @param reviewer        复核器；{@code null} 按"恒回落"处理
-     * @param container       容器执行后端；{@code null} 表示没有沙箱，命令跑在宿主上
+     * @param properties {@code claw4j.tools.exec} 的配置
+     * @param host 宿主上的执行后端
+     * @param accountName 当前执行账号
+     * @param approvals 审批端口；{@code null} 按"没有设施"处理
+     * @param reviewer 复核器；{@code null} 按"恒回落"处理
+     * @param container 容器后端；null 表示没有沙箱，命令跑在宿主上
      */
     public SandboxedExecBackend(ExecProperties properties, ExecBackend host, Set<String> environmentKeys,
                                 String accountName, ExecApprovalPort approvals, ExecReviewer reviewer,
@@ -270,7 +270,7 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
      * 逐字符比，不一致就拒，而不是"差不多就跑"——批准之后改一个字还能跑，等于批准的是某个时间点的
      * 意图，那正是这条机制要挡的。
      *
-     * @param spec     要跑的命令
+     * @param spec 要跑的命令
      * @throws ExecViolationException 明确拒绝、冻结件不一致，或兜底档不放行
      */
     private void settle(ExecSpec spec, List<String> segments, ExecPolicy.Settings settings) {

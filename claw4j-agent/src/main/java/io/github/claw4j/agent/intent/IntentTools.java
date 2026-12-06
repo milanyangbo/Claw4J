@@ -50,14 +50,14 @@ public final class IntentTools implements ToolCallbackProvider {
     /**
      * 建 / 查 / 撤一条事件条件提醒。
      *
-     * @param action          动作：{@code create} / {@code list} / {@code cancel}
-     * @param description     命中时提醒什么（create 必填）
-     * @param triggers        触发词，逗号或分号分隔（create 必填）
-     * @param maxFires        最多提醒几次，默认 3
+     * @param action 动作：{@code create} / {@code list} / {@code cancel}
+     * @param description 命中时提醒什么（create 必填）
+     * @param triggers 触发词，逗号或分号分隔（create 必填）
+     * @param maxFires 最多提醒几次，默认 3
      * @param cooldownSeconds 两次之间至少隔几秒，默认 86400
-     * @param expiresInDays   几天后过期，默认 90
-     * @param id              要取消的编号（cancel 必填）
-     * @param context         工具上下文，取身份
+     * @param expiresInDays 几天后过期，默认 90
+     * @param id 要取消的编号（cancel 必填）
+     * @param context 工具上下文，取身份
      * @return 给模型看的结果
      */
     @Tool(name = NAME, description = """

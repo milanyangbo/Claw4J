@@ -52,7 +52,7 @@ public final class CitationGuardAdvisor implements CallAdvisor, StreamAdvisor {
     private final MeterRegistry meters;
 
     /**
-     * @param order  见类注释：必须是"检索 advisor 的 order − 1"
+     * @param order 见类注释：必须是"检索 advisor 的 order − 1"
      * @param meters 指标出口，可空（没有指标采集时只记日志）
      */
     public CitationGuardAdvisor(int order, MeterRegistry meters) {

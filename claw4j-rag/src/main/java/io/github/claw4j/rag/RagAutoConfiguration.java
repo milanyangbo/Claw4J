@@ -200,7 +200,7 @@ public class RagAutoConfiguration {
      * <p>BM25 那条没有把八项词项规则传进去，因为它们对它不生效。传进去也不报错，
      * 但会让人以为改 {@code anchor-pattern} 能影响 BM25 的结果。
      *
-     * @param jdbc       JDBC 句柄
+     * @param jdbc JDBC 句柄
      * @return 全文那一路的检索器
      */
     private static DocumentRetriever keywordRetriever(JdbcTemplate jdbc, RagProperties properties) {
@@ -227,7 +227,7 @@ public class RagAutoConfiguration {
      * 钉死，形状不跟着应用的 mapper 配置走；而且这条 bean 在只装了本模块的切片测试里也要能起来，
      * 写成参数就得替每个切片补一份 JSON 装配。
      *
-     * @param properties  知识库配置，取重排端点、模型、超时、候选数与凭据句柄
+     * @param properties 知识库配置，取重排端点、模型、超时、候选数与凭据句柄
      * @return 重排器
      */
     @Bean

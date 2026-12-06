@@ -10,8 +10,8 @@ package io.github.claw4j.domain.principal;
  * 整份清单被封，而没有 sender 的部署也不该凭空多出一条白名单。
  *
  * @param agentId 这个部署的 agent 标识（现在是选中的人设名）
- * @param providerKey 当前模型的 provider 键，形如 {@code deepseek} 或 {@code deepseek/deepseek-chat}
- * @param channel 通道名（{@code feishu} / {@code wecom} / {@code http} / ...），未知为 null
+ * @param providerKey 当前模型的 provider 键，如 {@code deepseek/deepseek-chat}
+ * @param channel 通道名（{@code feishu} / {@code http} …），未知为 null
  * @param senderId 这一轮的发送者标识；没有身份时为 null
  * @param groupId 渠道群标识；不是群聊时为 null
  * @param subagentRole 子 Agent 的角色（如 {@code leaf}）；主链为 null
@@ -34,7 +34,7 @@ public record ToolPolicyContext(String agentId,
     /**
      * 只有身份与通道的上下文：主链每轮最少能拿到这两样。
      *
-     * @param channel  通道名
+     * @param channel 通道名
      * @return 上下文
      */
     public static ToolPolicyContext of(String channel, String senderId) {

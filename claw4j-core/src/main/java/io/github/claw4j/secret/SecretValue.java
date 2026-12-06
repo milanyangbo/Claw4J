@@ -81,10 +81,9 @@ public final class SecretValue {
      * <p>报错里不回显原值：写错位的那一行很可能就是一段真 key，把它打进日志等于把凭据搬到
      * 日志里去——这正是本票要防的事。
      *
-     * @param raw        配置里写的原文
-     * @param where      配置项全名，例如 {@code claw4j.model.providers[0].api-key}
-     * @param allowPlain 是否接受 {@code plain:}。凭据位一律 false（模型 key 这种"只能是凭据"的
-     *                   位置，连明文常量都没有存在的理由）
+     * @param raw 配置里写的原文
+     * @param where 配置项全名，如 {@code claw4j.model.providers[0].api-key}
+     * @param allowPlain 是否接受 {@code plain:}；凭据位一律 false
      * @return 校验过的值；{@code raw} 为空时是 {@link #absent()}
      * @throws IllegalArgumentException 凭据位给了明文常量、{@code plain:} 与句柄混用、句柄名不合
      *                                  法、或值里没有任何句柄

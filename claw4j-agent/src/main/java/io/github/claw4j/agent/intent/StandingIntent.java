@@ -6,18 +6,18 @@ import java.util.Locale;
 /**
  * 一条事件条件意图（ADR-0036）。字段与它的 {@code standing_intents} 一一对应。
  *
- * @param id              对外标识，模型报编号用它
- * @param owner           归属人；它每个 agent 一个库，我们一个库多租户，只能显式写
- * @param description     命中时提醒什么
- * @param channelScope    作用频道；null 表示任意
- * @param senderScope     作用发送者；null 表示任意
- * @param creatorSender   谁建的
- * @param status          六态
- * @param expiresAt       到期时刻
- * @param maxFires        最多触发几次
- * @param fireCount       已经触发几次
- * @param lastFiredAt     上一次触发的时刻
- * @param createdAt       创建时刻
+ * @param id 对外标识，模型报编号用它
+ * @param owner 归属人；它每个 agent 一个库，我们一个库多租户，只能显式写
+ * @param description 命中时提醒什么
+ * @param channelScope 作用频道；null 表示任意
+ * @param senderScope 作用发送者；null 表示任意
+ * @param creatorSender 谁建的
+ * @param status 六态
+ * @param expiresAt 到期时刻
+ * @param maxFires 最多触发几次
+ * @param fireCount 已经触发几次
+ * @param lastFiredAt 上一次触发的时刻
+ * @param createdAt 创建时刻
  * @param sourceSessionId 出处；只是记录，不参与作用域判定
  */
 public record StandingIntent(String id, String owner, String description, String triggerKeywords,

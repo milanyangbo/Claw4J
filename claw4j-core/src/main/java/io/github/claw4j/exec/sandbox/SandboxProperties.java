@@ -13,12 +13,12 @@ import java.util.List;
  * <p>{@code mode} 默认 {@link Mode#OFF}：<b>默认零变化</b>。没有这一条，升级一次应用就把所有人的
  * 命令搬进一个没有网络的容器里，失败会以"某个脚本忽然跑不通"的形式出现。
  *
- * @param mode            要不要进容器，见 {@link Mode}；默认关
- * @param backend         用哪种容器，见 {@link Backend}；现在只实现了 docker
+ * @param mode 要不要进容器，见 {@link Mode}；默认关
+ * @param backend 用哪种容器，见 {@link Backend}；只实现了 docker
  * @param workspaceAccess 工作目录怎么给容器，见 {@link WorkspaceAccess}；默认只读
- * @param image           容器镜像；默认 {@value #DEFAULT_IMAGE}
- * @param dockerBinary    docker CLI 的名字或绝对路径；默认 {@value #DEFAULT_DOCKER_BINARY}
- * @param tools           沙箱会话里的工具白/黑名单（第 9 层，票 06）；没配就是"不收窄"
+ * @param image 容器镜像；默认 {@value #DEFAULT_IMAGE}
+ * @param dockerBinary docker CLI 名或绝对路径；默认 {@value #DEFAULT_DOCKER_BINARY}
+ * @param tools 沙箱会话的工具白 / 黑名单；不配就不收窄
  */
 @ConfigurationProperties("claw4j.tools.sandbox")
 public record SandboxProperties(Mode mode,
@@ -84,8 +84,8 @@ public record SandboxProperties(Mode mode,
      * "沙箱会话里 MCP/插件工具是额外闸门"来的：外部工具的副作用在沙箱里更难观察，所以默认关上，
      * 要开就显式写 {@code bundle-mcp}。
      *
-     * @param allow     白名单；空表示不收窄（但 MCP 仍要 {@code bundle-mcp} 才可见）
-     * @param deny      黑名单；先判
+     * @param allow 白名单；空表示不收窄（MCP 仍要 {@code bundle-mcp}）
+     * @param deny 黑名单；先判
      * @param alsoAllow 与 allow 合并的显式放宽
      */
     public record Tools(List<String> allow, List<String> deny, List<String> alsoAllow) {

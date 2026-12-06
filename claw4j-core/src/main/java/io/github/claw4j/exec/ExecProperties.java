@@ -23,14 +23,14 @@ import java.util.List;
  * 一件事，模型看到的和实际生效的迟早不一样。
  *
  * @param mode 预设，见 {@link Mode}；显式字段优先于它
- * @param security 放行到什么程度，见 {@link Security}；null 取 {@code mode} 的展开值
+ * @param security 放行到什么程度，见 {@link Security}；null 取 {@code mode} 展开值
  * @param ask 什么时候问人，见 {@link Ask}；null 同上
  * @param autoReview 未命中时是否先问复核器；null 同上
- * @param host 在哪跑，见 {@link Host}；只解析与传递，真正切执行位置等容器化
- * @param strictInlineEval 开着时解释器内联求值（{@code python -c} 这类）一律走审批
+ * @param host 在哪跑，见 {@link Host}；只解析与传递
+ * @param strictInlineEval 开着时 {@code python -c} 这类内联求值一律走审批
  * @param askFallback 等不到人时按哪一档处置，见 {@link AskFallback}；默认拒
  * @param workspace 命令只在它里面跑；默认是进程的工作目录
- * @param allow 命令白名单：整条等于某一项、或以"某一项 + 空格"开头，且命令里不许有 shell 控制符
+ * @param allow 白名单：整条等于某项或以「某项 + 空格」开头，且不含 shell 控制符
  */
 @ConfigurationProperties("claw4j.tools.exec")
 public record ExecProperties(Mode mode,
@@ -146,9 +146,9 @@ public record ExecProperties(Mode mode,
     /**
      * 只配预设的那一档，其余取默认。测试与"只想写 mode"的调用方用它，免得摆九个参数。
      *
-     * @param mode      预设
+     * @param mode 预设
      * @param workspace 工作目录，可以为 {@code null}
-     * @param allow     白名单，可以为 {@code null}
+     * @param allow 白名单，可以为 {@code null}
      * @return 配置对象
      */
     public static ExecProperties of(Mode mode, Path workspace, List<String> allow) {
@@ -169,7 +169,7 @@ public record ExecProperties(Mode mode,
      *   <li>{@link Host#NODE}：要多宿主与节点注册，本仓没有这个东西。</li>
      * </ul>
      *
-     * @param sandboxAvailable 这个部署有没有容器后端（{@code claw4j.tools.sandbox.mode} 不是 {@code off}）
+     * @param sandboxAvailable 这个部署有没有容器后端（{@code sandbox.mode} 不是 {@code off}）
      * @throws IllegalStateException 配置要求一个今天做不到的执行位置
      */
     public void requireUsable(boolean sandboxAvailable) {

@@ -78,11 +78,11 @@ public class QualityEvaluation {
     private final Evaluator faithfulness;
 
     /**
-     * @param quality  开关与采样率
+     * @param quality 开关与采样率
      * @param executor 异步执行器，可为 null
-     * @param judge    判分模型（取 utility 角色），可为 null
-     * @param sinks    分数去处，可为空列表
-     * @param meters   指标注册表，可为 null
+     * @param judge 判分模型（取 utility 角色），可为 null
+     * @param sinks 分数去处，可为空列表
+     * @param meters 指标注册表，可为 null
      */
     public QualityEvaluation(ObservabilityProperties.Quality quality,
                              TaskExecutor executor,
@@ -110,10 +110,10 @@ public class QualityEvaluation {
     /**
      * 这一轮要不要评，要评就丢给异步执行器。
      *
-     * @param query       用户原话
-     * @param answer      最终回答
+     * @param query 用户原话
+     * @param answer 最终回答
      * @param executionId 这一轮的编号，用来取 generation 的 trace/span
-     * @param documents   这一轮注入的检索段落；空表示没有可判的原文（只判相关性）
+     * @param documents 这一轮注入的检索段落；空表示没有可判的原文（只判相关性）
      */
     public void maybeEvaluate(String query, String answer, String executionId, List<Document> documents) {
         if (!quality.enabled()) {
@@ -189,7 +189,7 @@ public class QualityEvaluation {
     }
 
     /**
-     * @param name  指标名
+     * @param name 指标名
      * @param value {@code tag} 值；null 表示这条指标不带标签
      */
     private void count(String name, String value) {

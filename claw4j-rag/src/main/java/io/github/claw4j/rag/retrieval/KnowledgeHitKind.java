@@ -29,7 +29,7 @@ public enum KnowledgeHitKind {
     /**
      * 判这一轮的档位。
      *
-     * @param documents     最终注入的段落，可空
+     * @param documents 最终注入的段落，可空
      * @param lowScoreFloor 低分线；{@code null} 表示不判低分档
      * @return 档位
      */

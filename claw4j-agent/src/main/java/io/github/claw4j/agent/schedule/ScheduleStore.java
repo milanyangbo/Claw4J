@@ -228,14 +228,14 @@ public class ScheduleStore {
     }
 
     /**
-         * 把时区字符串解析成 {@link ZoneId}，为空取部署所在时区。
-         *
-         * <p>包内可见：工具要把算好的时间点按同一个时区写给人看，两处各解析一遍会出现「下一次 01:00」这种
-         * 差八小时的显示错，看起来像 cron 写错了。
-         *
-         * @param zone 时区名；null 或空表示部署所在时区
-         * @return 时区
-         * @throws IllegalArgumentException 时区认不出来
+     * 把时区字符串解析成 {@link ZoneId}，为空取部署所在时区。
+     *
+     * <p>包内可见：工具要把算好的时间点按同一个时区写给人看，两处各解析一遍会出现「下一次 01:00」这种
+     * 差八小时的显示错，看起来像 cron 写错了。
+     *
+     * @param zone 时区名；null 或空表示部署所在时区
+     * @return 时区
+     * @throws IllegalArgumentException 时区认不出来
          */
     static ZoneId zoneOf(String zone) {
         if (zone == null || zone.isBlank()) {
@@ -249,13 +249,13 @@ public class ScheduleStore {
     }
 
     /**
-         * 认领一批到点的任务，多实例安全。
-         *
-         * <p>读不到库时抛出，不在这里吞：吞掉之后调用方分不出「这一轮没有到点任务」与「这张表根本读不出来」。
-         * 前者是常态，后者要么该告警，要么该有人去跑迁移。
-         *
-         * @param lease 认领之后占用多久
-         * @return 本轮认领到的任务
+     * 认领一批到点的任务，多实例安全。
+     *
+     * <p>读不到库时抛出，不在这里吞：吞掉之后调用方分不出「这一轮没有到点任务」与「这张表根本读不出来」。
+     * 前者是常态，后者要么该告警，要么该有人去跑迁移。
+     *
+     * @param lease 认领之后占用多久
+     * @return 本轮认领到的任务
          */
     public List<Due> claim(int max, Duration lease) {
         return jdbc.query(CLAIM_SQL, (row, index) -> due(row),

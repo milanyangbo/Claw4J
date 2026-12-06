@@ -69,19 +69,14 @@ public class McpServerProperties {
      * 一个 MCP server 怎么被连上。
      *
      * @param transport 传输方式。写错一个不存在的值在绑定期就失败，不会悄悄退化成 stdio
-     * @param command stdio：起哪个程序。argv 数组的第一个元素，不经任何命令解释器（ADR-0002）
+     * @param command stdio：起哪个程序，argv 的第一个元素，不经解释器
      * @param args stdio：原样交给它的参数。空项会在起进程之前被拒绝
-     * @param env stdio：显式给出的环境变量，值是句柄（{@code secret:<名字>}；非凭据常量写
-     *     {@code plain:<文本>}，裸写会被拒并点名）；同名键覆盖 {@code inheritEnv} 透传进来的值
-     * @param inheritEnv stdio：从本进程按名字补进去哪些变量。默认只给 {@code PATH}，不给它连启动器都找不到。
-     *     它不是白名单：子进程仍会继承父进程的其余变量，要隔离得靠部署层的容器策略
-     * @param url http / sse：base URI，例如 {@code https://mcp.example.com}
-     * @param endpoint http / sse：base URI 之后的路径。不填走 SDK 默认（{@code /mcp}、{@code /sse}）
-     * @param headers http / sse：每次请求都带的头，值是句柄，可以带前后缀
-     *     （{@code Authorization: "Bearer secret:deepwiki_token"}）；真值在每次写头那一刻才换出来
-     * @param toolFilter 这个 server 的哪些工具存在：{@code include} 非空则必须命中，{@code exclude} 命中即
-     *     排除，条目支持 {@code *}。过滤发生在「工具变成工具」之前，被排掉的工具不进清单、不进画像登记，
-     *     也不在 {@code toolNames()} 里——{@code allow} 加不回来
+     * @param env stdio：显式环境变量，值是句柄（{@code secret:} / {@code plain:}），裸写报错
+     * @param inheritEnv stdio：按名字透传哪些变量，默认只有 {@code PATH}；不清空父环境
+     * @param url http / sse：base URI
+     * @param endpoint http / sse：路径，不填用 SDK 默认（{@code /mcp} / {@code /sse}）
+     * @param headers http / sse：每次请求的头，值是句柄，可带前后缀
+     * @param toolFilter 哪些工具存在：{@code include} 必须命中，{@code exclude} 命中即排除，支持 {@code *}
      * @param enabled 单个 server 的开关。默认开——写了配置就是要接它，关掉是例外
      */
     public record Server(@DefaultValue("stdio") Transport transport,

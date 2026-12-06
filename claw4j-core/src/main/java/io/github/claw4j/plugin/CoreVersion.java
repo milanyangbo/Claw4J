@@ -17,7 +17,7 @@ public record CoreVersion(int major, int minor, int patch) implements Comparable
     /**
      * 读一个版本号。
      *
-     * @param text 形如 {@code 0.1.0}、{@code 0.1}、{@code 0.1.0-SNAPSHOT}
+     * @param text 版本号文本，如 {@code 0.1}、{@code 0.1.0-SNAPSHOT}
      * @return 解析出的版本
      * @throws IllegalArgumentException 空串、段数超过三段、或者某一段不是数字。报错带原文，
      *                                  因为调用方多半是在读一份别人写的配置

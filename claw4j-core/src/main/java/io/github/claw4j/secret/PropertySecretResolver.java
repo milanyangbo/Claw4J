@@ -32,7 +32,7 @@ public final class PropertySecretResolver implements SecretResolver {
     /**
      * 用给定的属性查询建解析器。
      *
-     * @param properties 属性名 → 值，查不到返回 {@code null}；通常是 {@code environment::getProperty}
+     * @param properties 属性名 → 值，查不到返回 null；通常是 {@code environment::getProperty}
      * @return 读它的解析器
      * @throws NullPointerException 没有属性源
      */

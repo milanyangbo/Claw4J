@@ -144,9 +144,9 @@ public class KnowledgeIndexer {
      * 库里会新旧向量混着用——余弦分数照样落在 0~1 之间，检索悄悄变差，没有任何症状可查。
      * 维度同理：维度变了插入就会失败，混用则不会，所以两种都要写进来。
      *
-     * @param chunkSize      一块最多多少 token
+     * @param chunkSize 一块最多多少 token
      * @param embeddingModel 向量模型名，来自 {@code claw4j.model.embedding.model}
-     * @param dimensions     向量维度，来自 {@code claw4j.model.embedding.dimensions}
+     * @param dimensions 向量维度，来自 {@code claw4j.model.embedding.dimensions}
      * @return 可直接比较的身份串
      */
     public static String identityOf(int chunkSize, String embeddingModel, int dimensions) {
@@ -163,7 +163,7 @@ public class KnowledgeIndexer {
      *
      * @param indexed 重新索引的文档数（新增或内容变了）
      * @param removed 目录里已经没有、从库里删掉的文档数
-     * @param chunks  同步之后库里一共多少块
+     * @param chunks 同步之后库里一共多少块
      */
     public record Stats(int indexed, int skipped, int removed, int chunks) {
     }

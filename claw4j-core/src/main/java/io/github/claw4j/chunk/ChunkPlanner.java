@@ -110,7 +110,7 @@ public final class ChunkPlanner {
      * 距离断点：相邻两组余弦距离严格大于"距离的第 P 百分位"处断开。
      *
      * @param groupVectors 每组的向量，顺序与 {@link #groups} 一致
-     * @param percentile   0~100，超出范围按端点截断
+     * @param percentile 0~100，超出范围按端点截断
      * @return 新块起始句的下标（升序）；没有断点时返回空列表
      */
     public static List<Integer> distanceBreakpoints(List<float[]> groupVectors, double percentile) {

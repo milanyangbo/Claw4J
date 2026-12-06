@@ -15,7 +15,7 @@ import java.time.Duration;
  * 空密钥也能算出签名（Hmac 允许空 key），于是它会"验得过"任何自造请求。那不是配置不全，是把门开着。
  *
  * @param enabled 总开关。关着时这条过滤器整条直通，启动会打一行 WARN 说清后果
- * @param secret 共享密钥。只从环境变量来（{@code CLAW4J_HTTP_SIGNATURE_SECRET}），不写进仓库
+ * @param secret 共享密钥，只从环境变量来（{@code CLAW4J_HTTP_SIGNATURE_SECRET}）
  * @param maxSkew 允许的时间偏差。窗口是这条防线唯一挡重放的东西，必须为正
  * @param header 签名头名。网关侧要同步改，否则全部 401
  * @param timestampHeader 时间戳头名，单位毫秒（10 位及以下按秒认，见过滤器注释）

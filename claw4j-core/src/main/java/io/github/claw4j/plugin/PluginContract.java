@@ -40,8 +40,8 @@ public final class PluginContract {
     /**
      * 一条不成立的声明。
      *
-     * @param name   插件名；没写 {@code name} 时是占位符，消息里仍然有来源
-     * @param source 契约文件的来源（jar 里是 {@code jar:file:/...!/META-INF/...}）
+     * @param name 插件名；没写时是占位符，消息里仍有来源
+     * @param source 契约文件的来源；jar 里是 {@code jar:file:...}
      */
     public record Violation(String name, String source, String reason) {
 
@@ -59,7 +59,7 @@ public final class PluginContract {
      *
      * @param core 当前核心版本，用于比较
      * @param coreText 当前核心版本的原样写法，只用于报错
-     * @param files 契约文件的来源 → 内容。按来源排一遍序，于是同一批配置每次得到同样的消息顺序
+     * @param files 来源 → 内容；按来源排序，同一批配置每次消息顺序一致
      * @return 所有成立的违规；空表示全部匹配
      */
     public static List<Violation> checkAll(CoreVersion core, String coreText, Map<String, Properties> files) {

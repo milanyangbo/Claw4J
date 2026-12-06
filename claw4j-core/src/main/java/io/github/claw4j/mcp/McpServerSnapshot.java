@@ -10,12 +10,12 @@ import java.util.List;
  * （"掉线保留上次清单"、"空清单归可恢复"）只有把"状态"和"清单"分开看才验得出来——
  * 只看工具在不在，分不清"连上了但没工具"与"连不上但记着上次的"。
  *
- * @param name       配置里的 server 名
- * @param status     见 {@link McpServerStatus}
- * @param tools      当下对外可见的工具名；{@code DOWN} 时会保留最后一次成功列出的那些
- * @param attempts   已经排过几次重试（成功后清零）
+ * @param name 配置里的 server 名
+ * @param status 见 {@link McpServerStatus}
+ * @param tools 当下可见的工具名；{@code DOWN} 时保留上次列出的那些
+ * @param attempts 已经排过几次重试（成功后清零）
  * @param nextRetryAt 下一次重试的时刻；不在重试中时为 null
- * @param lastError   最近一次失败的原因（一句话）；正常时为 null
+ * @param lastError 最近一次失败的原因（一句话）；正常时为 null
  */
 public record McpServerSnapshot(String name,
                                 McpServerStatus status,

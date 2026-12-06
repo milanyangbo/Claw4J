@@ -65,9 +65,9 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
     /**
      * 由四段部件拼出这条链。
      *
-     * @param joiner    去重与按融合分排序
-     * @param reranker  重排，没装时传 null
-     * @param topK      最终留几段
+     * @param joiner 去重与按融合分排序
+     * @param reranker 重排，没装时传 null
+     * @param topK 最终留几段
      */
     public KnowledgeRetrievalPipeline(HybridDocumentRetriever retriever, DocumentJoiner joiner,
                                       DocumentPostProcessor reranker, int topK) {
@@ -77,10 +77,10 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
     /**
      * 带父块回填的完整链。
      *
-     * @param joiner    去重与按融合分排序
-     * @param reranker  重排，没装时传 null
-     * @param expander  章节父块回填，没装时传 null
-     * @param topK      最终留几段
+     * @param joiner 去重与按融合分排序
+     * @param reranker 重排，没装时传 null
+     * @param expander 章节父块回填，没装时传 null
+     * @param topK 最终留几段
      */
     public KnowledgeRetrievalPipeline(HybridDocumentRetriever retriever, DocumentJoiner joiner,
                                       DocumentPostProcessor reranker, DocumentPostProcessor expander,
@@ -95,11 +95,11 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
      * 召回了几段、分数多少、重排花了多久全靠拿相邻 span 相减倒推。这一层自己起一条
      * {@code claw4j.rag.retrieve}，把过程里的数字挂上去。
      *
-     * @param retriever    两路召回
-     * @param joiner       去重与按融合分排序
-     * @param reranker     重排，没装时传 null
-     * @param expander     章节父块回填，没装时传 null
-     * @param topK         最终留几段
+     * @param retriever 两路召回
+     * @param joiner 去重与按融合分排序
+     * @param reranker 重排，没装时传 null
+     * @param expander 章节父块回填，没装时传 null
+     * @param topK 最终留几段
      * @param observations 观测注册表，可为 null（按 {@link ObservationRegistry#NOOP} 处理）
      */
     public KnowledgeRetrievalPipeline(HybridDocumentRetriever retriever, DocumentJoiner joiner,
@@ -112,13 +112,13 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
      * 带指标的那一个。指标是可选件：给 null 就只上 span，这条链的行为一个字都不变——
      * 与「装了就记、没装就什么都不做」是同一套写法，不是两种执行路径。
      *
-     * @param retriever    两路召回
-     * @param joiner       去重与按融合分排序
-     * @param reranker     重排，没装时传 null
-     * @param expander     章节父块回填，没装时传 null
-     * @param topK         最终留几段
+     * @param retriever 两路召回
+     * @param joiner 去重与按融合分排序
+     * @param reranker 重排，没装时传 null
+     * @param expander 章节父块回填，没装时传 null
+     * @param topK 最终留几段
      * @param observations 观测注册表，可为 null（按 {@link ObservationRegistry#NOOP} 处理）
-     * @param meters       指标注册表，可为 null（不记指标）
+     * @param meters 指标注册表，可为 null（不记指标）
      */
     public KnowledgeRetrievalPipeline(HybridDocumentRetriever retriever, DocumentJoiner joiner,
                                       DocumentPostProcessor reranker, DocumentPostProcessor expander,
@@ -129,13 +129,13 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
     /**
      * 带索引身份的那一个。身份是回调而不是值：索引由启动后的后台同步建立，装配这一刻还没有。
      *
-     * @param retriever     两路召回
-     * @param joiner        去重与按融合分排序
-     * @param reranker      重排，没装时传 null
-     * @param expander      章节父块回填，没装时传 null
-     * @param topK          最终留几段
-     * @param observations  观测注册表，可为 null（按 {@link ObservationRegistry#NOOP} 处理）
-     * @param meters        指标注册表，可为 null（不记指标）
+     * @param retriever 两路召回
+     * @param joiner 去重与按融合分排序
+     * @param reranker 重排，没装时传 null
+     * @param expander 章节父块回填，没装时传 null
+     * @param topK 最终留几段
+     * @param observations 观测注册表，可为 null（按 {@link ObservationRegistry#NOOP} 处理）
+     * @param meters 指标注册表，可为 null（不记指标）
      * @param indexIdentity 索引身份的取值方式，没装时传 null 或返回 null
      */
     public KnowledgeRetrievalPipeline(HybridDocumentRetriever retriever, DocumentJoiner joiner,
@@ -201,7 +201,7 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
      * 前者只是配置问题（ADR-0060）。
      *
      * @param recalled 两路召回、去重融合之后的条数，剔之前
-     * @param pool     候选池：融合 + 重排（含按分剔）+ 父块回填之后
+     * @param pool 候选池：融合 + 重排（含按分剔）+ 父块回填之后
      */
     private record Stage(int recalled, List<Document> pool) {
     }
@@ -287,7 +287,7 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
      * <p>top_score 只在有 score 时记：分数缺失意味着这一路没给分，记 0 会被读成"排第一的
      * 相关度为零"，比不记更误导。
      *
-     * @param stage    召回与候选池
+     * @param stage 召回与候选池
      */
     private void recordRetrieval(Stage stage, List<Document> injected) {
         if (meters == null) {

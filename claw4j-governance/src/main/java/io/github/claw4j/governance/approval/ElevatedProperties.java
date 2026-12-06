@@ -16,9 +16,9 @@ import java.util.List;
  * 不再问人"。如果所有能发消息的人都发得出来，那它等于把审批整层关掉——而那层正是
  * ADR-0030 的核心。所以名单为空时<b>谁都不许</b>，不是"谁都许"。
  *
- * @param enabled   开不开这一族命令；默认关
+ * @param enabled 开不开这一族命令；默认关
  * @param allowFrom 允许使用的发送者（{@code userId}）；空表示谁都不许
- * @param ttl       一次提权保持多久；到点自动回到 {@code off}，默认 {@value #DEFAULT_TTL_MINUTES} 分钟
+ * @param ttl 一次提权保持多久，默认 {@value #DEFAULT_TTL_MINUTES} 分钟
  */
 @ConfigurationProperties("claw4j.tools.elevated")
 public record ElevatedProperties(Boolean enabled, List<String> allowFrom, Duration ttl) {

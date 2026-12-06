@@ -20,7 +20,7 @@ public interface ElevationAudit {
     /**
      * 一次切换落定了。
      *
-     * @param principal 发起人，可为 null（取不到身份也要记，见 {@code AuditEvent.Scope}）
+     * @param principal 发起人，可为 null（取不到身份也要记）
      * @param conversationKey 这一段对话的键；提权的作用域就是它
      * @param to 改之后的档
      * @param until 到什么时候自动失效；为 null 表示没设到期

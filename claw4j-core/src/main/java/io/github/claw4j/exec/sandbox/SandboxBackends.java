@@ -34,7 +34,7 @@ public final class SandboxBackends {
      * 拿不到具体类型就得自己拼一个 {@code Workspace}，那是自研。
      *
      * @param properties {@code claw4j.tools.sandbox} 的配置
-     * @param workspace  宿主上的工作区，挂进容器的 {@value SandboxProperties#CONTAINER_WORKDIR}
+     * @param workspace 宿主工作区，挂进容器的 {@value SandboxProperties#CONTAINER_WORKDIR}
      * @return 容器后端；{@code mode=off} 时为 {@code null}
      */
     public static DockerCliExecBackend execContainer(SandboxProperties properties, Path workspace) {

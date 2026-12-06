@@ -165,7 +165,7 @@ public class HttpChatController {
      * <p>抽成方法而不是写三行，是因为这个判断错了没有任何报错：连接断得干干净净，日志里一行
      * 错误都没有，只是这一轮的结论永远不出现。得有用例能钉住它。
      *
-     * @param agent   这一轮的任务
+     * @param agent 这一轮的任务
      */
     static void bindLifecycle(SseEmitter emitter, CompletableFuture<Void> agent) {
         emitter.onTimeout(() -> agent.cancel(true));
@@ -344,8 +344,7 @@ public class HttpChatController {
      * {@code docs/concepts/session.md:141}）。留着这个字段的话，它会静默变成一个没人读的摆设，
      * 下一个人会以为带上它就能续。
      *
-     * @param notifyPolicy 这一轮的通知策略（A05）；不写就走 {@link NotifyPolicy#DEFAULT}，
-     *     定时任务那一类跑完放着的事传 {@code silent}
+     * @param notifyPolicy 这一轮的通知策略；不写走 {@link NotifyPolicy#DEFAULT}，定时任务传 {@code silent}
      */
     public record AskRequest(String text, String notifyPolicy) {
 

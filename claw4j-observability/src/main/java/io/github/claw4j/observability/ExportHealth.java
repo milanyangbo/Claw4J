@@ -57,8 +57,8 @@ final class ExportHealth {
     /**
      * 建一对计数器。
      *
-     * @param meters        指标注册表，不可为 null
-     * @param signal        哪条 signal 的自监控条目
+     * @param meters 指标注册表，不可为 null
+     * @param signal 哪条 signal 的自监控条目
      * @param componentName {@code otel.component.name} 的值，两个出口要分得开
      * @return 一对计数器
      */
@@ -71,7 +71,7 @@ final class ExportHealth {
     /**
      * 按条数记一次最终结果。
      *
-     * @param count  这一批的条数
+     * @param count 这一批的条数
      */
     void record(CompletableResultCode result, int count) {
         result.whenComplete(() -> {

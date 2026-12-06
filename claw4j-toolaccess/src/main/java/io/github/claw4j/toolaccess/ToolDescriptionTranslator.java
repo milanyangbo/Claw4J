@@ -77,15 +77,15 @@ public final class ToolDescriptionTranslator {
     /**
      * 不落表的那一版：译文只活在进程内。
      *
-     * @param model  用哪条链翻译；{@code null} 表示不做（{@link #NONE}）
+     * @param model 用哪条链翻译；{@code null} 表示不做（{@link #NONE}）
      */
     public ToolDescriptionTranslator(ChatModel model, ToolSearchProperties.ZhDescription config) {
         this(model, config, null);
     }
 
     /**
-     * @param model  用哪条链翻译；{@code null} 表示不做
-     * @param jdbc   译文表；{@code null} = 只缓存在进程内
+     * @param model 用哪条链翻译；{@code null} 表示不做
+     * @param jdbc 译文表；{@code null} = 只缓存在进程内
      */
     public ToolDescriptionTranslator(ChatModel model, ToolSearchProperties.ZhDescription config,
                                      JdbcTemplate jdbc) {
@@ -223,7 +223,7 @@ public final class ToolDescriptionTranslator {
      * <p>为什么只在开头：正文里出现「描述：」是正常的（"返回这段描述：…"），
      * 从中间截断会把一句好译文砍成半句。
      *
-     * @param name   工具名，用于剥第二种前缀
+     * @param name 工具名，用于剥第二种前缀
      * @return 清理后的译文；清理完是空就按失败处理（上层会退原文）
      */
     static String stripScaffolding(String answer, String name) {

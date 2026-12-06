@@ -105,7 +105,7 @@ public class SubagentAutoConfiguration {
      * <p>抽成静态方法是为了让"装配怎么装"只有一份：用例要验工具形状、后台任务、身份传递，
      * 都得走这条真实的装配路径；另搭一条只会验出一个和线上不一样的形状。
      *
-     * @param taskRepository 后台任务表（{@code Task} 与 {@code TaskOutput} 必须共用同一张）
+     * @param taskRepository 后台任务表（{@code Task} 与 {@code TaskOutput} 共用一张）
      * @return 委派工具
      */
     public static ToolCallback delegationTool(Path directory, SubagentRunner runner,

@@ -52,8 +52,8 @@ final class PromptComposer {
      * <p>失败不阻塞回复（ADR-0036 决定四）：库抖一下的代价只能是"这次没提醒"，不能是
      * "这条消息没人理"。所以整段包在 try 里，异常只记一行日志。
      *
-     * @param message   入站消息，取频道做作用域
-     * @param text      用户这一句（已脱敏）
+     * @param message 入站消息，取频道做作用域
+     * @param text 用户这一句（已脱敏）
      * @return 有界提醒块；没有命中或降级时为空串
      */
     private String reminderOf(Principal principal, InboundMessage message, String text) {
@@ -120,7 +120,7 @@ final class PromptComposer {
      * @param intents 意图存储，可以为 null（不做匹配）
      * @param turnTimeout 一轮最多跑多久，可以为 null（取默认值）
      * @param clock 算截止时刻的钟，可以为 null（取系统钟）
-     * @param agentId 这一轮是哪个 agent 在跑，只用于审计归属；为 null 或空白时落成 unknown
+     * @param agentId 这一轮的 agent 名，只用于审计归属；空时落 {@code unknown}
      */
     PromptComposer(ChatClient chatClient, ToolCatalog catalog, String providerKey,
                    Elevations elevations, ProgressCards progressCards, StandingIntents intents,

@@ -38,7 +38,7 @@ public class NamespacedToolIndex implements ToolIndex {
     private final Map<String, Map<String, String>> bySession = new ConcurrentHashMap<>();
 
     /**
-     * @param delegate   真正检索的那一档
+     * @param delegate 真正检索的那一档
      * @param categories 分组规则
      */
     public NamespacedToolIndex(ToolIndex delegate, ToolCategories categories) {

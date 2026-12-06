@@ -459,8 +459,7 @@ public class AgentAutoConfiguration {
      *
      * @param registry 指标注册表，可以为 null
      * @param audit 审计接缝，可以为 null
-     * @param observations 观测注册表；工具回调从中读这一次的调用编号。没有就传
-     *     {@link ObservationRegistry#NOOP}
+     * @param observations 观测注册表；没有就传 {@link ObservationRegistry#NOOP}
      * @param profile 这个部署的工具策略，必填
      * @param onSelection 筛完之后的回调，拿得到留下了哪些、挡掉了哪些
      * @return 筛过、包过的工具列表
@@ -487,7 +486,7 @@ public class AgentAutoConfiguration {
      * @param registry 指标注册表，可以为 null
      * @param audit 审计接缝，可以为 null
      * @param observations 观测注册表；工具回调从中读这一次的调用编号
-     * @param pipeline 在全局之后继续收窄的层；{@link ToolPolicyPipeline#none()} 表示没有
+     * @param pipeline 在全局之后继续收窄的层；{@code none()} 表示没有
      * @return 筛过、包过的工具列表
      */
     public static List<ToolCallback> collectToolCallbacks(ObjectProvider<ToolCallback> callbacks,
@@ -586,7 +585,7 @@ public class AgentAutoConfiguration {
      *
      * @param approvals 审批，为 {@code null} 时原样返回
      * @param required 要人批的名单，为 {@code null} 或空时原样返回
-     * @param audit 审计落点，可以为 {@code null}：带上它，执行那一行才会带 {@code approval_id}
+     * @param audit 审计落点，可为 null：带上它，执行那一行才带 {@code approval_id}
      * @return 套过闸的清单
      */
     public static List<ToolCallback> withApprovalGate(List<ToolCallback> tools, Approvals approvals,

@@ -85,8 +85,8 @@ public final class ToolGroups {
     /**
      * 展开一个组名。
      *
-     * @param group         组名；不是已知组时返回空集
-     * @param allToolNames  清单里的全部工具名（{@code group:openclaw} 要用）
+     * @param group 组名；不是已知组时返回空集
+     * @param allToolNames 清单里的全部工具名（{@code group:openclaw} 用）
      * @param externalNames 外部来源的工具名（{@code group:plugins} 要用）
      * @return 这个组包含的工具名；未知组为空集
      */
@@ -112,8 +112,8 @@ public final class ToolGroups {
     /**
      * 把一组名字里的 {@code group:*} 全部展开，非组名原样保留。
      *
-     * @param names         可能含组名的名字集合
-     * @param allToolNames  清单里的全部工具名
+     * @param names 可能含组名的名字集合
+     * @param allToolNames 清单里的全部工具名
      * @return 展开后的名字集合，保持输入顺序
      */
     public static Set<String> expandAll(Set<String> names, Set<String> allToolNames, Set<String> externalNames) {

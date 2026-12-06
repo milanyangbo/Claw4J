@@ -17,10 +17,8 @@ import java.util.Locale;
  * 才能对号；而这里的解析失败直接说 {@code claw4j.agent.reasoning=on 不支持，取值只有 off 与
  * stream}，还带一句为什么。配错的人需要的是这一句。
  *
- * @param reasoning 推理（思维链）的档位；{@link #REASONING_OFF} 或 {@link #REASONING_STREAM}，
- *                  默认 {@link #REASONING_STREAM}
- * @param toolProgress 工具事件的详细程度；{@link #TOOL_PROGRESS_EXPLAIN} 或
- *                    {@link #TOOL_PROGRESS_RAW}，默认 {@link #TOOL_PROGRESS_EXPLAIN}
+ * @param reasoning 推理的档位：{@code OFF} 或 {@code STREAM}，默认 {@code STREAM}
+ * @param toolProgress 工具事件的详细程度：{@code EXPLAIN} 或 {@code RAW}，默认 {@code EXPLAIN}
  */
 @ConfigurationProperties("claw4j.agent")
 public record TurnVisibilityProperties(String reasoning, String toolProgress) {

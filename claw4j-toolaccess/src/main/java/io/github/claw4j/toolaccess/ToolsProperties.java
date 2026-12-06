@@ -43,8 +43,8 @@ import java.util.Map;
  * @param profile 选哪个画像，缺省 {@link ToolTier#FULL}
  * @param allow 白名单，只能在画像之内收窄；空表示不额外收窄
  * @param deny 黑名单；压过 allow 与 alsoAllow
- * @param byProvider 按模型。键是 {@code provider} 或 {@code provider/model}
- * @param toolsBySender 按发送者。键是 {@code id:<userId>} / {@code channel:<ch>:<userId>} / {@code *}
+ * @param byProvider 按模型；键是 {@code provider} 或 {@code provider/model}
+ * @param toolsBySender 按发送者；键是 {@code id:<userId>} / {@code channel:<ch>:<userId>} / {@code *}
  */
 // 只能有<b>一个</b>构造器：{@code @ConfigurationProperties} 的 record 绑定靠它找 canonical constructor，
 // 多一个之后 Spring 会去找无参构造，启动时报 "No default constructor found"。按维度的层传 null 即可。
@@ -92,9 +92,9 @@ public record ToolsProperties(ToolTier profile,
     /**
      * 一层策略的配置：画像可选（只有按模型那一层用它），三张表的含义与全局一致。
      *
-     * @param profile   这一层换成哪个画像；{@code null} 表示不换
-     * @param allow     白名单
-     * @param deny      黑名单
+     * @param profile 这一层换成哪个画像；{@code null} 表示不换
+     * @param allow 白名单
+     * @param deny 黑名单
      */
     public record PolicyRule(ToolTier profile, List<String> allow, List<String> deny, List<String> alsoAllow) {
 
@@ -112,7 +112,7 @@ public record ToolsProperties(ToolTier profile,
      * {@code ToolPolicyAssembler}），配置只负责在上面加自己的收窄。
      *
      * @param allow 白名单；空表示不加这一层
-     * @param deny  黑名单
+     * @param deny 黑名单
      */
     public record SubagentTools(List<String> allow, List<String> deny) {
 

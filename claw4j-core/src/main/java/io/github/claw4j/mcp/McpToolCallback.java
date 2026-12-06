@@ -60,8 +60,8 @@ public final class McpToolCallback implements ToolCallback {
     /**
      * 带观测的包装。
      *
-     * @param connection   这条工具所属的连接
-     * @param tool         server 导出的工具
+     * @param connection 这条工具所属的连接
+     * @param tool server 导出的工具
      * @param observations 观测注册表，可为 null（按 NOOP 处理）
      */
     public McpToolCallback(McpConnection connection, Tool tool, ObservationRegistry observations) {

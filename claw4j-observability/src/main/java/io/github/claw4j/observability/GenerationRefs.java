@@ -33,8 +33,8 @@ public final class GenerationRefs {
      * 用户看到的是最后那一代的答案，评估的对象也是它。
      *
      * @param executionId 这一轮的编号；空则不记
-     * @param traceId     链路 id；空则不记（没有 trace 就没有可挂的地方）
-     * @param spanId      generation 的 span id；空则不记
+     * @param traceId 链路 id；空则不记（没有 trace 就没有可挂的地方）
+     * @param spanId generation 的 span id；空则不记
      */
     public static void mark(String executionId, String traceId, String spanId) {
         if (executionId == null || executionId.isBlank()
@@ -56,8 +56,8 @@ public final class GenerationRefs {
     }
 
     /**
-     * @param spanId  generation 的 span id（小写十六进制）
-     * @param at      写入时刻，只用于过期
+     * @param spanId generation 的 span id（小写十六进制）
+     * @param at 写入时刻，只用于过期
      */
     public record Ref(String traceId, String spanId, Instant at) {
     }

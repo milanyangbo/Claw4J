@@ -128,8 +128,7 @@ class DingtalkMessageTranslator {
      * <p>写成 record 而不是让调用方拼一个匿名类：它只有五个字段、没有行为，
      * 而"少填一个字段"在这件事上的表现是"去重失效"或"回错了人"——都很难查。
      *
-     * @param direct 单聊为 {@code true}。这个值是从 {@code conversationType} 算出来的，
-     *               不是"反正只有单聊"的默认——见 {@link DingtalkInboundEvent#direct()}
+     * @param direct 单聊为 true；从 {@code conversationType} 算出来，不是默认值
      */
     private record TextEvent(String eventId, String userId, String text, Instant receivedAt,
                              boolean direct) implements DingtalkInboundEvent {

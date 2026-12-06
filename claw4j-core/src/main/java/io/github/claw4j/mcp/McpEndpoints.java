@@ -89,7 +89,7 @@ final class McpEndpoints {
      * <p>启动期顺手探一次「在不在」（{@link SecretValue#requireResolvable}）：配了句柄却没给真值的 server 该在
      * 启动时失败，而不是等模型第一次调它的工具。探的时候只问在不在，真值仍然每次出口现取。
      *
-     * @param field {@code env} 或 {@code headers}，用来把报错点名到具体那一行
+     * @param field {@code env} 或 {@code headers}，报错时点名到那一行
      */
     static Map<String, SecretValue> handleValues(String serverName, String field, Map<String, String> declared,
                                             SecretResolver resolver) {

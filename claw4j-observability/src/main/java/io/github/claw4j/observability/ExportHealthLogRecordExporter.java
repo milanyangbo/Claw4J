@@ -30,8 +30,8 @@ final class ExportHealthLogRecordExporter implements LogRecordExporter {
     /**
      * 包一层计数。
      *
-     * @param delegate      真正的出口
-     * @param meters        指标注册表；为空时返回原出口
+     * @param delegate 真正的出口
+     * @param meters 指标注册表；为空时返回原出口
      * @param componentName 组件名，形如 {@code otlp_http_log_record_exporter/0}
      * @return 带计数的出口
      */

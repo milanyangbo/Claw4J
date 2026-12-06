@@ -10,7 +10,7 @@ import java.util.Objects;
  * 指出依据，出问题时能顺着这一行回到源头。
  *
  * @param source 出处：文件路径（相对人设目录）或人设里写的绝对路径
- * @param text   口径正文
+ * @param text 口径正文
  */
 public record GlossarySection(String source, String text) {
 

@@ -62,11 +62,11 @@ public final class HttpMcpEndpoint {
     }
 
     /**
-     * @param name    server 名，只用于日志与报错
-     * @param baseUri base URI，例如 {@code https://mcp.example.com}
-     * @param path    路径，留空则用 SDK 的默认值（Streamable HTTP 是 {@code /mcp}，SSE 是 {@code /sse}）
+     * @param name server 名，只用于日志与报错
+     * @param baseUri base URI
+     * @param path 路径；留空用 SDK 默认（{@code /mcp} / {@code /sse}）
      * @param secrets 句柄的解析器，只在写 header 时被用到
-     * @param sse     true 走旧版 SSE 传输，false 走 Streamable HTTP
+     * @param sse true 走旧版 SSE，false 走 Streamable HTTP
      */
     public static HttpMcpEndpoint of(String name, String baseUri, String path, Map<String, SecretValue> headers,
                                      boolean sse, SecretResolver secrets) {

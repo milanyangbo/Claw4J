@@ -90,8 +90,7 @@ public class ToolCallAudit {
      * 两条都写的话，配额统计会把「想调但没调成」算成「调过」。
      *
      * @param toolName 工具名，空白时不写
-     * @param toolCallId 这次调用的编号（票 06），可为 null——没开观测或 provider 不给 id 时就是没有，
-     *     不编一个来顶
+     * @param toolCallId 这次调用的编号，可为 null：没开观测或 provider 不给 id 时就不编
      */
     public void toolStarted(AuditEvent.Scope scope, String toolName, String argsJson,
                             String toolCallId) {
@@ -105,9 +104,8 @@ public class ToolCallAudit {
      * 一次工具调用结束（成功或抛异常）。
      *
      * @param toolName 工具名，空白时不写
-     * @param failure 工具抛出的异常类型名；null 表示正常返回。只用来判「成没成」，类型名本身不落库
-     *     ——那一列是归一化错误码，而类型名是开放的。要查是哪个异常，trace 的 span 上有
-     * @param toolCallId 这次调用的编号，可为 null
+     * @param failure 异常类型名；null 表示正常返回。只用于判成没成，类型名不落库
+     * @param toolCallId 这次调用的编号，可为 null：审批闸在计量层之外，拦下时还没有这个键
      */
     public void toolFinished(AuditEvent.Scope scope, String toolName, String argsJson,
                              String failure, String toolCallId) {

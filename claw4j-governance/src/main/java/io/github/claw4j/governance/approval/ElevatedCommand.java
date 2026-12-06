@@ -42,7 +42,7 @@ public final class ElevatedCommand {
      * 一条命令。
      *
      * @param level 要设成的档；{@code null} 表示"没给档位"——可能是裸命令，也可能是词不认识
-     * @param word  用户写的那个词，没写时为 {@code null}
+     * @param word 用户写的那个词，没写时为 {@code null}
      */
     public record Invocation(Elevation level, String word) {
 
@@ -80,7 +80,7 @@ public final class ElevatedCommand {
      * 一条命令的结果：回给用户的话，以及这次到底改没改。
      *
      * @param from 改之前的档；没改时是当前档
-     * @param to 改之后的档；**为 {@code null} 表示什么都没改**（被拒、看当前档、用法提示）
+     * @param to 改之后的档；null 表示什么都没改
      * @param until 到什么时候失效；没改时为 {@code null}
      */
     public record Result(String message, Elevation from, Elevation to, Instant until) {
@@ -100,9 +100,9 @@ public final class ElevatedCommand {
      * <p>返回 {@link Result} 而不是 {@code String}：调用方要判断"改了没有"才决定写不写审计，
      * 而"没改"与"改成了 off"在字符串上分不开。
      *
-     * @param invocation      命令
-     * @param elevations      状态
-     * @param principal       发起人
+     * @param invocation 命令
+     * @param elevations 状态
+     * @param principal 发起人
      * @return 结果；{@code changed()} 为真才是一次切换
      */
     public static Result execute(Invocation invocation, Elevations elevations, Principal principal,
