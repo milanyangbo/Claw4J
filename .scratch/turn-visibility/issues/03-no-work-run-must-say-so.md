@@ -44,9 +44,10 @@
 
 1. 收尾时判一次"这一轮有没有产出"：正文为空 **且** `lastResponse == null`（连一次模型响应都没拿到）。
    两个都是当场能数的事实，不引入推断。
-2. 成立时，在 `agent.run.finished` 那一行的 `reason_code` 上写 `no_output`。
-   这一列已存在、没有 check 约束，不需要迁移；取值目前只有这一个，
-   语义写进列注释：**用户看不到任何产出**——工具执行不算产出，因为它没有回到用户面前。
+2. 成立时，在 `agent.run.finished` 那一行的 `reason_code` 上写 `no_visible_payload`。
+   **不用新增取值**：`MessageReason` 里已经有这一个（原话是"出站没有可见内容：空文本、或者全是
+   控制标记"），语义正好——这一轮没有任何东西回到用户面前。工具执行不算产出。
+   这一列已存在、没有 check 约束，不需要迁移。
 3. 页面：`run.finished` 没有正文时，状态条写「这一轮没有产出」，不要沿用「答完了，等你」。
    注意"没有正文"要判 `event.text.trim()`，不是判 falsy——框架给命令回执时也可能只有空白。
 
@@ -64,8 +65,9 @@
 
 | 判什么行为 | 用例 | 先红的样子 | 状态 |
 | --- | --- | --- | --- |
-| 没有产出的一轮在审计上留 `reason_code=no_output` | `TurnRecorderTest#noOutputRunCarriesReasonCode` | 只有 `succeeded`，什么都没有 | ⏳ |
-| 拿到过模型响应的一轮不写这个字段 | `TurnRecorderTest#answeredRunHasNoReasonCode` | 每轮都写，字段变成噪声 | ⏳ |
+| 没有产出的一轮在审计上留 `reason_code=no_visible_payload` | `TurnRecorderTest#noOutputRunCarriesReasonCode` | 只有 `succeeded`，什么都没有 | ✅ |
+| 有正文的一轮不写这个字段 | `TurnRecorderTest#answeredRunHasNoReasonCode` | 每轮都写，字段变成噪声 | ✅ |
+| 拿到过模型响应、只是正文空：不归这一类 | `TurnRecorderTest#emptyAnswerWithResponseIsNotFlagged` | 把"模型说了空话"也记成没产出 | ✅ |
 | 页面：没有正文的收尾写"这一轮没有产出" | 页面手验（无头浏览器比对状态条文本） | 写成"答完了，等你" | ✅ |
 | 有正文的收尾仍然写"答完了，等你" | 同上（`?user=demo` 发一句普通问题） | 两种收尾都写成一样 | ✅ |
 
@@ -82,6 +84,15 @@
 `这一轮没有产出` 与 `答完了，等你`。判据读的是气泡里的正文（收尾帧的 `event.text` 本来就是空串，
 不能用它判）；别处发起的轮次仍写"答完了，等你"，因为正文在历史里，不是没有。
 
-审计那条未开工，卡在一个决定上：`reason_code` 的取值在代码里是闭合枚举 `MessageReason`，
-目前只服务消息投递。加 `no_output` 就是往一个共享词表里加值，按仓库规矩要人来拍，
-不是顺手补的。
+审计那条已落地（2026-12-06 22:2x），最后**没有**往词表里加值：`MessageReason` 里现成有
+`no_visible_payload`，语义就是"出站没有可见内容"，直接用它。`AuditEvent` 末尾加了一个
+`reasonCode` 字段（8 处构造点各补一个 null），`ToolCallAudit` 与 `TurnRecorder` 各加一个带码的重载，
+`closeTurn` 多带一个 `gotResponse`——判据仍然只在一处（`TurnRecorder#reasonOf`）。
+
+验证：
+- `TurnRecorderTest` 3 条（无产出写、有正文不写、有响应但正文空不写）全绿；
+  `claw4j-agent` 整模块 289 条全绿（其中一条真要 `DEEPSEEK_API_KEY`，带上 `.env` 后也绿）。
+- 真跑一轮（`web-20261206-b03`，问"回一个字：好"）：`run.finished` 是 `succeeded` 且
+  `reason_code` 为空——**没有误报**，正常答完的轮次不带这个字段。
+- 正例（没模型响应的空转）没有在真机上复现过：要造它得把模型端点指到一个连不上的地址，
+  这一步没做。判据本身由单测钉住。

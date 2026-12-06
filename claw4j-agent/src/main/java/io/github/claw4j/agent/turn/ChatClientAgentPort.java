@@ -552,7 +552,8 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                 // 这里会立刻出现原始值。
                 log.debug("出站回答 chatId={} executionId={} text={}", message.chatId(), executionId, text);
                 recorder.closeTurn(auditScope, text,
-                        TurnRecorder.pushTargetOf(answeredAt, message), message.notifyPolicy());
+                        TurnRecorder.pushTargetOf(answeredAt, message), message.notifyPolicy(),
+                        response != null);
                 auditInbound(message, executionId, MessageOutcome.COMPLETED, null, inboundAt);
                 return new Turn(executionId, text);
             } catch (RuntimeException | Error failure) {
@@ -833,7 +834,10 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                     evaluateQuality(parsed.text(), answer.toString(), executionId, retrievedDocuments.get());
                     recorder.closeTurn(auditScope, answer.toString(),
                             TurnRecorder.pushTargetOf(TurnRecorder.addressOf(message), message),
-                            message.notifyPolicy());
+                            message.notifyPolicy(),
+                            // null 表示这一轮一次模型响应都没拿到（连不上、认证失败）：那正是
+                            // "什么都没给用户"的那一类，收尾要在审计上说出来。
+                            lastResponse.get() != null);
                     auditInbound(message, executionId, MessageOutcome.COMPLETED, null, inboundAt);
                 } catch (RuntimeException | Error failure) {
                     // 入站这一行只分完成/失败两种：取消与超时的细分在 run 那一行上（RunOutcome）。

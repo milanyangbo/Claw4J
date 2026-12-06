@@ -79,7 +79,20 @@ public class ToolCallAudit {
      * @param errorCode 归一化错误码，成功时为 null
      */
     public void runFinished(AuditEvent.Scope scope, AuditStatus status, AuditErrorCode errorCode) {
-        write(AuditEvent.runFinished(scope, status, errorCode));
+        runFinished(scope, status, errorCode, null);
+    }
+
+    /**
+     * 一轮结束，并带上原因码。
+     *
+     * <p>目前只有一个用法：这一轮跑完却什么都没给用户（没有正文、没拿到模型响应）。
+     * 不带原因时库里与"答完了"同形，事后查不出它为什么是空的。
+     *
+     * @param reasonCode 原因码，取值见 {@code MessageReason}；没有时为 null
+     */
+    public void runFinished(AuditEvent.Scope scope, AuditStatus status, AuditErrorCode errorCode,
+                            String reasonCode) {
+        write(AuditEvent.runFinished(scope, status, errorCode, reasonCode));
     }
 
     /**

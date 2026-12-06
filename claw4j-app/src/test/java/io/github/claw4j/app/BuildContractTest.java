@@ -835,7 +835,7 @@ class BuildContractTest {
                 // 终态而不是 started：停在 started 的老行会被孤儿扫尾补成 unknown，
                 // 那会把这条用例变成"顺便验了扫尾"，而它要验的只有事件时刻。
                 AuditAction.AGENT_RUN_FINISHED, AuditStatus.SUCCEEDED, null, null, null, null, null,
-                "exec:run-qmoment", 2, null, twoHoursAgo, null));
+                "exec:run-qmoment", 2, null, twoHoursAgo, null, null));
         Instant stored = query.query(new AuditQuery.Filter("run-qmoment", null, null, null, null,
                 null, null, null, null, null, 10)).rows().getFirst().at();
         assertThat(Duration.between(stored, twoHoursAgo).abs())

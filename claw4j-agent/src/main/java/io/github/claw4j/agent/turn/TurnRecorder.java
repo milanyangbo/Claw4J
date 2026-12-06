@@ -7,6 +7,7 @@ import io.github.claw4j.governance.audit.ToolCallAudit;
 import io.github.claw4j.agent.channel.ConversationDelivery;
 import io.github.claw4j.agent.channel.DeliveryTarget;
 import io.github.claw4j.domain.NotifyPolicy;
+import io.github.claw4j.domain.audit.MessageReason;
 import io.github.claw4j.domain.port.InboundMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.slf4j.Logger;
@@ -58,8 +59,18 @@ final class TurnRecorder {
      * @param errorCode 失败时的错误码，成功时为 null
      */
     void runFinished(AuditEvent.Scope scope, AuditStatus status, AuditErrorCode errorCode) {
+        runFinished(scope, status, errorCode, null);
+    }
+
+    /**
+     * 收尾那条审计事件，带"为什么是这个结果"。
+     *
+     * @param reasonCode 原因码，没有时为 null
+     */
+    void runFinished(AuditEvent.Scope scope, AuditStatus status, AuditErrorCode errorCode,
+                     String reasonCode) {
         if (audit != null) {
-            audit.runFinished(scope, status, errorCode);
+            audit.runFinished(scope, status, errorCode, reasonCode);
         }
     }
 
@@ -76,13 +87,30 @@ final class TurnRecorder {
      * 得在新的一层上重建，不是把 {@code tokens} 参数加回来。
      *
      * @param pushTo 要推的地址；null 表示不推
+     * @param gotResponse 这一轮有没有拿到过任何模型响应；判断"什么都没做"要用它，
+     *                    因为这一层看不到工具循环，只凭正文空会错判（工具跑过、模型没回话）
      */
-    void closeTurn(AuditEvent.Scope scope, String answer,
-                   DeliveryTarget pushTo, NotifyPolicy policy) {
+    void closeTurn(AuditEvent.Scope scope, String answer, DeliveryTarget pushTo, NotifyPolicy policy,
+                   boolean gotResponse) {
         if (delivery != null && pushTo != null) {
             delivery.announce(pushTo, policy, answer);
         }
-        runFinished(scope, AuditStatus.SUCCEEDED, null);
+        runFinished(scope, AuditStatus.SUCCEEDED, null, reasonOf(answer, gotResponse));
+    }
+
+    /**
+     * 这一轮"为什么什么都没给用户"。
+     *
+     * <p>两种情况都是当场能数的：正文空白、以及一次模型响应都没拿到。两个同时成立才记——
+     * 只凭正文空会连"模型回了空话"一起记进来，那种是另一件事。
+     *
+     * @return 原因码；正常答完时为 null
+     */
+    private static String reasonOf(String answer, boolean gotResponse) {
+        if (gotResponse) {
+            return null;
+        }
+        return answer == null || answer.isBlank() ? MessageReason.NO_VISIBLE_PAYLOAD : null;
     }
 
     /**

@@ -229,7 +229,9 @@ public class AuditLedger implements AuditSink {
                     message == null ? null : message.direction().column(),
                     message == null ? null : message.conversationKind(),
                     message == null ? null : message.outcome().column(),
-                    message == null ? null : message.reasonCode(),
+                    // 消息行取 Message 里的原因；run 行取它自己的（票 03：这一轮为什么什么都没给用户）。
+                    // 两者不会同时在：run 行没有 Message，消息行不写自己的 reasonCode。
+                    message == null ? event.reasonCode() : message.reasonCode(),
                     message == null ? null : message.deliveryKind(),
                     message == null ? null : message.failureStage(),
                     message == null ? null : message.durationMs(),

@@ -37,7 +37,8 @@ import java.util.UUID;
 public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
                          AuditErrorCode errorCode, String toolCallId, String toolName,
                          String argsDigest, String approvalId, String sourceId,
-                         int sourceSequence, Message message, Instant occurredAt, String detail) {
+                         int sourceSequence, Message message, Instant occurredAt, String detail,
+                         String reasonCode) {
 
     /**
      * 这一轮是谁、在哪段会话、从哪个通道来。
@@ -115,7 +116,7 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
      */
     public static AuditEvent runStarted(Scope scope) {
         return new AuditEvent(scope, AuditAction.AGENT_RUN_STARTED, AuditStatus.STARTED,
-                null, null, null, null, null, executionSource(scope), 1, null, Instant.now(), null);
+                null, null, null, null, null, executionSource(scope), 1, null, Instant.now(), null, null);
     }
 
     /**
@@ -126,8 +127,24 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
      * @return 结束事件
      */
     public static AuditEvent runFinished(Scope scope, AuditStatus status, AuditErrorCode errorCode) {
+        return runFinished(scope, status, errorCode, null);
+    }
+
+    /**
+     * 一轮结束，并说明"为什么是这个结果"。
+     *
+     * <p>只有一种用法：这一轮跑完了，但用户什么都没看到——没有正文，也没有拿到过模型响应。
+     * 那种轮次在库里与"答完了"完全同形（{@code status} 都是 {@code succeeded}），
+     * 事后谁都想不起它为什么是空的。取值见 {@code MessageReason}，与消息行同一套词表。
+     *
+     * @param reasonCode 原因码，没有时为 null
+     * @return 结束事件
+     */
+    public static AuditEvent runFinished(Scope scope, AuditStatus status, AuditErrorCode errorCode,
+                                         String reasonCode) {
         return new AuditEvent(scope, AuditAction.AGENT_RUN_FINISHED, status,
-                errorCode, null, null, null, null, executionSource(scope), 2, null, Instant.now(), null);
+                errorCode, null, null, null, null, executionSource(scope), 2, null, Instant.now(), null,
+                reasonCode);
     }
 
     /**
@@ -140,7 +157,7 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
                                          String argsDigest) {
         return new AuditEvent(scope, AuditAction.TOOL_ACTION_STARTED, AuditStatus.STARTED,
                 null, hashedToolCallId(toolCallId), toolName, argsDigest, null,
-                toolSource(scope, toolName, argsDigest, toolCallId), 1, null, Instant.now(), null);
+                toolSource(scope, toolName, argsDigest, toolCallId), 1, null, Instant.now(), null, null);
     }
 
     /**
@@ -156,7 +173,7 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
                                           AuditErrorCode errorCode, String approvalId) {
         return new AuditEvent(scope, AuditAction.TOOL_ACTION_FINISHED, status,
                 errorCode, hashedToolCallId(toolCallId), toolName, argsDigest, approvalId,
-                toolSource(scope, toolName, argsDigest, toolCallId), 2, null, Instant.now(), null);
+                toolSource(scope, toolName, argsDigest, toolCallId), 2, null, Instant.now(), null, null);
     }
 
     /**
@@ -261,7 +278,7 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
         // 到达时刻 = 处理完那一刻往前退它自己量到的耗时：这个字段本来就是"从进来到出去"的毫秒数。
         // 写成落库时刻的话，一条处理了八秒的消息在账本上会晚八秒，而保留期也按那个时刻算。
         return new AuditEvent(scope, AuditAction.MESSAGE_INBOUND_PROCESSED, status, errorCode,
-                null, null, null, null, sourceId, 1, message, arrivalOf(message), null);
+                null, null, null, null, sourceId, 1, message, arrivalOf(message), null, null);
     }
 
         /** 入站那条消息的到达时刻。 */
@@ -280,7 +297,7 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
     public static AuditEvent outboundMessage(Scope scope, AuditStatus status, AuditErrorCode errorCode,
                                              Message message, String sourceId) {
         return new AuditEvent(scope, AuditAction.MESSAGE_OUTBOUND_FINISHED, status, errorCode,
-                null, null, null, null, sourceId, 1, message, Instant.now(), null);
+                null, null, null, null, sourceId, 1, message, Instant.now(), null, null);
     }
 
     /**
@@ -298,6 +315,6 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
         String detail = from.id() + "->" + to.id() + (until == null ? "" : " until " + until);
         return new AuditEvent(scope, AuditAction.ELEVATED_CHANGED, AuditStatus.SUCCEEDED,
                 null, null, null, null, null, "elevated:" + UUID.randomUUID(), 1, null,
-                Instant.now(), detail);
+                Instant.now(), detail, null);
     }
 }
