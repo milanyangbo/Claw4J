@@ -205,6 +205,10 @@ const state = {
   foreign: false,      // 这一轮是别处发起的：不画过程块，结束时整段重拉
   lastUserText: '',
   lastSeq: 0,          // 会话内已处理到的最大 seq：重连后收到的旧事件按它挡掉
+  lastEventAt: 0,      // 最近一次事件到的时刻：用来分开"在算"和"没动静"
+  phaseBase: '空闲',    // 状态条的基线文案；停滞提示是它的前缀加一句，不是另写一条
+  phaseKind: 'idle',
+  phaseSince: null,
 };
 
 // ---------------------------------------------------------------- 基础设施
@@ -265,10 +269,18 @@ function sessionsOffline(message) {
   $('more').hidden = true;
 }
 
+// 跑着的时候多久没事件就要说出来。目的只有一个：把"在算"和"卡住"分开——
+// 这两件事在同一块屏幕上长得一模一样，人一旦分不清，就会以为系统坏了。
+// 60 秒是看着模型正常出字的速度定的：真在算的时候，字或工具行的间隔远小于它。
+const STALL_MS = 60000;
+
 function setStatus(kind, text, since) {
-  const changed = $('phase').textContent !== text || $('dot').className !== kind;
+  const changed = state.phaseBase !== text || state.phaseKind !== kind;
+  state.phaseKind = kind;
+  state.phaseBase = text;
+  state.phaseSince = since || null;
   $('dot').className = kind;
-  $('phase').textContent = text;
+  renderPhase();
   // 流式每一帧都会走到这里：文案没变就不动定时器，否则一轮里要重建上千个 interval。
   if (!changed && (state.timer || !since)) {
     return;
@@ -276,12 +288,28 @@ function setStatus(kind, text, since) {
   clearInterval(state.timer);
   state.timer = null;
   if (since) {
-    const tick = () => { $('timer').textContent = ' · ' + seconds(Date.now() - since); };
-    tick();
-    state.timer = setInterval(tick, 1000);
-  } else {
-    $('timer').textContent = '';
+    state.timer = setInterval(renderPhase, 1000);
   }
+}
+
+function renderPhase() {
+  const base = state.phaseBase || '';
+  const stalling = stalled();
+  $('phase').textContent = stalling
+    ? base + ' · 已经 ' + seconds(Date.now() - state.lastEventAt) + '没有动静'
+    : base;
+  // 停滞那句里已经带了时长，再并一个"这一轮跑了多久"就成了两个数字并排，读者得自己辨哪个是哪个。
+  $('timer').textContent = !stalling && state.phaseSince
+    ? ' · ' + seconds(Date.now() - state.phaseSince)
+    : '';
+}
+
+// "等你批 / 等你答" 不算停滞：那是这侧主动停下的，卡上本来就写着还剩多久，
+// 再加一句"没有新动作"只会把"在等人"说成"出毛病了"。
+function stalled() {
+  if (!state.running || !state.lastEventAt) return false;
+  if (state.phaseBase === '等你批' || state.phaseBase === '等你答') return false;
+  return Date.now() - state.lastEventAt >= STALL_MS;
 }
 
 function seconds(ms) {
@@ -968,12 +996,16 @@ function handle(event) {
     if (event.seq <= state.lastSeq) return;
     state.lastSeq = event.seq;
   }
+  state.lastEventAt = Date.now();
   backoffAttempt = 0;      // 有事件进来就说明连上了，下次断线从最短的间隔重新算
   switch (event.type) {
     case 'run.snapshot':
       if (event.text === 'idle') {
-        setStatus('idle', '空闲');
+        // 刚开页面看到 idle 是"没事在跑"；从跑着的状态掉回 idle 是"这一轮的收尾没收到"，
+        // 那是答完了，不是停住了——这两种要说不同的话，否则人只能猜。
+        const wasRunning = state.running;
         setRunning(false);
+        setStatus('idle', wasRunning ? '答完了，等你' : '空闲');
         closeAsk();
         openApprovals();
       } else {
@@ -1044,8 +1076,10 @@ function handle(event) {
         box.querySelector('summary').textContent = '工具调用 · ' + box.querySelectorAll('.row').length + ' 次';
       }
       const took = state.runStart ? Date.now() - state.runStart : 0;
-      setStatus('idle', '空闲');
       setRunning(false);
+      // 一轮结束不是"空闲"，是轮到人说话了。写成"空闲"的话，刚看着它停下来的人
+      // 分不出"答完了"和"卡住了"——而这个页面最不该让人猜的就是这一件事。
+      setStatus('idle', '答完了，等你');
       closeAsk();
       closeThinking();
       // 审批不随这一轮结束：它落库了，还在等人。刷新一次列表，批过的自然消失。
@@ -1069,8 +1103,8 @@ function handle(event) {
     case 'run.failed': {
       flushStream();
       const took = state.runStart ? Date.now() - state.runStart : 0;
-      setStatus('error', '失败了');
       setRunning(false);
+      setStatus('error', '失败了');
       closeAsk();
       closeThinking();
       openApprovals();
