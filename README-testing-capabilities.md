@@ -520,7 +520,7 @@ docker exec claw4j-postgres psql -U claw4j -d claw4j \
   -c "select id, owner, tool_name, status, args_summary, frozen_plan from claw4j_run.approval_request order by requested_at desc limit 1"
 ```
 
-- **判据（待批）**：正文逐字是「已提交审批（编号 …）。批准之后框架会执行，并把结果发回这段对话；不要再发这条命令。」这句由框架给，模型没有第二次发言机会，编号与库里那行一致。名字以库里那行为准，别信模型自述。2026-12-05 之前是「这个动作没有执行……现在不用重复发起」，改的理由见 ADR-0053 裁决 1 的修订。
+- **判据（待批）**：正文逐字是「已提交审批（编号 …）。批准之后框架会执行，并把结果发回这段对话；不要再发这条命令。」这句由框架给，模型没有第二次发言机会，编号与库里那行一致。名字以库里那行为准，别信模型自述。2026-12-05 之前是「这个动作没有执行……现在不用重复发起」，那句是错的：批准之后叫醒说「已经跑完了」，历史里那句仍说「没有执行」，模型按它又发了一遍同一条命令（`recon22` 实测同一个 `args_digest` 跑了两遍）。改后待批说「已提交」、批准后说「已执行」，两处指的是同一件事。
 - **计数**：`Bash/ok` 不涨、`Bash/blocked` 涨 1。查 `outcome:error` 会拿到 404，别以为它没被拦。
 - **`frozen_plan` 就是批准对象**：`{"cwd":"<仓库根>","command":"hostname"}`，执行前逐字符比，改一个字就按 approval mismatch 拒。`args_summary` 是给人看的摘要（`目录：… 命令：hostname`）。
 
@@ -955,7 +955,7 @@ curl -sN --noproxy '*' -X POST localhost:8080/api/chat/stream \
 - **判据**：**连接被切断 + `done` 出现 0 次 + 总耗时贴着超时值**；有 `chunk` 更好，没有也算断流。
   HTTP 层拿到的是 **503**（`{"status":503,"error":"Service Unavailable"}`），不是 200 的空体。
 - **判据（断在这儿之后会怎样）**：超时是 `cancel(true)` 中断模型调用，**这一轮就没了**——会话里只有
-  user 那一句，没有 assistant。这是有意的止损（ADR-0072 裁决二），与"客户端自己走了"不是同一类，
+  user 那一句，没有 assistant。这是有意的止损，与"客户端自己走了"不是同一类，
   后者见 H6。
 - **坑**：`chunk` 为 0 只说明**首字还没到**，不说明"没断流"。三次实测：20 秒超时 → 20 秒处 503、0 chunk；
   40 秒超时 + 1200 字 → 21 秒正常跑完（799 chunk + 1 done，没触发）；40 秒超时 + 6000 字 → 41 秒处 503、0 chunk
@@ -963,7 +963,7 @@ curl -sN --noproxy '*' -X POST localhost:8080/api/chat/stream \
   得让回答本身比超时长。
 - **坑**：没有 `done` 的字不能当答案；"换家全失败""进程被杀"同形，客户端只认 `done`，不拿连接关闭当成功。
 
-### H6 客户端走了，这一轮照样活（ADR-0072）
+### H6 客户端走了，这一轮照样活
 
 验什么：连接断开不再等于任务终止。这是"切个页面回来还能看到答案"的前提，也是最容易被写成
 "看起来能跑"的一处——错了没有任何报错：连接断得干干净净，日志一行错误都没有，只是那一轮永远没有结论。
@@ -991,7 +991,7 @@ curl -s --noproxy '*' "localhost:8080/api/sessions/<上一步的 id>/messages" \
 - **坑**：读 messages 可能比任务跑完早。等不到就再读一次；"最后一条是 user、没有对应 assistant"
   只有两种含义——还在跑，或者跑了没落库，两者本来就该显示同一个状态。
 - **坑**：审计仍记 `SENT`（送达判定看 `onChunk` 有没有被调用，不是写没写进连接）。对账时"这条送到没有"
-  要靠那行交接日志，不看审计。这是已知偏差，写在票 01 的缺口里。
+  要靠那行交接日志，不看审计。这是已知偏差。
 
 
 ## I. 审计
@@ -1479,7 +1479,7 @@ npx -y langfuse-lite export --out run.html         # 查看器连数据打成一
 
 - **判据**：启动日志有「reactor 上下文传播已开」；`ReactorPropagationTest#spanOnBoundedElasticKeepsParent` 与 `#resetRestoresBrokenPropagation` 两条单测。
 - **不覆盖**：工具内部的 `new Thread`、第三方客户端自己的线程池。官方库只 hook reactor 的 operator，这两类要 `Context.wrap()` 或包装 Executor。
-- **别拿端到端当唯一证据**：现有路径里没有"链上再起线程"的场景，一轮流式的 span 数与修复前一样，端到端只证明没有回归。代价与退场条件见 `docs/adr/0044`。
+- **别拿端到端当唯一证据**：现有路径里没有"链上再起线程"的场景，一轮流式的 span 数与修复前一样，端到端只证明没有回归。它挂的是 alpha 版的 reactor 传播库——稳定版停在 2021 年、与当前 OTel 差一个大版本，所以「换个稳定版」这个选项不存在；接受 alpha 的底气是本仓只调它的三个方法，变化面小到一行可改。退场条件是官方出非 alpha 版，或者它连续两个版本丢父 span，那时退回 Reactor 自带的 `Hooks.enableAutomaticContextPropagation()` 加 Micrometer accessor（5 行装配）。
 
 ### L13 LLM 指标：名字按 OTel GenAI 标准
 
