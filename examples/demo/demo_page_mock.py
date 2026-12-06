@@ -133,9 +133,9 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         try:
-            # seq 与会话内事件一致：快照给的是"当前最大"，其余按 1、2 递增。
-            # 前端按 seq 挡重复，重连再推一遍时不会把同一件事画两遍。
-            send({"type": "run.snapshot", "text": "running", "at": iso(0), "seq": 3})
+            # 快照的 seq 固定是 0：它先订阅后发，极小窗口内会落在增量之后，只能定状态、不参与排序，
+            # 前端对它不做 seq 过滤。其余三条带递增 seq，重连再推一遍时不会把同一件事画两遍。
+            send({"type": "run.snapshot", "text": "running", "at": iso(0), "seq": 0})
             send({"type": "question.pending", "text": "确认口径", "seq": 1})
             send({"type": "approval.pending", "text": "run_sql", "seq": 2})
             time.sleep(1)
