@@ -15,19 +15,17 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 把"配置里那一小段 YAML"翻成一个 {@link McpServerEndpoint}。
+ * 把「配置里那一小段 YAML」翻成一个 {@link McpServerEndpoint}。
  *
- * <p>放在这里而不是塞进 {@link McpServerProperties}：那一类是绑定用的，回答"配置长什么样"；
- * 这一类是装配用的，回答"配错了会怎样"。两件事混在一个类里，测配置绑定就不得不连一次 server。
+ * <p>放在这里而不是塞进 {@link McpServerProperties}：那一类回答「配置长什么样」，这一类回答「配错了会
+ * 怎样」。混在一个类里，测配置绑定就不得不连一次 server。
  *
- * <p><b>每一条检查都在启动时失败，且报错带 server 名</b>。理由与 {@code McpToolProvider}
- * 的 fail-fast 同源：配错了而不报，最后看到的现象是"模型说它没这个能力"，
- * 离真正的原因（yml 少了一行）隔着一整条链路。带名字是为了"配了五个 server、错的是哪个"不用猜。
+ * <p>每一条检查都在启动时失败，且报错带 server 名：配错了不报，最后看到的现象是「模型说它没这个能力」，
+ * 离真正的原因隔着一整条链路；带名字是为了「配了五个 server、错的是哪个」不用猜。
  *
- * <p><b>凭据是句柄，这里只验形状与"在不在"</b>（P08）：{@code env} 与 {@code headers} 的值
- * 必须是 {@code secret:<名字>}（或显式常量 {@code plain:<文本>}），配了明文在装配期就失败并点名
- * 到 {@code servers.<名字>.env.<键>}。真值不在这里取——stdin 那一支在起子进程时取，
- * http 那一支在每次请求写 header 时取。
+ * <p>凭据是句柄，这里只验形状与「在不在」：{@code env} 与 {@code headers} 的值必须是 {@code secret:<名字>}
+ * （或显式常量 {@code plain:<文本>}），配了明文在装配期就失败并点名到 {@code servers.<名字>.env.<键>}。
+ * 真值不在这里取——stdin 那一支在起子进程时取，http 那一支在每次写 header 时取。
  */
 final class McpEndpoints {
 
@@ -88,9 +86,8 @@ final class McpEndpoints {
     /**
      * 一组配置值 → 一组句柄值：形状在这里校验，真值不在。
      *
-     * <p>启动期顺手探一次"在不在"（{@link SecretValue#requireResolvable}）：一个配了句柄却
-     * 没给真值的 server，应该在启动时就失败，而不是等到模型第一次调它的工具。
-     * 探的时候只问在不在，不保留值——真值仍然每次出口现取。
+     * <p>启动期顺手探一次「在不在」（{@link SecretValue#requireResolvable}）：配了句柄却没给真值的 server 该在
+     * 启动时失败，而不是等模型第一次调它的工具。探的时候只问在不在，真值仍然每次出口现取。
      *
      * @param field {@code env} 或 {@code headers}，用来把报错点名到具体那一行
      */

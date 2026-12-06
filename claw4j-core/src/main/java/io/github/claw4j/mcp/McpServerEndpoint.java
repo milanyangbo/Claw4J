@@ -9,13 +9,11 @@ import java.util.function.Supplier;
 /**
  * 一个 MCP server 的连接端点：它怎么被连上、哪些工具算存在。
  *
- * <p>这是留给传输的接缝。Java 侧只见工具名与参数 Schema（ADR-0003），server 在进程外还是
- * 进程内、用 stdio 还是 HTTP，都由 {@link #openTransport()} 给出的传输决定，上层的连接
- * 生命周期代码不感知。换传输就是换这一个方法。
+ * <p>这是留给传输的接缝。Java 侧只见工具名与参数 Schema（ADR-0003），server 在进程外还是进程内、用
+ * stdio 还是 HTTP，都由 {@link #openTransport()} 给出的传输决定，上层的连接生命周期代码不感知。
  *
- * <p>这里<b>不声明权限</b>（ADR-0030 裁决二、票 04）：{@code action} / {@code tables} 是业务系统的
- * 授权问题，而这一层只回答"接谁、装哪些工具"。看得见什么由工具清单决定，执行前要不要人点头
- * 由审批决定，两件事都不在端点上。
+ * <p>这里不声明权限：{@code action} / {@code tables} 是业务系统的授权问题，这一层只回答「接谁、装哪些
+ * 工具」。看得见什么由工具清单决定，执行前要不要人点头由审批决定。
  */
 public final class McpServerEndpoint {
 
@@ -45,8 +43,8 @@ public final class McpServerEndpoint {
     /**
      * 建一个带存在性过滤的端点。
      *
-     * <p>过滤在这里而不是在 {@link McpToolProvider} 里配置，是因为它属于"这个 server 提供什么"，
-     * 与传输同一层：两个都来自同一段 yml，也都要在拿到工具清单之后才生效。
+     * <p>过滤在这里而不是在 {@link McpToolProvider} 里配置：它属于「这个 server 提供什么」，与传输同一层，
+     * 两者都来自同一段 yml，也都要在拿到工具清单之后才生效。
      *
      * @param toolFilter 哪些工具存在；{@link ToolFilter#none()} 表示不筛
      * @return 端点

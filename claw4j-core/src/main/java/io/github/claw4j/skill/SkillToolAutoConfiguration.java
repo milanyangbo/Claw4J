@@ -15,15 +15,13 @@ import java.util.Map;
 /**
  * Skill 这一层的装配：配了 {@code claw4j.skills.directory} 就有这一层，没配就没有。
  *
- * <p>默认不启用，与脚本层同一个理由：把"做法"交给模型去选是一个决定，不是"引了依赖就自动有"。
- * 没有配置时容器里连这个 bean 都不存在，于是"清单里为什么没有 Skill"这个问题有唯一答案：没配。
+ * <p>默认不启用，与脚本层同一个理由：把「做法」交给模型去选是一个决定，不是「引了依赖就自动有」。
+ * 没有配置时容器里连这个 bean 都不存在，于是「清单里为什么没有 Skill」有唯一答案：没配。
  *
- * <p>这一层导出的是单个 {@code ToolCallback}，不是 {@code ToolCallbackProvider}：一个技能目录
- * 只产出一个工具（用名字取正文的那种），所以它是"两种形态都要收"里的第二种形态。
+ * <p>导出的是单个 {@code ToolCallback}，不是 {@code ToolCallbackProvider}：一个技能目录只产出一个工具。
  *
- * <p>这里不卡 {@code @ConditionalOnMissingBean}：那条条件的语义是"容器里已经有了就让位"，
- * 于是几个来源各出一个 provider 时，后注册的那一个会静默不出现，它的工具从此在清单里消失。
- * 收集方按列表收，多份来源本来就是设计上允许的。
+ * <p>不卡 {@code @ConditionalOnMissingBean}：那条条件的语义是「容器里已经有了就让位」，几个来源各出
+ * 一个 provider 时，后注册的那个会静默消失，它的工具从此不在清单里。收集方按列表收，多份来源是允许的。
  */
 @AutoConfiguration
 @ConditionalOnProperty(prefix = "claw4j.skills", name = "directory")

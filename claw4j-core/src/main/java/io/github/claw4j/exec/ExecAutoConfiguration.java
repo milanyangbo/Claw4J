@@ -31,17 +31,16 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * exec 这一层的装配：工具形态来自 Spring AI，沙箱与权限登记由这里给出（票 01）。
+ * exec 这一层的装配：工具形态来自 Spring AI，沙箱与权限登记由这里给出。
  *
- * <p>工具本身是库的（{@link ShellTools}：{@code Bash} / {@code BashOutput} / {@code KillShell}），
- * 这一层只提供两端：沙箱后端（{@link SandboxedExecBackend}）与权限登记。自己写一个 {@code @Tool exec}
- * 也做得到，但那要重做输出截断、后台句柄、{@code bash_id} 命名这些与"准不准跑"无关的东西。
+ * <p>工具本身是库的（{@link ShellTools}：{@code Bash} / {@code BashOutput} / {@code KillShell}），这一层
+ * 只提供两端：沙箱后端（{@link SandboxedExecBackend}）与权限登记。自己写一个 {@code @Tool exec} 也做得到，
+ * 但那要重做输出截断、后台句柄、{@code bash_id} 命名这些与「准不准跑」无关的东西。
  *
- * <p>开关只有 {@code mode} 一个：{@code deny} 时一个 bean 都不产出。没有额外的 {@code enabled}——
- * 两个开关管同一件事，迟早出现"enabled=true 但 mode=deny"要人猜（pitfalls 第十条）。
+ * <p>开关只有 {@code mode} 一个：{@code deny} 时一个 bean 都不产出。没有额外的 {@code enabled}——两个开关
+ * 管同一件事，迟早出现「enabled=true 但 mode=deny」要人猜。
  *
- * <p>工作区不存在就启动失败并点名：一个跑不了命令的 {@code exec} 在模型那边表现为"这个工具老是失败"，
- * 而真实原因是部署配错了地方。
+ * <p>工作区不存在就启动失败并点名：一个跑不了命令的 {@code exec} 在模型那边表现为「这个工具老是失败」。
  *
  * <p>权限登记在这里（ADR-0007）：动作 {@code exec_command}，表清单为空。三个工具名一起登记——
  * {@code BashOutput} 与 {@code KillShell} 只读已经跑起来的那个命令，但它们同样碰得到它的产物。

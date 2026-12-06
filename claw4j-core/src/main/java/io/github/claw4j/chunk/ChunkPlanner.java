@@ -10,23 +10,18 @@ import java.util.regex.Pattern;
 /**
  * 语义切块的纯函数部分：切句、分组、找断点、成块。
  *
- * <p>它放在 {@code claw4j-core} 是因为算法只吃字符串与向量、只吐下标，不依赖 Spring AI，
- * 也不依赖任何 tokenizer。放在这里意味着能被单独测、单独拿走用；框架那一层
- * （{@code SemanticTextSplitter}）只负责算向量与超长兜底。
+ * <p>算法来自 LangChain 的 {@code SemanticChunker}，三个参数照它的默认值：{@link #BUFFER_SIZE}
+ * （{@code buffer_size=1}）、{@link #BREAKPOINT_PERCENTILE}（{@code percentile} 95）、
+ * {@code min_chunk_size} 缺省为 {@code None}，也就是不合并。
  *
- * <p>算法来自 LangChain 的 {@code SemanticChunker}（{@code langchain_experimental.text_splitter}，
- * 原始出处是 Greg Kamradt 的 notebook，LlamaIndex 的 {@code SemanticSplitterNodeParser} 同款）。
- * 三个参数照它的默认值：{@link #BUFFER_SIZE}（{@code buffer_size=1}）、
- * {@link #BREAKPOINT_PERCENTILE}（{@code percentile} 95），以及 {@code min_chunk_size} 缺省为
- * {@code None}，也就是不合并。
+ * <p>与它不同的两处：切句正则要求句末标点后还有空白，中文没有词间空格，整段切不开，这里换成中文
+ * 句末标点加换行；句首转折词是本项目加的规则，只认句首，词表见 {@link #TRANSITIONS}。
  *
- * <p>与它不同的只有两处。切句正则：它默认 {@code (?<=[.?!])\s+}，要求句末标点后面还有空白，
- * 中文没有词间空格，整段切不开，这里换成中文句末标点加换行。句首转折词：开源实现没有这条规则，
- * 它是产品要求，只认句首（句中引用"然而"不触发），词表见 {@link #TRANSITIONS}。
+ * <p>数值口径：距离 = 1 - 余弦相似度；分位数用线性插值；断点是距离严格大于阈值。整篇距离都一样时
+ * 阈值等于距离本身，于是一个断点都没有——同主题文档不该硬切。
  *
- * <p>数值口径：距离 = 1 - 余弦相似度；分位数用线性插值（与 numpy 的 {@code percentile} 一致）；
- * 断点是距离严格大于阈值。最后这条很关键：整篇距离都一样时阈值等于距离本身，于是一个断点都
- * 没有——这正是"同主题文档不要硬切"想要的行为。
+ * <p>只吃字符串与向量、只吐下标，不依赖 Spring AI 与 tokenizer；框架那一层
+ * （{@code SemanticTextSplitter}）只算向量与超长兜底。
  */
 public final class ChunkPlanner {
 
@@ -93,8 +88,8 @@ public final class ChunkPlanner {
     /**
      * 句子组：第 i 组 = 第 {@code i-buffer} 到 {@code i+buffer} 句拼起来。
      *
-     * <p>单句向量对噪声敏感（"此外"这种短句几乎不携带主题），拼上邻居再算距离，断点才落在话题真的
-     * 变了的位置。组数与句数相同，所以组间距离可以一一对应到"第几句之后断"。
+     * <p>单句向量对噪声敏感（「此外」这种短句几乎不携带主题），拼上邻居再算距离，断点才落在话题真的变了
+     * 的位置。组数与句数相同，组间距离因此能一一对应到「第几句之后断」。
      *
      * @param sentences {@link #sentences} 的返回值
      * @param bufferSize 前后各取几句；负数按 0 处理
@@ -137,10 +132,10 @@ public final class ChunkPlanner {
     }
 
     /**
-     * 叠加"句首转折词"断点：第 i 句以转折词开头时，i 就是一个新块的起点。
+     * 叠加「句首转折词」断点：第 i 句以转折词开头时，i 就是一个新块的起点。
      *
-     * <p>典型调用是 {@code withTransitionBreaks(sentences, distanceBreakpoints(...))}；向量算不出来时
-     * 传空列表，规则照常生效。
+     * <p>典型调用是 {@code withTransitionBreaks(sentences, distanceBreakpoints(...))}；向量算不出来时传空
+     * 列表，规则照常生效。
      *
      * @param sentences 句子列表，下标要与 {@code breaks} 同源
      * @param breaks 已有的断点，可以为 {@code null}
@@ -163,8 +158,8 @@ public final class ChunkPlanner {
     /**
      * 按断点切片，返回每块的句子下标区间 {@code [start, end)}。
      *
-     * <p>不做最小块合并：LangChain 的 {@code min_chunk_size} 缺省就是 {@code None}。加一个"多短算短"
-     * 的字符阈值，正好是这一层想去掉的东西；代价是连续转折会切出很短的块，那是规则的结果。
+     * <p>不做最小块合并：连续转折会切出很短的块，那是规则的结果。加一个「多短算短」的字符阈值就等于把
+     * LangChain 那个 {@code min_chunk_size} 又加回来。
      *
      * @param breaks 断点，可以为 {@code null}；越界或非递增的项被忽略
      * @return 首尾相接、覆盖全部句子的区间

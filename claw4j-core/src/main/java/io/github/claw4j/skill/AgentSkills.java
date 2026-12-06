@@ -13,24 +13,16 @@ import java.util.List;
 /**
  * Agent Skills 这一层的接缝：把 {@code SKILL.md} 目录变成一个工具回调。
  *
- * <p><b>渐进式披露</b>是这一层唯一的设计点，它落在两个地方：
- * <ul>
- *   <li>工具描述里只有<b>元数据</b>——每个 Skill 的名字与描述，由社区包的
- *       {@code Skill.toXml()} 拼成。模型靠这两行决定"有没有用得上的做法"。
- *   <li><b>正文不进描述</b>。它只在模型真的用名字调用了 {@code Skill} 工具之后，
- *       作为那次调用的结果回来一次。
- * </ul>
- * <p>于是"有二十个 Skill"的代价是二十行描述，不是二十份正文。这条边界由
- * {@code SkillCatalogTest} 的"工具描述里只有元数据"与"按名字调用之后正文才回来一次"两条
- * 断言各盯一头（{@code SkillCatalogTest.java:82} 与 {@code :93}）。
+ * <p>渐进式披露落在两个地方：工具描述里只有元数据（每个 Skill 的名字与描述，由社区包的
+ * {@code Skill.toXml()} 拼成），正文只在模型按名字调用 {@code Skill} 工具之后作为调用结果回来一次。
+ * 于是「有二十个 Skill」的代价是二十行描述，不是二十份正文。这条边界由 {@code SkillCatalogTest}
+ * 的两条断言各盯一头（{@code :82} 与 {@code :93}）。
  *
- * <p>不再包一层自己的工具类型：社区包的 {@code SkillsTool.Builder.build()} 直接返回
- * {@code ToolCallback}，工具名、输入 Schema、以及"用名字取正文"的行为都在那一个类里。
- * 再包一层只会多出一个要同步维护的描述字符串，而"描述里到底有什么"正是这里要盯的东西。
+ * <p>不包一层自己的工具类型：{@code SkillsTool.Builder.build()} 直接返回 {@code ToolCallback}，工具名、
+ * 输入 Schema、用名字取正文都在那一个类里；再包一层只会多出一个要同步维护的描述字符串。
  *
- * <p>Skill 不提供动作，它编排动作（GLOSSARY）：正文是"先用哪个工具、再输出什么"这种顺序，
- * 动作本身仍由被调到的那个工具提供。这一层登记的动作是"加载一份做法"，业务表一张都没有：
- * Skill 自己不读库，它让模型去读，而那一步照样过鉴权。
+ * <p>Skill 不提供动作，它编排动作（GLOSSARY）：正文是「先用哪个工具、再输出什么」这种顺序。这一层
+ * 登记的动作是「加载一份做法」，业务表一张都没有——Skill 自己不读库，它让模型去读，那一步照样过鉴权。
  */
 public final class AgentSkills {
 
@@ -53,9 +45,8 @@ public final class AgentSkills {
     /**
      * 把一个技能目录变成工具回调。
      *
-     * <p>先自己加载一遍（{@link SkillCatalog#load}）再交给 builder，代价是这个目录被读两次。换来的
-     * 是目录配错时错误信息里点名是哪个目录，以及"空目录"与"没配"成为两种明确的失败。启动期读几份
-     * markdown，不是热路径。
+     * <p>先自己加载一遍（{@link SkillCatalog#load}）再交给 builder，目录因此被读两次，换来的是目录配错时
+     * 错误信息点名是哪个目录，以及「空目录」与「没配」成为两种明确的失败。启动期读几份 markdown，不是热路径。
      *
      * @param directory 技能目录，树下每个 {@code SKILL.md} 是一份 Skill
      * @return 名为 {@link #TOOL_NAME} 的工具回调
@@ -68,18 +59,16 @@ public final class AgentSkills {
     /**
      * 把一个技能目录变成工具回调，并按审批标记筛。
      *
-     * <p><b>校验与加载用同一份内存快照。</b>原来先 {@link SkillCatalog#load} 校验、再让
-     * {@code addSkillsDirectory} 读一次盘，两次读之间文件被改就是"校验一份、用另一份"（TOCTOU）。
-     * 改成逐份 {@code addSkill(name, description, content)}，校验过的内容就是进上下文的内容。
+     * <p>校验与加载用同一份内存快照：先 {@link SkillCatalog#load} 校验、再让 {@code addSkillsDirectory}
+     * 读一次盘，两次读之间文件被改就是「校验一份、用另一份」。改成逐份 {@code addSkill(name, description,
+     * content)}，校验过的内容就是进上下文的内容。
      *
-     * <p>代价要认：{@code addSkill} 只保留 name / description 两个 front matter 字段，
-     * {@code allowed-tools} 之类的字段不进清单（它们本来也不生效，见票 04 的缺口）；
-     * 它也不带 {@code basePath}，所以"技能目录在哪"那一行由 {@link #withBaseDirectory} 自己补。
-     * 补这一行不是锦上添花：技能可以随包带脚本与数据文件（OpenClaw 的形态，{@code {baseDir}}），
-     * 模型拿不到目录就只能靠猜路径，那份脚本永远跑不起来。
+     * <p>代价是 {@code addSkill} 只保留 name / description 两个 front matter 字段，
+     * {@code allowed-tools} 之类不进清单（它们本来也不生效）；它也不带 {@code basePath}，所以「技能目录在哪」
+     * 那一行由 {@link #withBaseDirectory} 自己补。不补，随包的脚本模型就指不到，只能靠猜路径。
      *
      * @param reviewDirectory 审批标记目录；{@code null} 表示技能目录下的 {@code .review}
-     * @param requireApproval 没有审批标记时是否拒绝加载。false 只给"我知道自己在做什么"的部署
+     * @param requireApproval 没有审批标记时是否拒绝加载。false 只给「我知道自己在做什么」的部署
      * @return 名为 {@link #TOOL_NAME} 的工具回调
      * @throws IllegalStateException 目录不存在、里面没有 Skill，或没有一份通过审批
      */
@@ -127,13 +116,11 @@ public final class AgentSkills {
     }
 
     /**
-     * 把"这份技能的目录在哪"写进正文，并把 {@code {baseDir}} 换成实际路径。
+     * 把「这份技能的目录在哪」写进正文，并把 {@code {baseDir}} 换成实际路径。
      *
-     * <p>社区包只在 {@code addSkillsDirectory} 那条路上补这一行；我们走 {@code addSkill}（为了校验过的
-     * 就是进上下文的那一份），于是这一行要自己补——不补，随包的脚本就没法被指到。
-     *
-     * <p>{@code {baseDir}} 是 OpenClaw 技能正文里的写法（"Run the helper script at
-     * {@code {baseDir}/scripts/run.sh"）。原样替换而不是留占位符：模型不该被要求知道某个框架的模板约定。
+     * <p>社区包只在 {@code addSkillsDirectory} 那条路上补这一行，我们走 {@code addSkill}，于是要自己补。
+     * {@code {baseDir}} 是 OpenClaw 技能正文里的写法（{@code "Run the helper script at
+     * {baseDir}/scripts/run.sh"}），原样替换而不留占位符：模型不该被要求知道某个框架的模板约定。
      *
      * @param workspace 路径映射（本地是恒等，容器沙箱里换成容器内路径）
      * @return 正文前面多一行目录、里面的 {@code {baseDir}} 已替换

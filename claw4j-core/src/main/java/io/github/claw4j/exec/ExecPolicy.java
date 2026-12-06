@@ -8,12 +8,11 @@ import java.util.regex.Pattern;
 /**
  * {@code exec} 的三条边界：账号、白名单、环境。判定在这里，执行不在这里。
  *
- * <p>不做成脚本层 {@code SandboxPolicy} 的方法：那边判"入口与参数有没有出包目录"，这边判
- * "模型给的一条命令准不准跑"，两条判据没有交集，凑在一处会让两边都说不清。
+ * <p>不做成脚本层 {@code SandboxPolicy} 的方法：那边判「入口与参数有没有出包目录」，这边判「模型给的一条
+ * 命令准不准跑」，两条判据没有交集。
  *
- * <p>工作目录不在这里判：{@code ShellTools} 的工具参数里没有 {@code workdir}（只有
- * {@code command} / {@code timeout} / {@code description} / {@code runInBackground}），目录由装配时
- * 定的 workspace 决定，模型改不了，也就没有"越界"这条要判。
+ * <p>工作目录不在这里判：{@code ShellTools} 的工具参数里没有 {@code workdir}，目录由装配时定的 workspace
+ * 决定，模型改不了，也就没有「越界」这条要判。
  */
 public final class ExecPolicy {
 
@@ -69,13 +68,12 @@ public final class ExecPolicy {
     /**
      * 继承加覆盖，但 {@code PATH} 与 {@code LD_*} / {@code DYLD_*} 的覆盖直接拒。
      *
-     * <p>与 OpenClaw 的 {@code exec} 一致：{@code env} 是"在该继承的环境之上合并"，宿主执行时
-     * 拒绝 {@code env.PATH} 与加载器变量，防的是二进制劫持与注入代码（{@code docs/tools/exec.md:134}）。
-     * 这里只多一个标记变量，让被执行的东西知道自己在 exec 里。
+     * <p>与 OpenClaw 的 {@code exec} 一致：{@code env} 是在该继承的环境之上合并，宿主执行时拒绝 {@code env.PATH}
+     * 与加载器变量，防的是二进制劫持与注入代码（{@code docs/tools/exec.md:134}）。这里只多一个标记变量，让被
+     * 执行的东西知道自己在 exec 里。
      *
-     * <p>今天 {@code ShellTools} 传进来的覆盖恒为空（工具签名里没有 {@code env}，模型要临时改一个变量
-     * 就写 {@code FOO=bar cmd}）。方法仍然收 {@code overrides}，因为拒改 {@code PATH} 这条判据
-     * 不依赖"调用方现在能不能传"。
+     * <p>{@code ShellTools} 传进来的覆盖恒为空（工具签名里没有 {@code env}，模型要临时改一个变量就写
+     * {@code FOO=bar cmd}）。方法仍收 {@code overrides}：拒改 {@code PATH} 这条判据不依赖「调用方现在能不能传」。
      *
      * @param overrides 本次调用要覆盖的变量，可以为 {@code null}
      * @return 合并后的不可变环境，含 {@link #SHELL_MARKER}
@@ -134,25 +132,21 @@ public final class ExecPolicy {
     /**
      * 白名单：把命令按顶层分隔符切开，每一段都命中某一项才放行。
      *
-     * <p>逐段而不是整条，是上游两家的共同口径：Claude Code 的「每个子命令都必须获得允许」，OpenClaw 的
-     * 「除非每个顶层分段都满足允许列表，否则拒绝命令串联」。整条匹配会误伤合法勘察
-     * （{@code head -2 a; cat a} 两段都在名单里），而一次审批会把当前这一轮结束掉（ADR-0053 裁决 1）。
+     * <p>逐段而不是整条，是上游两家的共同口径（Claude Code 的「每个子命令都必须获得允许」，OpenClaw 的「除非
+     * 每个顶层分段都满足允许列表，否则拒绝串联」）。整条匹配会误伤合法勘察（{@code head -2 a; cat a} 两段都在
+     * 名单里），而一次审批会把当前这一轮结束掉。
      *
-     * <p>逐段不等于放松：{@code ls; rm -rf y} 的第二段没有条目能覆盖它。另外四类形态连"段"都不算，直接
-     * 不命中：{@link ShellText#redirectsOrBackgrounds 重定向与后台}（白名单覆盖不到它写向哪里）、命令替换
-     * （{@code $(…)} 能把任意命令塞进来）、首尾是分隔符。
+     * <p>逐段不等于放松：{@code ls; rm -rf y} 的第二段没有条目能覆盖它。另外四类形态连「段」都不算，直接不
+     * 命中：{@link ShellText#redirectsOrBackgrounds 重定向与后台}、命令替换（{@code $(…)}）、首尾是分隔符。
      *
-     * <p>每段匹配前先剥一层包装器（{@code timeout 30 cmd}）与开头的 {@code KEY=value}，照 Claude Code 的
-     * 剥离表——不剥的话 {@code timeout 30 python3 x.py} 的首 token 是 {@code timeout}，明明在名单里的
-     * 命令也要人点一次。
+     * <p>每段匹配前先剥一层包装器（{@code timeout 30 cmd}）与开头的 {@code KEY=value}；不剥的话
+     * {@code timeout 30 python3 x.py} 的首 token 是 {@code timeout}，明明在名单里的命令也要人点一次。
      *
-     * <p>引号里的控制符只影响分段，不单独否决：{@code grep 'a\|b' f} 那个竖线是正则的"或"，不是管道。
-     * 解释器内联求值归 {@link #forceAsk} 按 {@code strictInlineEval} 判（上游的分工也是这样：允许列表
-     * 只认 argv 的可执行名），白名单不在这里多判一次。
+     * <p>引号里的控制符只影响分段，不单独否决：{@code grep 'a\|b' f} 那个竖线是正则的「或」。解释器内联求值
+     * 归 {@link #forceAsk} 判，白名单不在这里多判一次。
      *
      * @param allow 白名单条目，逐项 strip 后比较；{@code null} 项被跳过
-     * @return 放行返回 {@code true}；命令为空、有段没命中，或含上述"连段都不算"的形态时返回
-     *     {@code false}
+     * @return 放行返回 {@code true}；命令为空、有段没命中，或含上述「连段都不算」的形态时返回 {@code false}
      */
     public static boolean permits(java.util.List<String> allow, String command) {
         if (command == null || command.isBlank()) {
@@ -201,14 +195,14 @@ public final class ExecPolicy {
     // ---------------------------------------------------------------------
 
     /**
-     * 一次生效的 exec 策略。三个字段是本体，{@code host} / {@code strictInlineEval} 跟着一起传，
-     * 因为它们同样只在"执行那一刻"有用。
+     * 一次生效的 exec 策略。三个字段是本体，{@code host} / {@code strictInlineEval} 跟着一起传，因为它们同样
+     * 只在「执行那一刻」有用。
      *
-     * @param security         放行到什么程度
-     * @param ask              什么时候问人
-     * @param autoReview       未命中时是否先问复核器
-     * @param host             在哪跑
-     * @param askFallback      等不到人时按哪一档处置
+     * @param security 放行到什么程度
+     * @param ask 什么时候问人
+     * @param autoReview 未命中时是否先问复核器
+     * @param host 在哪跑
+     * @param askFallback 等不到人时按哪一档处置
      */
     public record Settings(ExecProperties.Security security,
                            ExecProperties.Ask ask,
@@ -218,9 +212,9 @@ public final class ExecPolicy {
                            ExecProperties.AskFallback askFallback) {
 
         /**
-         * 不带兜底档的那一版：兜底取 {@link ExecProperties.AskFallback#DENY}（默认档）。
+         * 不带兜底档的那一版：兜底取 {@link ExecProperties.AskFallback#DENY}。
          *
-         * <p>只给"只想摆五个字段"的调用方（用例、以及只关心三段式的诊断代码）用。生产路径走
+         * <p>只给「只想摆五个字段」的调用方（用例、以及只关心三段式的诊断代码）用。生产路径走
          * {@code ExecProperties#settings()}，它总会带上配置里那一档。
          *
          * @param ask 什么时候问人
@@ -258,14 +252,13 @@ public final class ExecPolicy {
     /**
      * 等不到人时，这一次放不放。
      *
-     * <p>兜底档要先被本次生效的 {@code security} 夹住（照它的
-     * {@code minSecurity(effectiveSecurity, host.askFallback)}）：{@code security=allowlist} 配
-     * {@code askFallback=full}，字面上是"没人看见就放行"，而 {@code allowlist} 那一档的全部意义
-     * 是"未命中就是不跑"。两个配置项打架时取更严的那个，否则"硬边界"这个词就不成立了。
+     * <p>兜底档要先被本次生效的 {@code security} 夹住（照它的 {@code minSecurity}）：{@code security=allowlist}
+     * 配 {@code askFallback=full}，字面上是「没人看见就放行」，而 {@code allowlist} 的全部意义是「未命中就是不
+     * 跑」。两个配置项打架时取更严的那个。
      *
-     * <p>{@code ALLOWLIST} 档在这里恒等于不放：能走到"等不到人"这一步的，正是<b>没有命中</b>白名单
-     * 的那些命令（命中的早就 {@code RUN} 了）。写成"再查一次白名单"是同一件事的两次实现，
-     * 而两处口径迟早会分开。
+     * <p>{@code ALLOWLIST} 档在这里恒等于不放：能走到「等不到人」这一步的，正是没有命中白名单的那些命令。
+     * 写成「再查一次白名单」是同一件事的两次实现，两处口径迟早分开。
+     *
      * @return 放行一次时为 {@code true}
      */
     public static boolean fallbackAllows(Settings settings) {
@@ -284,11 +277,12 @@ public final class ExecPolicy {
     /**
      * 反解：三个字段回落到最贴近的一档。照它的 {@code resolveExecModeFromPolicy}。
      *
-     * <p><b>它认不出 {@code auto}</b>：{@code allowlist} + {@code on-miss} + {@code autoReview}
-     * 会归到 {@code ASK}——因为"有没有复核器"是另一件事，档位不该假装表达了它。照抄。
+     * <p>它认不出 {@code auto}：{@code allowlist} + {@code on-miss} + {@code autoReview} 会归到 {@code ASK}
+     * ——「有没有复核器」是另一件事，档位不该假装表达了它。
      *
-     * <p>这条反解最关键的一句：{@code security=full} 配 {@code ask=always} <b>反解回 {@code ASK}</b>，
-     * 意思是"每条都问"。实现里别把 {@code full} 当成"什么都不问"。
+     * <p>最关键的一句：{@code security=full} 配 {@code ask=always} 反解回 {@code ASK}，意思是「每条都问」。
+     * 实现里别把 {@code full} 当成「什么都不问」。
+     *
      * @return 最贴近的那一档
      */
     public static ExecProperties.Mode modeOf(Settings settings) {
@@ -315,18 +309,13 @@ public final class ExecPolicy {
      * ask === "on-miss" &amp;&amp; security === "allowlist" &amp;&amp; (!analysisOk || !allowlistSatisfied)
      * </pre>
      *
-     * <p>两条容易实现错的次序：
+     * <p>两条容易实现错的次序：{@code always} 优先于持久批准（批过一次之后，下一次仍然要问，这也是卡片上不给
+     * {@code allow-always} 的原因）；{@code full} + {@code on-miss} 不问（最后一句要求
+     * {@code security=allowlist}，{@code full} 下没有「未命中」这回事）。
      *
-     * <ul>
-     *   <li><b>{@code always} 优先于持久批准</b>：批过一次之后，{@code ask=always} 的下一次<b>仍然要问</b>。
-     *       这是"每次都要人看"的唯一含义，也是卡片上不给 {@code allow-always} 的原因。</li>
-     *   <li><b>{@code full} + {@code on-miss} 不问</b>：最后一句要求 {@code security=allowlist}，
-     *       {@code full} 下没有"未命中"这回事。</li>
-     * </ul>
-     *
-     * @param settings                 生效策略
-     * @param analysisOk               命令分析是否成功（解析不出 argv 时为 {@code false}）
-     * @param allowlistSatisfied       这条命令是否命中白名单
+     * @param settings 生效策略
+     * @param analysisOk 命令分析是否成功（解析不出 argv 时为 {@code false}）
+     * @param allowlistSatisfied 这条命令是否命中白名单
      * @param durableApprovalSatisfied 是否已有持久批准（{@code allow-always} 落的那条）
      * @return 需要人先批时为 {@code true}
      */
@@ -348,14 +337,13 @@ public final class ExecPolicy {
     /**
      * 这条命令分析出结果了吗——每段都取得到可执行名才算。
      *
-     * <p>它就是 {@link #requiresApproval} 的 {@code analysisOk} 那一维。OpenClaw 在调用点还另 OR 了
-     * 一条 {@code allowlist 计划不可用}，我们这两条是同一件事：能落成 {@code pattern} 的段说明它分析得
-     * 出来，落不成的（{@code ./run.sh}、{@code FOO=bar cmd}、引号开头）既没有白名单计划、也说不清
-     * "要放行的是什么"，于是只能问人。
+     * <p>它就是 {@link #requiresApproval} 的 {@code analysisOk} 那一维。能落成 {@code pattern} 的段说明它分析
+     * 得出来，落不成的（{@code ./run.sh}、{@code FOO=bar cmd}、引号开头）既没有白名单计划、也说不清「要放行的
+     * 是什么」，于是只能问人。
      *
-     * <p>差别只在 {@code security=allowlist} + {@code ask=on-miss} 下"文本命中白名单但入口说不清"这一格：
-     * 白名单按整条命令匹配，{@code ./run.sh} 可以配进去，而它是什么程序取决于那个文件本身——
-     * {@code full} 档不看白名单，所以不受这条影响。
+     * <p>差别只在 {@code security=allowlist} + {@code ask=on-miss} 下「文本命中白名单但入口说不清」这一格：
+     * 白名单按整条命令匹配，{@code ./run.sh} 可以配进去，而它是什么程序取决于那个文件本身。
+     *
      * @return 至少一段、且每段都取得到可执行名时为 {@code true}
      */
     public static boolean analysisOk(String command) {
@@ -367,24 +355,19 @@ public final class ExecPolicy {
     /**
      * 这一条命令即使命中白名单也必须问人：heredoc 与内联求值（照它的 {@code requiresAsk} 追加项）。
      *
-     * <p>两条都"看起来像白名单允许的那条命令"，实际上不是：
+     * <p>两条都「看起来像白名单允许的那条命令」，实际上不是：
      *
      * <ul>
-     *   <li><b>heredoc</b>：{@code cat <<EOF} 之后是任意内容，白名单里那条 {@code cat} 一个字符都没覆盖到它。
-     *       只认 {@code <<} 这个记号，不做词法分析——引号里的 {@code <<} 会被误判成 heredoc，
-     *       代价是"多问一次"，反过来（漏判）是"任意内容不经人看"。</li>
-     *   <li><b>内联求值</b>：{@code python3 -c "任意代码"} 的可执行文件是 {@code python3}，
-     *       按它放行等于放行一切。{@code strictInlineEval} 开着时这些形态一律降级成"问人"，
-     *       即使解释器本身在白名单里。</li>
+     *   <li>heredoc：{@code cat <<EOF} 之后是任意内容，白名单里那条 {@code cat} 一个字符都没覆盖到它。只认
+     *       {@code <<} 这个记号，不做词法分析——引号里的 {@code <<} 会被误判成 heredoc，代价是「多问一次」，
+     *       反过来（漏判）是「任意内容不经人看」。</li>
+     *   <li>内联求值：{@code python3 -c "任意代码"} 的可执行文件是 {@code python3}，按它放行等于放行一切。
+     *       {@code strictInlineEval} 开着时这些形态一律降级成「问人」，即使解释器本身在白名单里。</li>
      * </ul>
      *
-     * <p>它在 {@link #verdict} 之后叠加，而不是塞进 {@code requiresApproval}：那一组判据的入参是
-     * "命中没命中"，这两条要看命令文本本身。三类结局里只把 {@link Verdict#RUN} 抬成
-     * {@link Verdict#ASK}——已经 {@code DENY} 的不该因为"要问人"反而变得更容易过。
-     *
-     * @param settings 生效策略，取 {@code strictInlineEval}
-     * @param command  模型的原始命令
-     * @return 必须问人时为 {@code true}
+     * <p>它在 {@link #verdict} 之后叠加，而不是塞进 {@code requiresApproval}：那一组判据的入参是「命中没命中」，
+     * 这两条要看命令文本本身。只把 {@link Verdict#RUN} 抬成 {@link Verdict#ASK}——已经 {@code DENY} 的不该因为
+     * 「要问人」反而更容易过。
      */
     public static boolean forceAsk(Settings settings, String command) {
         Objects.requireNonNull(settings, "settings");

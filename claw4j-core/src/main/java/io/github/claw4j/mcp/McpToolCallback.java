@@ -19,19 +19,17 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * 把一个 MCP 工具适配成 Spring AI 的 {@link ToolCallback}：
- * 三层能力对 Agent 呈现为同一件事，靠的就是这一层适配（ADR-0003）。
+ * 把一个 MCP 工具适配成 Spring AI 的 {@link ToolCallback}：三层能力对 Agent 呈现为同一件事，靠的就是
+ * 这一层适配（ADR-0003）。
  *
- * <p>名字与参数 Schema 是唯一契约：定义直接由 {@code listTools()} 拿回来的 {@link Tool} 生成，
- * Java 侧不认识这个工具是怎么实现的。
+ * <p>名字与参数 Schema 是唯一契约：定义直接由 {@code listTools()} 拿回来的 {@link Tool} 生成，Java 侧
+ * 不认识这个工具是怎么实现的。
  *
- * <p>调用不持有 client，每次向 {@link McpConnection} 要：会话丢失之后连接会被换掉，
- * 持有旧 client 的回调从此永远失败。
+ * <p>调用不持有 client，每次向 {@link McpConnection} 要：会话丢失之后连接会被换掉，持有旧 client 的回调
+ * 从此永远失败。
  *
- * <p>出错时抛 {@link ToolExecutionException}：Spring AI 的
- * {@code DefaultToolExecutionExceptionProcessor} 只认这一种异常，抛别的会一路冒泡
- * 把整通对话炸掉。而"这个外部能力现在不可用"应当变成一次失败的工具结果，
- * 让模型有机会换一条路。
+ * <p>出错时抛 {@link ToolExecutionException}：{@code DefaultToolExecutionExceptionProcessor} 只认这一种
+ * 异常，抛别的会一路冒泡把整通对话炸掉；而「这个外部能力现在不可用」该变成一次失败的工具结果。
  */
 public final class McpToolCallback implements ToolCallback {
 

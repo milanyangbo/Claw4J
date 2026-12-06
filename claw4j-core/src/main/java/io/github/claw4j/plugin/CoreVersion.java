@@ -1,19 +1,16 @@
 package io.github.claw4j.plugin;
 
 /**
- * 一个三段数字的版本号：{@code major.minor.patch}（P16）。
+ * 一个三段数字的版本号：{@code major.minor.patch}。
  *
- * <p>限定符不参与比较，{@code 0.1.0-SNAPSHOT} 与 {@code 0.1.0} 等价。这一条是刻意的：按 Maven
- * 的排序 {@code -SNAPSHOT < 正式版}，照那个语义，同一个 reactor 里构建出来的插件声明
- * {@code >=0.1.0} 会当场校验不过，而它明明就是这一版核心编出来的。这套契约要回答的是"接口在
- * 不在"，不是"这是不是正式版"。
+ * <p>限定符不参与比较，{@code 0.1.0-SNAPSHOT} 与 {@code 0.1.0} 等价：同一个 reactor 里编出来的插件声明
+ * {@code >=0.1.0} 不该当场校验不过，这套契约回答的是「接口在不在」，不是「这是不是正式版」。
  *
- * <p>反过来，{@code 0.2.0-SNAPSHOT} 也按 {@code 0.2.0} 比，于是会被 {@code >=0.1.0 <0.2.0}
- * 拒掉——这正是要的方向：破坏性版本的预发布版不该被旧插件当成兼容。
+ * <p>{@code 0.2.0-SNAPSHOT} 也按 {@code 0.2.0} 比，于是会被 {@code >=0.1.0 <0.2.0} 拒掉——破坏性版本的
+ * 预发布版不该被旧插件当成兼容。
  *
- * <p>缺的段按 {@code 0} 补（{@code 0.1} 等于 {@code 0.1.0}）。非数字一律报错，不做"尽力而为"
- * 的猜测：一个读错方向的版本比较，症状是"插件没被拦住"或"插件全被拦住"，两者都比启动失败更
- * 难查。
+ * <p>缺的段按 {@code 0} 补，非数字一律报错：版本比较读错方向，症状是「插件没被拦住」或「插件全被拦住」，
+ * 两者都比启动失败难查。
  */
 public record CoreVersion(int major, int minor, int patch) implements Comparable<CoreVersion> {
 

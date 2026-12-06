@@ -19,18 +19,14 @@ import org.springframework.core.type.AnnotatedTypeMetadata;
 /**
  * 配置里的 MCP server：{@code claw4j.capability.mcp.servers} 下写一段，就接一个。
  *
- * <p>它和 {@link McpToolAutoConfiguration} 是两条并行的来源，各自出一个 {@code McpToolProvider}。
- * 多份是可以的：Agent 侧按 {@code ObjectProvider<ToolCallbackProvider>} 收，从来只认"所有来源"。
- * 合在一个 bean 里做反而要写"两个列表相加"，那属于调用方的编排。
+ * <p>它和 {@link McpToolAutoConfiguration} 是两条并行的来源，各自出一个 {@code McpToolProvider}。多份是
+ * 可以的：Agent 侧按 {@code ObjectProvider<ToolCallbackProvider>} 收，只认「所有来源」。留两路是因为有些
+ * 端点是算出来的——路径要拼、token 要从 vault 取、传输要包一层，那时写一个 {@code @Bean McpServerEndpoint}
+ * 更直接，配置表达不了「运行期才知道」。
  *
- * <p>留两路而不是只留配置这一路：有些端点是算出来的——路径要拼、token 要从 vault 取、
- * 传输要包一层。那时写一个 {@code @Bean McpServerEndpoint} 更直接，配置表达不了
- * "运行期才知道"。所以配置是主路，bean 是出口。
- *
- * <p>条件是看配置，不是看容器。写成 {@code @ConditionalOnBean(McpServerEndpoint.class)}
- * 会在另一个自动配置还没解析完的时候被求值，条件恒假、整层静默消失
- * （{@code docs/design/pitfalls.md}）。{@link ServersConfigured} 只读 Environment，
- * 与 bean 的声明顺序无关。
+ * <p>条件是看配置，不是看容器：{@code @ConditionalOnBean(McpServerEndpoint.class)} 会在另一个自动配置
+ * 还没解析完时被求值，条件恒假、整层静默消失（{@code docs/design/pitfalls.md}）。{@link ServersConfigured}
+ * 只读 Environment，与 bean 的声明顺序无关。
  */
 @AutoConfiguration(after = McpToolAutoConfiguration.class)
 @EnableConfigurationProperties(McpServerProperties.class)
@@ -38,13 +34,11 @@ import org.springframework.core.type.AnnotatedTypeMetadata;
 public class ConfiguredMcpServersAutoConfiguration {
 
     /**
-     * 每个配置条目一条连接。连接与工具清单都在建这个 bean 时试一次：
-     * 连不上记 DOWN 并在后台按退避重试（见 {@link McpToolProvider} 的类注释），
-     * 配置错误（点名了没导出的工具、 与其他 server 重名）则启动失败。
+     * 每个配置条目一条连接。连接与工具清单都在建这个 bean 时试一次：连不上记 DOWN 并在后台按退避重试，
+     * 配置错误（点名了没导出的工具、与其他 server 重名）则启动失败。
      *
-     * <p>据句柄也在这里探一次（P08）：配了 {@code secret:xxx} 却没有 {@code XXX} 这个环境变量，
-     * 启动就失败并点名是哪个 server 的哪个键，比等到第一次工具调用时才发现好查。 探的时候只问在不在，
-     * 真值仍然在出口（起子进程 / 写 header）现取。
+     * <p>凭据句柄也在这里探一次：配了 {@code secret:xxx} 却没有对应环境变量，启动就失败并点名是哪个 server
+     * 的哪个键。探的时候只问在不在，真值仍然在出口（起子进程 / 写 header）现取。
      */
     @Bean
     public McpToolProvider configuredMcpToolProvider(McpServerProperties properties, Environment environment,

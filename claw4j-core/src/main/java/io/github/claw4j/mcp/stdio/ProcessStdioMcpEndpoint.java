@@ -18,19 +18,15 @@ import java.util.Optional;
 /**
  * 一个真的跨 OS 进程的 MCP 端点：起一个子进程，用它的 stdin/stdout 说 MCP 协议。
  *
- * <p>与测试里的进程内替身区别只有 server 在哪：这边可以是 {@code gh}、{@code himalaya} 这类 CLI，
- * 也可以是任何语言写的 server。两者对上是同一个接缝 {@link McpServerEndpoint#openTransport()}，
- * 连接生命周期代码一行都不用改。
- *
  * <p>命令是结构化的，不是拼出来的：{@code command} 与 {@code args} 分别给出，交给 SDK 的
- * {@link StdioClientTransport}（内部用 {@code ProcessBuilder}），不经任何命令解释器。模型的输出也
- * 进不了这条命令行：工具入参走 MCP 的 JSON-RPC 帧，由 SDK 写进 stdin。
+ * {@link StdioClientTransport}（内部用 {@code ProcessBuilder}），不经任何命令解释器。模型输出也进不了
+ * 这条命令行：入参走 MCP 的 JSON-RPC 帧，由 SDK 写进 stdin。
  *
  * <p>{@code env} / {@code inherit-env} 声明的变量一定在，父进程的其余变量也仍然在——SDK 用
- * {@code new ProcessBuilder()} 起进程再把这份表 {@code putAll} 上去，它没有清空父环境
- * （{@code mcp-core 2.1.0} {@code StdioClientTransport.java:145-148}）。<b>所以这里不承诺隔离</b>。
- * 真要隔离，得继承它覆盖 {@code getProcessBuilder()} 里 {@code environment().clear()}，而那会触碰
- * {@code ToolsBoundaryTest} 的红线（起进程只经 {@code LocalProcessRunner}），加第二个例外要一次裁决。
+ * {@code new ProcessBuilder()} 起进程再把这份表 {@code putAll} 上去，没有清空父环境
+ * （{@code mcp-core 2.1.0} {@code StdioClientTransport.java:145-148}）。所以这里不承诺隔离；真要隔离，
+ * 得继承它覆盖 {@code getProcessBuilder()} 里 {@code environment().clear()}，而那会触碰
+ * {@code ToolsBoundaryTest} 的红线（起进程只经 {@code LocalProcessRunner}）。
  *
  * <p>凭据是句柄，真值在起进程那一刻才换出来，之后这个对象里仍然只有名字。每次
  * {@link #openTransport()} 起一个新进程，会话丢失后的重新初始化拿到的是一条干净的连接。
@@ -108,10 +104,9 @@ public final class ProcessStdioMcpEndpoint {
     }
 
     /**
-     * 端点本身：带存在性过滤，不带权限声明（ADR-0030 裁决二、票 04）。
+     * 端点本身：带存在性过滤，不带权限声明。
      *
-     * <p>"这个 server 能干什么"不再写在这里：看得见什么由工具清单决定，执行前要不要人点头
-     * 由审批决定，两件事都不在端点上。
+     * <p>「这个 server 能干什么」不写在这里：看得见什么由工具清单决定，执行前要不要人点头由审批决定。
      *
      * @param toolFilter 哪些工具存在；被排掉的不会变成工具
      * @return 可交给 {@code McpConnection} 的端点
@@ -123,11 +118,8 @@ public final class ProcessStdioMcpEndpoint {
     /**
      * 起一个新进程并连上它。
      *
-     * <p>进程是懒起的：只有端点被连接（第一次列工具）或重连时才真的 fork，于是"配了一个
-     * 永远不会被连的端点"不会在启动时留下一堆僵尸进程。
-     *
-     * <p>环境在 {@link #environment} 那一步才成形：句柄换真值、透传按名字现取。
-     * 这是 P08 三个出口里的第二个。
+     * <p>进程是懒起的：只有端点被连接（第一次列工具）或重连时才真的 fork，于是「配了一个永远不会被连的端点」
+     * 不会在启动时留下一堆僵尸进程。环境在 {@link #environment} 那一步才成形：句柄换真值、透传按名字现取。
      */
     public McpClientTransport openTransport() {
         ServerParameters parameters = ServerParameters.builder(command)
@@ -140,14 +132,12 @@ public final class ProcessStdioMcpEndpoint {
     /**
      * 子进程拿到的环境变量：先按名字从 {@code parent} 透传，再用显式给出的覆盖。
      *
-     * <p>顺序是有意的。透传解决"连启动器都找不到"（{@code npx} / {@code uvx} 要靠 {@code PATH}，
-     * 包缓存要靠 {@code HOME}）；显式给出的用来收紧或补一个父进程没有的键（比如只给子进程
-     * 一份专用 token）。反过来先显式再透传，"写了"的那一份会被父进程的同名变量顶掉。
+     * <p>顺序是有意的：透传解决「连启动器都找不到」（{@code npx} / {@code uvx} 要靠 {@code PATH}，包缓存要
+     * 靠 {@code HOME}）；显式给出的用来收紧或补一个父进程没有的键。反过来先显式再透传，写了的那一份会被父
+     * 进程的同名变量顶掉。
      *
-     * <p>{@code parent} 是参数而不是直接读 {@code System.getenv()}：这一条要能测，
-     * 而"从本进程真读一遍"测不了"父进程有 PATH 但没有 HOME"这种形状。
-     *
-     * <p>显式那一份的值是句柄，在这里才换成真值（{@link SecretValue#render}）。
+     * <p>{@code parent} 是参数而不是直接读 {@code System.getenv()}：这一条要能测「父进程有 PATH 但没有 HOME」
+     * 这种形状。显式那一份的值是句柄，在这里才换成真值（{@link SecretValue#render}）。
      *
      * @param parent 父进程的环境，只在透传时被读
      * @return 子进程能看到的全部变量

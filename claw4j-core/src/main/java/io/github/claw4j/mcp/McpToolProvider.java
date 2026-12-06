@@ -26,29 +26,23 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * MCP 这一层的工具来源：把每个端点导出的工具收成 {@link ToolCallback}，
- * 并且在连不上的时候继续活着（票 03）。
+ * MCP 这一层的工具来源：把每个端点导出的工具收成 {@link ToolCallback}，并且在连不上的时候继续活着。
  *
- * <p>它守的分界线是配置错误与连不上，判据是「重试一万次会不会变」：
+ * <p>守的分界线是配置错误与连不上，判据是「重试一万次会不会变」：
  *
  * <ul>
- *   <li>会变（连不上、握手超时、连接断了、连上了但工具还没注册完）：后台退避重试。
- *       对端重启 40 秒不该换来一次全站不可用——在 K8s 上是 CrashLoopBackOff，
- *       连 HTTP 通道一起下线。</li>
- *   <li>不会变（两个 server 导出同名工具）：启动失败。配置写错了，重试只会把「配漏了」
- *       变成「过一会儿就好了」。</li>
+ *   <li>会变（连不上、握手超时、连接断了、连上了但工具还没注册完）：后台退避重试。</li>
+ *   <li>不会变（两个 server 导出同名工具）：启动失败。配置写错了，重试只会把「配漏了」变成「过一会儿
+ *       就好了」。</li>
  * </ul>
  *
- * <p>这一层是活视图：{@link #getToolCallbacks()} 与 {@link #knowsTool(String)} 读的是
- * 当下状态，不是建的时候拍下的快照。恢复发生在后台线程，模型下一轮就看得见
- * （清单每轮解析，见 {@code ToolCatalog}）。掉线的 server 保留上次成功列出的工具：
- * 从清单里消失会让模型说「我没有这个能力」，而实情是「它刚断了一下」，调用它按普通工具失败处理
- * （{@code tool_failed}）。
+ * <p>这一层是活视图：{@link #getToolCallbacks()} 与 {@link #knowsTool(String)} 读的是当下状态。恢复发生在
+ * 后台线程，模型下一轮就看得见（清单每轮解析）。掉线的 server 保留上次成功列出的工具：从清单里消失会让
+ * 模型说「我没有这个能力」，而实情是「它刚断了一下」。
  *
  * <p>退避 15 秒起、每次翻倍、封顶 10 分钟，与 OpenClaw 的 MCP 启动退避同一组
- * （{@code src/agents/mcp-startup-backoff.ts:125} 的 {@code delayMs: 15_000}、
- * {@code :158} 的 {@code Math.min(delayMs * 2, 600_000)}）。
- * 关不掉的线程会让 JVM 停不下来，所以 {@link #close()} 既关连接也停调度器。
+ * （{@code src/agents/mcp-startup-backoff.ts:125}）。{@link #close()} 既关连接也停调度器：活着的线程会让
+ * JVM 停不下来。
  */
 public final class McpToolProvider implements ToolCallbackProvider, AutoCloseable {
 

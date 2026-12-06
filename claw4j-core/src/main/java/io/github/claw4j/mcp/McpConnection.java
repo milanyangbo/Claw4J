@@ -19,18 +19,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * 与一个 MCP server 之间的一条连接：开、探、丢、重开。
  *
- * <p>会话丢失（{@code McpTransportSessionNotFoundException}）的含义是手上这条会话已经不在。
- * 对它重试只是把同一个失败再做一遍，而且会让之后的每次调用都失败——一次断连变成永久不可用。
- * 处理方式是关掉旧连接、开一条新的、把这次调用重放一次；只重放一次，重放后仍然丢会话说明
- * server 真的不在了，交给上层失败。取舍见 docs/adr/0002。
+ * <p>会话丢失（{@code McpTransportSessionNotFoundException}）的含义是手上这条会话已经不在，对它重试只是
+ * 把同一个失败再做一遍，并让之后每次调用都失败——一次断连变成永久不可用。处理方式是关掉旧连接、开一条
+ * 新的、把这次调用重放一次；只重放一次，重放后仍丢会话说明 server 真的不在了，交给上层失败
+ * （取舍见 docs/adr/0002）。
  *
- * <p>重开也失败时要上报（票 03）：一次调用失败多半只是会话过期，重开一条就好；重开也失败
- * 说明 server 不在了，上层据此记 DOWN 并开始退避重试。不上报的话，这个 server 只剩
- * "每次调用都失败"一种表现，而且再也不会被重新连上。
+ * <p>重开也失败时要上报：一次调用失败多半只是会话过期，重开就好；重开也失败说明 server 不在了，上层据此
+ * 记 DOWN 并开始退避重试。不上报的话，这个 server 只剩「每次调用都失败」一种表现，而且再也不会被重连。
  *
- * <p>不用 Spring AI 自动配置出来的 {@code McpSyncClient}：那些 client 由配置驱动建好之后
- * 就固定了，而重新初始化必须能再建一个。所以 client 由本类持有，传输由
- * {@link McpServerEndpoint} 提供——重新初始化只是再向端点要一条传输。
+ * <p>不用 Spring AI 自动配置出来的 {@code McpSyncClient}：那些 client 由配置驱动建好之后就固定了，
+ * 而重新初始化必须能再建一个。所以 client 由本类持有，传输向 {@link McpServerEndpoint} 要。
  */
 public final class McpConnection implements AutoCloseable {
 

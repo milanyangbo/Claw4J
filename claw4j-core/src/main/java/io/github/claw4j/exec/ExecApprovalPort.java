@@ -5,17 +5,16 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * exec 需要的"问人"这一层：查一条持久放行、发起一次审批、记住"以后这个可执行文件都放行"。
+ * exec 需要的「问人」这一层：查一条持久放行、发起一次审批、记住「以后这个可执行文件都放行」。
  *
- * <p><b>为什么是一个端口而不是直接调审批服务</b>：审批设施住在 agent 模块（它要落库、要发卡片），
- * exec 在能力模块，依赖方向是 agent → capability，反过来引就是环。所以这里只留三个动作，
- * agent 侧实现它、把活转给 agent 侧的 {@code Approvals}。
+ * <p>为什么是端口而不是直接调审批服务：审批设施住在 agent 模块（它要落库、要发卡片），exec 在能力模块，
+ * 依赖方向是 agent → capability，反过来引就是环。所以这里只留三个动作，由 agent 侧实现并把活转给
+ * {@code Approvals}。
  *
- * <p><b>没有实现时用 {@link #denyAll()}</b>：需要人批的命令这一轮拿不到结论，于是按
- * {@code askFallback} 处置（默认拒）。这与审批那边"没有设施就没人能批"同一个取向——
- * "这个部署没开审批"的后果必须是卡住。
+ * <p>没有实现时用 {@link #denyAll()}：需要人批的命令这一轮拿不到结论，于是按 {@code askFallback} 处置
+ * （默认拒）。「这个部署没开审批」的后果必须是卡住。
  *
- * <p>每个动作都拿 {@link Request}：判定需要命令、目录与拆好的段，三者缺一样，"记住这条"就落不准。
+ * <p>每个动作都拿 {@link Request}：判定需要命令、目录与拆好的段，三者缺一样，「记住这条」就落不准。
  */
 public interface ExecApprovalPort {
 
@@ -29,16 +28,15 @@ public interface ExecApprovalPort {
     boolean alreadyApproved(List<String> segments);
 
     /**
-     * 拿这次调用的结论：{@link Decision#redeemed} 命中过就是放行，否则登记一条并回"还没有结论"。
+     * 拿这次调用的结论：{@link Decision#redeemed} 命中过就是放行，否则登记一条并回「还没有结论」。
      *
-     * <p><b>这一轮不原地等人</b>：审批靠在卡片或 HTTP 接口上点，没有"就地回答"的界面，所以
-     * 每一次询问都是"先登记、这一轮拿不到结论"，由 {@link Decision.Kind#UNDECIDED} 表达。
-     * 批准之后由审批服务在那段对话里开新一轮，模型重新调这个工具，那时批准命中，走的才是
-     * {@link Decision.Kind#ALLOW_ONCE}。
+     * <p>这一轮不原地等人：审批靠在卡片或 HTTP 接口上点，没有「就地回答」的界面，所以每一次询问都是「先登记、
+     * 这一轮拿不到结论」，由 {@link Decision.Kind#UNDECIDED} 表达。批准之后由审批服务在那段对话里开新一轮，
+     * 模型重新调这个工具，那时批准命中，走的是 {@link Decision.Kind#ALLOW_ONCE}。
      *
-     * <p>这是与 OpenClaw 的一处形态差异：它在前台命令上等 15 秒
-     * （{@code requestExecApprovalViaSocket}），因为它的操作者可能就坐在控制台前。我们的审批入口
+     * <p>与 OpenClaw 的一处形态差异：它在前台命令上等 15 秒，因为操作者可能就坐在控制台前；我们的审批入口
      * 天生是异步的，等 15 秒只会把一轮对话多挂 15 秒再走同一条异步路。
+     *
      * @return 结论；拿不到结论时是 {@link Decision.Kind#UNDECIDED}，由调用方按 {@code askFallback} 处置
      */
     Decision decide(Request request);
@@ -80,14 +78,14 @@ public interface ExecApprovalPort {
     /**
      * 一次审批的结论。
      *
-     * <p>带 {@link FrozenPlan} 而不是只带一个"批了"：批准的对象是那一条具体命令。执行前拿它和
-     * 现在要跑的那条逐字符比，不一致就是 <em>approval mismatch</em>——拒，而不是"差不多就跑"。
-     * 批准之后改了命令还能跑，等于批准的是"某个时间点的意图"，那正是这条机制要挡的。
+     * <p>带 {@link FrozenPlan} 而不是只带一个「批了」：批准的对象是那一条具体命令。执行前拿它和现在要跑的那条
+     * 逐字符比，不一致就是 <em>approval mismatch</em>——拒，而不是「差不多就跑」。批准之后改了命令还能跑，
+     * 等于批准的是「某个时间点的意图」，那正是这条机制要挡的。
      *
-     * @param kind       结论档位
-     * @param plan       冻结件；{@link Kind#DENY} 与 {@link Kind#UNDECIDED} 时为 {@code null}
+     * @param kind 结论档位
+     * @param plan 冻结件；{@link Kind#DENY} 与 {@link Kind#UNDECIDED} 时为 {@code null}
      * @param approvalId 登记上的审批编号；没登记上时为 {@code null}
-     * @param detail     给人看的一句话（卡片上、工具结果里都用它）
+     * @param detail 给人看的一句话（卡片上、工具结果里都用它）
      */
     record Decision(Kind kind, FrozenPlan plan, String approvalId, String detail) {
 
@@ -151,9 +149,8 @@ public interface ExecApprovalPort {
     /**
      * 没有审批设施时的那一档：查不到、问不到、记不下。
      *
-     * <p>{@link #decide} 返回 {@code UNDECIDED} 而不是直接 {@code DENY}：因为"没有设施"与
-     * "等人来不及"在语义上是同一件事（都拿不到人的结论），处置权在 {@code askFallback} 那一处。
-     * 默认值 {@code deny} 让结果仍是拒——忘配置的后果必须是卡住。
+     * <p>{@link #decide} 返回 {@code UNDECIDED} 而不是直接 {@code DENY}：没有设施与等人来不及在语义上是同一件
+     * 事（都拿不到人的结论），处置权在 {@code askFallback} 那一处。默认值 {@code deny} 让结果仍是拒。
      *
      * @return 一律没有结论的端口
      */

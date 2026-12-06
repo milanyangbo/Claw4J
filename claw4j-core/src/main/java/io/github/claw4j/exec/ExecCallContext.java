@@ -6,15 +6,15 @@ import io.github.claw4j.domain.principal.Principal;
 /**
  * 这一次工具调用是谁在问、属于哪一段对话：exec 需要它来落一条审批请求。
  *
- * <p>为什么要有它：exec 的判定发生在 {@code ExecBackend.run(ExecSpec)} 里，而那一刻手边只有命令、
- * 目录与超时。审批需要的是发起人（批给谁、不能自批）与来处（结论投回哪段对话），这些只在框架的
- * {@code ToolContext} 上。所以由 {@link ExecContextToolCallback} 在调用前后放进本类，端口读它。
+ * <p>exec 的判定发生在 {@code ExecBackend.run(ExecSpec)} 里，那一刻手边只有命令、目录与超时；审批需要的
+ * 是发起人（批给谁、不能自批）与来处（结论投回哪段对话），这些只在框架的 {@code ToolContext} 上。所以由
+ * {@link ExecContextToolCallback} 在调用前后放进本类，端口读它。
  *
- * <p>为什么是线程本地：工具回调与它委派的后端在同一次同步调用里跑，不存在换线程；而"每轮造一份后端"
- * 要求重建库的 {@code ShellTools}，我们改不了它。
+ * <p>线程本地是安全的：工具回调与它委派的后端在同一次同步调用里跑，不存在换线程；而「每轮造一份后端」要
+ * 求重建库的 {@code ShellTools}，我们改不了它。
  *
- * <p>取不到时不退回任何默认身份：没有身份的调用一律由端口拒绝。给一个默认值在这里是最危险的写法——
- * 它让"上下文没接上"表现成"某个人批过"，而那个人根本不存在。
+ * <p>取不到时不退回任何默认身份：没有身份的调用一律由端口拒绝。给默认值会让「上下文没接上」表现成
+ * 「某个人批过」，而那个人根本不存在。
  *
  * @param sessionKey 这一轮属于哪段对话，可以为 null
  * @param channel 卡片往哪个通道发，可以为 null
@@ -23,8 +23,8 @@ import io.github.claw4j.domain.principal.Principal;
  * @param elevation 这一段会话的提权档，null 按不提权
  * @param toolName 这一次调的是哪个工具，可以为 null：审批行记的是工具名，不该由端口写死
  * @param argsJson 模型给的参数原文，可以为 null；审批行要拿它与审批编号按参数指纹配对
- * @param approvedBy 这一次是替哪条批准执行的，可以为 null：框架执行那一趟带值，模型自己发起的调用
- *     永远是 null，端口据此判断要不要再问一次审批
+ * @param approvedBy 这一次是替哪条批准执行的，可以为 null：框架执行那一趟带值，模型自己发起的调用永远是
+ *     null，端口据此判断要不要再问一次审批
  */
 public record ExecCallContext(Principal principal, String sessionKey, String channel, String chatRef,
                               String executionId, Elevation elevation, String toolName, String argsJson,
@@ -41,12 +41,12 @@ public record ExecCallContext(Principal principal, String sessionKey, String cha
     /**
      * 只带身份与会话的那一版：单测与不关心工具名的调用方用，两个新字段留空。
      *
-     * @param principal  发起人，必填
+     * @param principal 发起人，必填
      * @param sessionKey 这一轮属于哪段对话，可以为 {@code null}
-     * @param channel    卡片往哪个通道发，可以为 {@code null}
-     * @param chatRef    通道内的会话地址，可以为 {@code null}
-     * @param executionId      这一轮是哪一轮，可以为 {@code null}
-     * @param elevation  这一段会话的提权档，{@code null} 按不提权
+     * @param channel 卡片往哪个通道发，可以为 {@code null}
+     * @param chatRef 通道内的会话地址，可以为 {@code null}
+     * @param executionId 这一轮是哪一轮，可以为 {@code null}
+     * @param elevation 这一段会话的提权档，{@code null} 按不提权
      */
     public ExecCallContext(Principal principal, String sessionKey, String channel, String chatRef,
                            String executionId, Elevation elevation) {
@@ -65,15 +65,15 @@ public record ExecCallContext(Principal principal, String sessionKey, String cha
     /**
      * 绑上，跑完还原成上一个值。
      *
-     * <p>还原而不是无条件 {@code remove()}：委派是同步的，子 Agent 的调用可能嵌套在同一线程上，
-     * 清空会让外层后续的调用变成"没有身份"。
+     * <p>还原而不是无条件 {@code remove()}：委派是同步的，子 Agent 的调用可能嵌套在同一线程上，清空会让外层
+     * 后续的调用变成「没有身份」。
      *
-     * <p>公开是因为它是这个类唯一的用法：工具回调那一层绑、端口那一层读。测试也要照这条路走——
-     * 直接 {@code set} 一个上下文再断言，验的就不是生产路径。
+     * <p>公开是因为它是这个类唯一的用法：工具回调那一层绑、端口那一层读。测试也要照这条路走——直接
+     * {@code set} 一个上下文再断言，验的就不是生产路径。
      *
      * @param context 这一次的上下文，可以为 {@code null}（这一次不绑）
-     * @param body    要跑的那段调用
-     * @param <T>     返回类型
+     * @param body 要跑的那段调用
+     * @param <T> 返回类型
      * @return body 的返回值
      */
     public static <T> T with(ExecCallContext context, java.util.function.Supplier<T> body) {
