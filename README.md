@@ -5,21 +5,89 @@
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.2-brightgreen.svg)
 ![Spring AI](https://img.shields.io/badge/Spring%20AI-2.1.0-brightgreen.svg)
 
-跑在 Spring AI 2.x 上的企业 Agent 骨架：把模型、IM 和内部系统接成一条能上生产的链路——对话收进来、
-能力接上去、工具清单卡在模型之前、每一步留下能查的痕迹。业务能力都是插件，仓库自带的销售工具只是示例。
+跑在 Spring AI 2.x 上的企业 Agent 骨架：把模型、IM 和内部系统接成一条能上生产的链路——对话收进来、能力接上去、工具清单卡在模型之前、每一步留下能查的痕迹。业务能力都是插件，仓库自带的销售工具只是示例。
 
-三条边界：不做登录体系（认证在网关，通道只负责"认出是谁"）；不自造插件机制（用 Boot 自动配置，
-一个 jar 就是插件，同进程可信代码）；核心不含业务。
+三条边界：不做登录体系（认证在网关，通道只负责"认出是谁"）；不自造插件机制（用 Boot 自动配置，一个 jar 就是插件，同进程可信代码）；核心不含业务。
 
-## 特性
+![Claw4J 分层架构](docs/diagrams/architecture.svg)
 
-- **五条通道，同一份逻辑** —— HTTP+SSE、飞书长连接、企业微信、钉钉、Slack；通道只做"收进来 → 认出是谁
-  → 发出去"，去重 / 认人 / 异步 / 回推只有一份
-- **四种能力来源，对模型是一回事** —— Java `@Tool`、MCP server（stdio / HTTP）、Skill（可带脚本）、子 Agent
-- **工具清单在模型之前** —— 按部署画像与 allow / deny 筛出这一轮能看见的工具；要人点头的命令执行前停下，
-  批了才跑，跑完留一条带审批编号的审计
-- **知识库检索带出处** —— 向量 + 全文混合检索，`qwen3-rerank` 重排，每段带「文档 + 第几段」
-- **一轮一个 trace** —— 配一个 OTLP 端点就导出整条链路，头属性与审计对得上
+一次请求从上往下走七步：
+
+1. **通道收下**：HTTP+SSE、飞书、企业微信、钉钉、Slack 各自把平台事件转成同一条入站消息。
+2. **接入内核**：认人、按 `event_id` 去重、认领（租约 5 分钟）、按车道排队（最多 60 秒）。同一条事件重推不会变成两条回答。
+3. **交给 `AgentPort`**：通道与编排之间只有这一个接口，换通道不碰 agent，反之亦然。
+4. **编排跑一轮**：Advisor 链从外到内，见下一节。
+5. **选模型**：按候选链挑一个，失败按类型决定换不换。
+6. **调工具或查知识库**：都发生在工具循环里；要人批的命令在这里停下等人。
+7. **回程**：回答沿原路发回通道，会话、审计、span 各落一份。
+
+左边那两条不是层，是横切：写库与调模型都要经过治理和观测。
+
+## 一轮里发生了什么
+
+九个 advisor 从外到内，顺序只有一份（`AdvisorOrder`），要改就改这一处。图里画的是主线那七个；记忆整理带外跑，会话记忆在工具循环里：
+
+| 序 | advisor | 做什么 | 挪了会怎样 |
+| --- | --- | --- | --- |
+| 1 | 拦截 | 命中就整轮拒答，连 token 都不花 | 排到记忆里层，历史里出现过一次的词会让这段对话再也问不动 |
+| 2 | 轮边界 | 开始前补没答完的工具调用，结束后判一次压缩 | 放进工具循环里，这两件事会被做很多次 |
+| 3 | 拼系统提示词 | 人设 + 口径 + 当前时间 | 排到缓存后面，哈希的是没拼完的提示词，权限隔离与过期判定同时失效 |
+| 4 | 长期记忆 | 把这个人那几份 Markdown 注进来 | — |
+| 5 | 记忆整理 | 带外跑，本轮不改任何东西 | — |
+| 6 | 出站脱敏 | 整通对话只做一次 | 放进循环里，每轮都做一次 |
+| 7 | 语义缓存 | 键是整份系统提示词的 SHA-256 | 排在拼提示词之前，等于没带权限 |
+| 8 | 工具循环 | 模型要工具就再走一遍链上后面的部分 | — |
+| 9 | 会话记忆 | 每轮各落一次：用户消息、工具调用、工具结果、回答 | 挪出循环，工具调用有、结果无，下一轮模型看不到自己刚才拿到了什么 |
+
+三处位置的代价值得记住：
+
+- **拦截必须在最外。** 命中时框架直接返回一句固定答复，这一轮连会话都不进；排到记忆里层的话，只要历史里有过某个词，之后每轮都被它拦下，用户看到的是"从某句话开始怎么问都不理我"。
+- **缓存必须在拼提示词之后。** 缓存键是系统提示词的哈希，权限指纹与日期都在里面；这两个少一个，guest 和 admin 问同一句话会互相命中。阈值 0.93，取"宁漏不误"：漏了只是没省到钱，误了会答错。
+- **会话记忆必须在工具循环里。** 它落的是"模型这一轮实际看到的东西"，所以写进库的必须就是发出去的：不能入库前打码、不能截断，否则框架认不出"库里最后 k 条 = 本次请求的前 k 条"，整段历史会被重复拼进提示词。要改内容只能在源头改——工具结果在出口抹凭据，回答在出站时脱敏。
+
+## 能力
+
+### 五条通道，一份逻辑
+
+HTTP+SSE、飞书长连接、企业微信、钉钉、Slack 各自适配，但只做"收进来 → 认出是谁 → 发出去"。去重、认人、异步、回推在 `core.channel.kernel` 里只有一份，加一条通道不用重写这些。
+
+通道凭据两两成对：飞书要 `APP_ID` + `SECRET`，企业微信要五个变量齐，钉钉的 `client-secret` 同时是验签密钥。少一个就不装配，不是半开着。
+
+### 工具：四种来源，一个形状
+
+Java `@Tool`、MCP server（stdio 或 HTTP）、Skill、子 Agent——对模型都是"工具名 + 参数 Schema"，编排层不出现"这是哪一层"的分支。
+
+模型能看见哪些由配置决定：先按画像（`minimal` / `messaging` / `coding` / `full`）框一层，再叠 `allow`（只能收窄）、`alsoAllow`（能放宽）、`deny`（最后生效）。**看不见的工具不在清单里**，模型不会先计划再撞墙，也不会说"我没有权限"——它根本不知道有这个东西。
+
+默认六个常驻（`Read` / `Grep` / `Glob` / `AskUserQuestionTool` / `TodoWrite` / `schedule_task`）加一个 `toolSearchTool`，其余要搜一次才拿得到。工具不超过 10 个时全塞，超过才换成渐进式披露；检索默认 hybrid（关键字 ∪ 向量按名次融合，读的是中文译文），不想带向量库就换 lucene。这一层是确定性指标：88 道题、58 个工具上 R@5 = 0.852（关键字与向量各半），绝对门 0.80。
+
+要人批的两类互相独立：命令（`exec.mode` 的 `security` 与 `ask` 两段，默认未命中白名单就问人），以及 `approval.required-tools` 点名的工具。批准按"工具名 + 参数指纹"兑现，模型改一个字就要重批。
+
+还有一道熔断：合计 150 次、单工具 40 次，到点抛异常把当前回答直接交回。不能把"超限"当工具结果喂回去——模型会再试一次，上限等于没设。
+
+### 知识库：每段带出处
+
+一个目录进来，切块按句子边界，只有长到 800 token 才硬切——按字数切会把"押金逾期按日万分之五计息"劈成两半。
+
+一次提问：向量与 BM25 各召回 25 条，合并去重，重排到 20 条，最后给模型 10 段。每段前面标「文档标题 › 章节路径」，回答里的引用因此追得到原文；同一种说法散在三份文档里时，几段的向量几乎一样，这一行也是唯一能分清谁是谁的东西。
+
+开了知识库就必须配目录，否则启动失败；索引重建期间请求等闸门，超时回 503，不拿旧索引去答。
+
+### 记忆：一段对话，和一个人
+
+两套东西寿命不同，混着看就会以为是"它忘事"。
+
+- **会话记忆**按「人 + 通道 + 对话」落库，是整条消息的流水。窗口 65536 token，用到一半（约 32k）就压，保留最近 20 条；压缩留结论、丢细节，所以"按签约主体算、不按开票主体"这类约定往往进不了摘要。压不成不影响这一轮：只记一次失败计数，照常回答。
+- **长期记忆**是磁盘上每人一个目录的 Markdown，模型自己挑事实写进去。`MEMORY.md` 每轮都进上下文，超过 200 行截断。
+- 被压掉的原话还能按字面翻回来（`recall_session`），一次最多 5 条、按关键词匹配；换个说法就找不到，这是它的边界。
+
+`recall_session` 的可见范围默认是 `all`，也就是能翻到别人的会话。多用户部署必须改成 `self`。
+
+### 可观测：一轮一个 trace
+
+一轮是一棵 span 树：`http post /api/chat` → `spring_ai chat_client` → 每个 advisor 一条 → 每调一次模型一组 `chat <模型>` → 每次工具一条 `execute_tool <工具>`。纯问答 13 条，带工具 25–32 条，判据是"那串 advisor 都在、模型与工具在对应位置"。
+
+trace 与日志走 OTLP 的 HTTP 口（4318）。trace 里那份提示词只有头尾、中间省略；要看全文去提示词存档。指标不走 OTLP，走 `/actuator/prometheus`（9090，只绑本机）——"链路能看到、指标看不到"多半是查错了端口。
 
 ## 快速开始
 
@@ -37,11 +105,9 @@ cp claw4j-app/src/main/resources/application-local.yml.example \
 java -jar claw4j-app/target/claw4j-app-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
 ```
 
-**起之前把用户名填进 `claw4j.channel.http.users`。** 模板里是空列表，空的意思是**谁都不能进**——
-不填这一步，第一次请求就是 401。
+**起之前把用户名填进 `claw4j.channel.http.users`。** 模板里是空列表，空的意思是**谁都不能进**——不填这一步，第一次请求就是 401。
 
-`local` profile 按 `compose.yaml` 拉起 Postgres(pgvector) 与 Redis Stack，退出时回收；compose 文件在
-仓库根，所以要在根目录启动。
+`local` profile 按 `compose.yaml` 拉起 Postgres(pgvector) 与 Redis Stack，退出时回收；compose 文件在仓库根，所以要在根目录启动。
 
 起来就问（`X-Claw4j-User` 必填且必须在上面那份名单里；`X-Claw4j-Chat-Id` 可选，缺省回落到用户名）：
 
@@ -52,17 +118,11 @@ curl -s -X POST http://localhost:8080/api/chat \
 # {"chatId":"http:ethan","text":"堆内存：已用 … / 上限 …；处理器 … 核；线程数 …；已运行 … 秒"}
 ```
 
-几个容易卡住的点：
+第一次跑最容易卡在三处：**401** 是这个人不在名单里（不是 key 错了）；**Redis 必须是 Stack**（带 RediSearch，普通 `redis` 建不出向量索引，语义缓存启动即失败）；**没有 key 应用起不来**，不降级。
 
-- **401 不是 key 配错了**：是这个人不在 `claw4j.channel.http.users` 里，或者没带 `X-Claw4j-User`。
-- 国内拉不到官方镜像：在 `.env` 里设 `CLAW4J_POSTGRES_IMAGE` / `CLAW4J_REDIS_IMAGE` 换镜像站。
-- Redis 必须是 **Stack**（带 RediSearch），普通 `redis` 建不出向量索引，语义缓存启动即失败。
-- 没有 key 应用**起不来**，不降级。
-- 健康检查在另一个端口：`curl -s localhost:9090/actuator/health`。
+健康检查在另一个端口：`curl -s localhost:9090/actuator/health`。国内拉不到官方镜像，在 `.env` 里设 `CLAW4J_POSTGRES_IMAGE` / `CLAW4J_REDIS_IMAGE` 换镜像站。起不来、或者跑起来之后行为不对，先翻 [README-QA.md](README-QA.md) 开头那张「按症状翻」的表。
 
-起不来、或者跑起来之后行为不对，先翻 [README-QA.md](README-QA.md) 开头那张「按症状翻」的表。
-
-## 使用
+## 接口与权限
 
 ### HTTP 接口
 
@@ -78,10 +138,7 @@ curl -s -X POST http://localhost:8080/api/chat \
 | `/api/approvals` | GET | 列出待批 |
 | `/api/approvals/{id}` | GET / POST | 读一条现在的样子 / 批或拒 |
 
-请求体 `{"text":"..."}`，可带 `notifyPolicy`（`done_only` 默认 / `silent` / `state_changes`，拼错是 400）。
-请求头 `X-Claw4j-User`（必填）、`X-Claw4j-Chat-Id`（可选）。错误码：`401` 认不出人、`400` 请求体不合法、
-`409` 这个会话已有一轮在跑、`503` 流式线程池已满；审批那两个接口另有 `403` 没资格批、`404` 编号不存在、
-`409` 这个按钮已不作数（过期、已被批过、不接受长期放行）。
+请求体 `{"text":"..."}`，可带 `notifyPolicy`（`done_only` 默认 / `silent` / `state_changes`，拼错是 400）。请求头 `X-Claw4j-User`（必填）、`X-Claw4j-Chat-Id`（可选）。错误码：`401` 认不出人、`400` 请求体不合法、`409` 这个会话已有一轮在跑、`503` 流式线程池已满；审批那两个接口另有 `403` 没资格批、`404` 编号不存在、`409` 这个按钮已不作数（过期、已被批过、不接受长期放行）。
 
 ```bash
 # 流式：客户端断开即中断背后的模型调用
@@ -91,63 +148,23 @@ curl -N -X POST http://localhost:8080/api/chat/stream \
 # event:chunk / data:该区间华东成交额是 128,400.00…… / event:done
 ```
 
-### 身份与权限
+### 四层准入
 
-四层，**没有角色请求头**——进来之后能做什么，全由配置决定。
+**没有角色请求头**——进来之后能做什么，全由配置决定。
 
-**① 谁能进来。** 认证在网关，这里只认 `X-Claw4j-User`，并要求它在通道白名单里
-（`claw4j.channel.http.users`，每个 IM 通道各一份）。空 = 谁都不能进，`["*"]` = 不设准入。
+**① 谁能进来。** 认证在网关，这里只认 `X-Claw4j-User`，并要求它在通道白名单里（`claw4j.channel.http.users`，每个 IM 通道各一份）。空 = 谁都不能进，`["*"]` = 不设准入。
 
-**② 他能看见哪些工具。** `claw4j.tools.profile` 选画像：
+**② 他能看见哪些工具。** 画像加三张名单，见上一节。收窄与放宽是两件事，`deny` 最后生效；还可以按模型（`byProvider`）与发送者（`toolsBySender`）继续往下减。
 
-| 画像 | 包含什么 |
-| --- | --- |
-| `minimal` | 地基：检索、问人、回忆会话、记计划、读自己的状态 |
-| `messaging`（默认） | 地基 + 外部工具；**碰不到机器**，没有 shell |
-| `coding` | 全部内置能力 + 外部工具 |
-| `full` | 不筛 |
+**③ 哪些要人批。** 命令与其它工具两类，互相独立。`exec.mode` 是预设，`security` 与 `ask` 是它的两段：默认 `ask`，白名单命中就跑、未命中问人；`ask: always` 每条都问；`full` 不判白名单也不批。白名单 `exec.allow` 按整条命令前缀匹配；批过"以后都放行"的进库，按命令段匹配。
 
-再叠三个列表：`allow`（只能在画像内收窄）、`alsoAllow`（显式放宽，能突破画像）、`deny`（最后生效，
-压过前两者）；还可以按模型（`byProvider`）与发送者（`toolsBySender`）继续往下减。**看不见的工具不在
-清单里**，模型不会"先计划再撞墙"，也不会说"我没有权限"。
-
-模型手上默认是六个**常驻工具**（`Read` / `Grep` / `Glob` / `AskUserQuestionTool` / `TodoWrite` /
-`schedule_task`，见 `claw4j.advisor.tool-search.pinned`）加一个 `toolSearchTool`，其余要搜一次才拿得到。
-搜得准不准由 `claw4j.advisor.tool-search.index` 决定（`hybrid` 默认，关键字 ∪ 向量按名次融合；`lucene`
-全文打分，中文按字切），两档都读中文译文。`hybrid` 要一份**工具专用**的向量库
-（`claw4j_tool.tool_index`）——不与知识库共用表，共用会让工具描述跟着知识库的召回进业务问答。纯向量
-就是 `hybrid` + `keyword-weight: 0`。档位只影响"搜到什么"，不放宽任何一层可见性。
-相似度算不出的确定性别交给它猜：`claw4j.advisor.tool-search.rules` 写明"命中这句正则就把这几个工具置顶"。
-检索层不判「这一轮该不该检索」——克制与否在模型（对应 BFCL 的 `irrelevance` 档）。
-
-**③ 哪些要人批。** 两类，互相独立：
-
-- **命令**：`claw4j.tools.exec.mode` 是预设，`security` 与 `ask` 是它的两段。默认 `ask`：白名单命中就跑，
-  未命中问人；`ask: always` 每条都问；`full` 不判白名单、也不批。白名单是 `claw4j.tools.exec.allow`
-  （整条命令前缀匹配）；批过"以后都放行"的进库，按命令段匹配。
-- **其它工具**：`claw4j.approval.required-tools` 按工具名，默认空。
-
-**④ 谁能批。** `claw4j.approval.approvers`：空 = 没人能批，请求会一路挂到过期；自己提的不能自己批；
-有效期 `claw4j.approval.ttl` 默认 10 分钟，过期不补点。入口有两个——通道里的卡片，或
-`POST /api/approvals/{id}`，两者走同一套资格判定。批了之后在**发起人那段对话**里接着做。"以后都放行"
-只对那一段命令生效，内联求值（`bash -c "…"`）与 heredoc 不接受持久放行。
-
-**多用户部署要改的两处：**
-
-- `claw4j.tools.sessions.visibility` 默认 `all`，也就是 `recall_session` 能翻到别人的会话；改成 `self`。
-  这是它的默认值，不是 bug。
-- 会话按「人 + 通道 + 对话」落库：换通道、换对话就是另一段记忆，会话 id 不随时间变。长度靠上下文压缩
-  （`claw4j.advisor.session.events-to-keep`），过期靠会话 TTL；没有"按天新开一段"这回事，`/new` 与
-  `/reset` 也不在命令表里。
+**④ 谁能批。** `approval.approvers`：空 = 没人能批，请求一路挂到过期；自己提的不能自己批；有效期默认 10 分钟，过期不补点。入口有两个——通道里的卡片，或 `POST /api/approvals/{id}`，两者走同一套资格判定。批了之后在**发起人那段对话**里接着做。"以后都放行"只对那一段命令生效，内联求值（`bash -c "…"`）与 heredoc 不接受持久放行。
 
 ## 扩展
 
-加一个能力或一条通道，都是自动配置或一段配置——**不改 Claw4J 的代码，也不在父 POM 里登记**。
-每一步怎么做、代码长什么样，见 **[`README-adding-capabilities.md`](README-adding-capabilities.md)**。
+加一个能力或一条通道，都是自动配置或一段配置——**不改 Claw4J 的代码，也不在父 POM 里登记**。每一步怎么做、代码长什么样，见 **[`README-adding-capabilities.md`](README-adding-capabilities.md)**。
 
-想先看它**串起来是什么样**（一段对话里七件事：计划、工具、技能、跑命令、审批、问人、记忆）：
-**[`README-demonstration.md`](README-demonstration.md)**。加完东西要逐条验：
-**[`README-testing-capabilities.md`](README-testing-capabilities.md)**。
+想先看它**串起来是什么样**（一段对话里七件事：计划、工具、技能、跑命令、审批、问人、记忆）：**[`README-demonstration.md`](README-demonstration.md)**。加完东西要逐条验：**[`README-testing-capabilities.md`](README-testing-capabilities.md)**。
 
 | 你要加的东西 | 写什么 | 例子 |
 | --- | --- | --- |
@@ -163,10 +180,9 @@ curl -N -X POST http://localhost:8080/api/chat/stream \
 | 定时任务 / 事件提醒 | 不用写代码；模型用 `schedule_task` 建，或 `intent` 按关键词提醒 | [10](README-adding-capabilities.md#10-定时任务与事件提醒默认就开) |
 | 长期记忆 | 一个目录，配 `claw4j.advisor.memory.directory`（每人一层子目录） | [11](README-adding-capabilities.md#11-长期记忆一个目录) |
 
-两种情况会**启动失败并点名**，不是默认放行：工具没声明档位；插件没在
-`META-INF/claw4j-plugin.properties` 里报它要的核心版本。
+两种情况会**启动失败并点名**，不是默认放行：工具没声明档位；插件没在 `META-INF/claw4j-plugin.properties` 里报它要的核心版本。
 
-## 配置
+## 部署
 
 凭据一律走环境变量（仓库根目录的 `.env` 已被忽略）。
 
@@ -184,28 +200,55 @@ curl -N -X POST http://localhost:8080/api/chat/stream \
 | `CLAW4J_OBSERVABILITY_ENABLED` / `OTLP_ENDPOINT` | 否 | trace 导出，两个都要；指标仍走 actuator |
 | `CLAW4J_CACHE_REDIS_URI` | 否 | 语义缓存地址，默认 `redis://127.0.0.1:6379` |
 
-`claw4j.*` 的每个键的默认值与注意事项都写在 `application.yml` 里。最常改的几个：`claw4j.tools.profile`、
-`claw4j.tools.exec.*`、`claw4j.approval.*`、`claw4j.channel.*.users`、`claw4j.guard.sensitive-words-file`
-（词表在 `examples/guard/sensitive-words.txt`，一行一个词）、`claw4j.rag.*`，以及四个目录
-`claw4j.{skills,subagents}.directory`、`claw4j.agent.directory`、`claw4j.rag.directory`。
+`claw4j.*` 每个键的默认值与注意事项都写在 `application.yml` 里。最常改的几个：`claw4j.tools.profile`、`claw4j.tools.exec.*`、`claw4j.approval.*`、`claw4j.channel.*.users`、`claw4j.guard.sensitive-words-file`（词表在 `examples/guard/sensitive-words.txt`，一行一个词）、`claw4j.rag.*`，以及四个目录 `claw4j.{skills,subagents}.directory`、`claw4j.agent.directory`、`claw4j.rag.directory`。
+
+**上生产必须改的两处，现在的默认值是给单人本地用的：**
+
+- `claw4j.tools.sessions.visibility` 默认 `all`，能翻到别人的会话；改成 `self`。
+- 私聊分段默认 `main`，同一个人的网页私聊与飞书私聊算同一段；多人可及的部署改成 `per-channel-peer`——装配层拿各通道用户名单的并集对照，多个人而这里还是 `main` 就拒绝启动。
+
+存储三件：**Postgres（带 pgvector）** 放会话、审计、审批、提示词存档；**Redis Stack** 放语义缓存（普通 `redis` 不行，要 RediSearch）；**磁盘**放记忆、技能、人设、子 Agent、知识库。迁移默认不自动跑，`V*__*.sql` 要手动执行；启动期只探表在不在，不替你建表。
+
+**多副本会丢掉一样东西**：会话串行是进程内的锁，用完即删，两个副本各持一把，同一段对话就能同时跑两条。要么做会话粘性，要么接受"并发偶发"靠压缩自愈；入站认领、去重、审计、额度、审批都在库里，多副本下是对的。
 
 ## 模块
 
 ```
-   channel ──► core ◄── agent        两条边互不依赖：换通道不用碰 agent，反之亦然
-                 ▲
-                 │
-                app                  唯一知道所有模块的地方：接线只发生在这一层
+claw4j-app
+├── claw4j-agent ──┬── claw4j-toolaccess
+│                  ├── claw4j-model
+│                  ├── claw4j-observability
+│                  └── claw4j-governance
+├── claw4j-rag
+├── claw4j-channel
+└── claw4j-example-sales
 ```
+
+除 `claw4j-eval` 外，上表每个模块都直接依赖 `claw4j-core`（零框架的那一个）。`claw4j-example-mcp-server` 与它们平级，同样只依赖 core。`claw4j-eval` 接在 `agent` / `rag` / `channel` 上，只为跑题集。
 
 | 模块 | 职责 |
 | --- | --- |
-| `claw4j-core` | 平台层：契约（`domain` / `channel` / `chunk`）+ 能力实现（`tool` / `exec` / `mcp` / `skill`）+ 启动环境（`launch`）。前三个包仍不碰框架，由 ArchUnit 守 |
-| `claw4j-agent` | ChatClient 装配、模型路由、Advisor 链、会话与缓存、审批；不认识任何通道，也不认识任何工具类 |
-| `claw4j-channel` | 入站出站适配，按平台分包 |
+| `claw4j-core` | 契约（`domain` / `channel` / `chunk`）+ 能力实现（`tool` / `exec` / `mcp` / `skill`）+ 启动环境。唯一零框架的模块，前三包由 ArchUnit 守 |
+| `claw4j-toolaccess` | 工具准入：画像、三张名单、检索索引、常驻名单。只依赖 core，不认识 agent |
+| `claw4j-model` | 模型目录、路由、失败分类、冷却与探测、用量计量 |
+| `claw4j-observability` | span、指标、日志、质量评分的落点。比 toolaccess 多一条边：要认 model 的缓存用量与角色 |
+| `claw4j-governance` | 审计流水、审批闸、额度、提示词存档 |
+| `claw4j-agent` | ChatClient 装配、Advisor 链、会话与压缩、子 Agent、定时任务、问人。不认识通道，也不认识任何工具类 |
+| `claw4j-channel` | 入站出站适配，按平台分包（http / feishu / wecom / dingtalk / slack） |
+| `claw4j-rag` | 切块、索引、混合检索、重排、引用 |
+| `claw4j-app` | 启动与装配，接线只发生在这里 |
+| `claw4j-eval` | 检索与知识库的评测：起整机跑题集，产出分数与基线 |
 | `claw4j-example-sales` | 示例插件：一个业务工具 + 四张业务表 + 种子数据 |
-| `claw4j-example-mcp-server` | 示例插件：`java -jar` 就能跑的 Java MCP server（Streamable HTTP，`/mcp`），不依赖 Claw4J 任何模块 |
-| `claw4j-app` | 启动与装配，唯一打 fat jar 的模块 |
+| `claw4j-example-mcp-server` | 示例插件：`java -jar` 就能跑的 Java MCP server（Streamable HTTP，`/mcp`） |
+
+## 文档
+
+| 想知道什么 | 看哪份 |
+| --- | --- |
+| 出问题了、上线前要评估 | [README-QA.md](README-QA.md)：八类问题，按域或按症状翻 |
+| 怎么加一个工具、通道、技能、知识库 | [README-adding-capabilities.md](README-adding-capabilities.md) |
+| 一段对话里七件事怎么串起来 | [README-demonstration.md](README-demonstration.md) |
+| 怎么逐条验证自己的部署 | [README-testing-capabilities.md](README-testing-capabilities.md) |
 
 ## License
 
