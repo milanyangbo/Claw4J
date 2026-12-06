@@ -42,7 +42,7 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 /**
- * 工具循环：按配置决定这一轮**给模型看多少**，看不见的那部分靠 {@code toolSearchTool} 找回来。
+ * 工具循环：按配置决定这一轮<b>给模型看多少</b>，看不见的那部分靠 {@code toolSearchTool} 找回来。
  *
  * <p>为什么继承 {@link ToolCallingAdvisor} 而不是框架的 {@code ToolSearchToolCallingAdvisor}：
  * 后者每轮把清单硬替换成「检索工具 + 从 {@code MessageType.TOOL} 里认出的工具」，没有常驻字段，
@@ -235,11 +235,11 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
     /**
      * 用户原话里提到的那几类事，把对应工具直接放进清单。
      *
-     * <p>为什么要这条：通用工具改成"检索才给"之后，模型**一次都不搜**——用户直接点名
+     * <p>为什么要这条：通用工具改成"检索才给"之后，模型<b>一次都不搜</b>——用户直接点名
      * "用 WebFetch 抓一下这个网址"，它答的是"我这边没有 WebFetch 这个工具"，检索次数 0。
      * 它一旦有"我上不了网"的先验，就不会去翻目录，所以需要一条不依赖它自觉的通路。
      *
-     * <p>判据取**用户原话**而不是模型的检索词：后者由模型改写，用户说"让我选"它可能写成
+     * <p>判据取<b>用户原话</b>而不是模型的检索词：后者由模型改写，用户说"让我选"它可能写成
      * {@code deployment environment release pipeline}。用户说了什么，是这一层唯一稳定的输入。
      *
      * @param text 本轮用户消息正文，可为 null
@@ -307,7 +307,7 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
     /**
      * 上游 advisor 注入的工具：每轮都要在，且不经过筛选（票 32）。
      *
-     * <p>为什么这一批不能靠检索拿回来：注入方（长期记忆）在自己的系统提示里**点了名**要求模型
+     * <p>为什么这一批不能靠检索拿回来：注入方（长期记忆）在自己的系统提示里<b>点了名</b>要求模型
      * 先调 {@code MemoryView}。模型看得见名字、清单里没有，伸手就是
      * {@code IllegalStateException: No ToolCallback found}——不是降级，是整轮 500。
      *

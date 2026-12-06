@@ -355,7 +355,7 @@ public class RagAutoConfiguration {
      * 改写保护层。两个正则都从配置来——代码里没有词表，因为"什么算数值、什么必须原样保留"在售后合同、
      * 医疗指南、英文手册里是三套答案。
      *
-     * <p>则在这里编译：语法错在启动时就抛，不会等到第一次提问才暴露。
+     * <p>正则在这里编译：语法错在启动时就抛，不会等到第一次提问才暴露。
      */
     @Bean
     @ConditionalOnMissingBean(RewriteGuard.class)
@@ -380,13 +380,13 @@ public class RagAutoConfiguration {
     }
 
     /**
-     * 检索改写器：框架的 {@code RewriteQueryTransformer} 加一层保护。没开就没有这颗 bean—— 与重排、
+     * 检索改写器：框架的 {@code RewriteQueryTransformer} 加一层保护。没开就没有这颗 bean——与重排、
      * 父块同一套写法（"不装"而不是"装了不调用"）。
      *
-     * <p>b>改写本身用框架的</b>：Spring AI 2.0.2 自带 {@code RewriteQueryTransformer}，
+     * <p><b>改写本身用框架的</b>：Spring AI 2.0.2 自带 {@code RewriteQueryTransformer}，
      * 提示词与目标检索系统都能换，输出为空时也已回落原 query。自己再拼 Prompt、
-     * 取 content 只是把它重写一遍。 本仓只补它没有的四件事：超时、跳过、校验、
-     * 输出清洗（见 {@link GuardedQueryRewriter}）， 以及两条正则从配置读（见 {@link PatternGuard}）。
+     * 取 content 只是把它重写一遍。本仓只补它没有的四件事：超时、跳过、校验、
+     * 输出清洗（见 {@link GuardedQueryRewriter}），以及两条正则从配置读（见 {@link PatternGuard}）。
      */
     @Bean
     @ConditionalOnProperty(value = "claw4j.rag.rewrite.enabled", havingValue = "true")
@@ -585,7 +585,7 @@ public class RagAutoConfiguration {
     /**
      * 同步到哪一步了。请求过滤器与健康检查都读它，所以它必须独立于同步任务存在。
      *
-     * <p>在知识库打开（{@code claw4j.rag.enabled=true}）时装配：没开就没有同步，
+     * <p>只在知识库打开（{@code claw4j.rag.enabled=true}）时装配：没开就没有同步，
      * 也就没有"未就绪"这回事，请求过滤器据"这个 bean 在不在"直接放行。
      */
     @Bean
@@ -597,7 +597,7 @@ public class RagAutoConfiguration {
     /**
      * 启动后：先建这一路要用的索引，再同步一次目录。
      *
-     * <p>引在这里建，是因为 {@code vector_store} 由框架建，迁移跑的时候它还不存在，所以 V5 只建扩展。
+     * <p>索引在这里建，是因为 {@code vector_store} 由框架建，迁移跑的时候它还不存在，所以 V5 只建扩展。
      */
     @Bean
     public ApplicationRunner knowledgeIndexRunner(KnowledgeIndexer indexer, JdbcTemplate jdbc,

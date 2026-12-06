@@ -18,7 +18,7 @@ import java.util.Map;
  * <p>半配（只填了 app-id、漏了 app-secret）以前是「{@code configured()} 为 false → 整块不装配」，
  * 启动日志里一句话都没有。那种状态最像接上了：进程在跑、端口在听，而机器人根本没连。
  *
- * <p>判据必须窄：{@code enabled=true} 且凭据**全空**是本地常态，那是「这个通道没开」，不是错。
+ * <p>判据必须窄：{@code enabled=true} 且凭据<b>全空</b>是本地常态，那是「这个通道没开」，不是错。
  * 只有「填了一部分又没填完」才是配置错误。
  */
 @Component

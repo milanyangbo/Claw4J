@@ -66,7 +66,7 @@ public class InboundDispatcher {
     /**
      * 认领多久没结算算超时。
      *
-     * <p>5 分钟，与 OpenClaw 的 five-minute per-chat queue limit 同量级
+     * <p>取 5 分钟，与 OpenClaw 的 five-minute per-chat queue limit 同量级
      * （{@code docs/channels/feishu/setup.md:47}）：比一次最慢的一轮长，又不至于让卡住的消息等太久。
      */
     static final Duration LEASE = Duration.ofMinutes(5);

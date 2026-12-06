@@ -172,13 +172,13 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
      * 工具类事件的来源键：{@code tool:<executionId>:<调用编号的哈希>}。
      *
      * <p>形状照 OpenClaw 的 {@code legacyAuditSourceId}（{@code src/audit/agent-event-audit.ts}）：
-     * 它是 {@code <executionId>:<sourceSequence>:<occurredAt>:<action>}——**不含工具名、不含参数**，
+     * 它是 {@code <executionId>:<sourceSequence>:<occurredAt>:<action>}——<b>不含工具名、不含参数</b>，
      * 唯一的成分是"哪一轮 + 流里的第几个事件 + 什么时候 + 什么动作"。两次不同的调用之所以分得开，
      * 靠的是事件流的序号与生产时刻。
      *
      * <p>我们没有那条事件流：审计是在工具回调里直接写的，没有稳定 seq，{@code occurredAt} 是
      * 写库那一刻（重投时不同，带上它反而会破坏去重）。所以把它的 {@code sourceSequence} 那一段
-     * 换成**这次调用的编号**——作用相同：同一次调用重投是同一个值，两次不同调用必然不同。
+     * 换成<b>这次调用的编号</b>——作用相同：同一次调用重投是同一个值，两次不同调用必然不同。
      *
      * <p>取不到编号时退回 {@code <工具>:<指纹>}：那时只能按"一类事"近似，代价是同参数两次合并成
      * 一行（票 02 的缺口，仍然记着）。

@@ -140,7 +140,7 @@ public record ObservabilityProperties(Boolean enabled,
      * 这一次调用花了多少钱（USD）。
      *
      * <p><b>没配价就没有</b>：{@link OptionalDouble#empty()} 表示「这个模型的单价不知道」，调用方据此
-     * **不写** {@code gen_ai.usage.cost}。不写 0，也不按别的模型的价估算——错的成本比没有成本更坏，
+     * <b>不写</b> {@code gen_ai.usage.cost}。不写 0，也不按别的模型的价估算——错的成本比没有成本更坏，
      * 后者一眼看得出缺，前者会被当成真的。
      *
      * <p>单价单位是 {@code $/1M tokens}，与各家定价页一致；这里除一次 1e6。
@@ -172,7 +172,7 @@ public record ObservabilityProperties(Boolean enabled,
     /**
      * 这个时刻该用哪个折扣因子（ADR-0047）。
      *
-     * <p>按配置顺序取**第一个**命中的窗口；都不命中就是 1.0（标价）。一律按 UTC 判断：
+     * <p>按配置顺序取<b>第一个</b>命中的窗口；都不命中就是 1.0（标价）。一律按 UTC 判断：
      * 供应商的峰谷表本来就是 UTC 的，按服务器时区判断会在换机器时静默错两个小时。
      *
      * <p>先按模型筛、再比时段：不带 {@code models} 的窗口对所有模型生效，带了就只对名单里的生效。
@@ -251,7 +251,7 @@ public record ObservabilityProperties(Boolean enabled,
     }
 
     /**
-     * OTel 事件的出口地址。**与 traces 分开配**：今天没有一个后端两样都收
+     * OTel 事件的出口地址。<b>与 traces 分开配</b>：今天没有一个后端两样都收
      * （Jaeger 的 {@code /v1/logs} 是 404，langfuse-lite 是 501，Langfuse 官方只收 traces），
      * 合成一条会让「事件发不出去」看起来像「trace 也断了」。
      *
@@ -419,7 +419,7 @@ public record ObservabilityProperties(Boolean enabled,
         /**
          * 归一：空串与没配一样。
          *
-         * <p>端点没写就给默认值，但**不会**因此变成「要导」——{@link #exporting()} 还要看开关和两个
+         * <p>端点没写就给默认值，但<b>不会</b>因此变成「要导」——{@link #exporting()} 还要看开关和两个
          * key。给默认值只是为了让错误信息里能写出「它本来会去哪儿」，比写一个空串有用。
          */
         public Langfuse {

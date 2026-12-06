@@ -654,7 +654,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      * <p>只发这两条，不发 Counter、不发成本：标准只定义了 operation 直方图，总量靠 {@code _sum}；
      * 而嵌入的单价还没进价格表——错峰窗口不区分模型，配上去夜里会按 DeepSeek 的半价算，那是错的数。
      *
-     * <p>取的是**这一次调用**的数：一次检索被 {@code BatchingEmbeddingModel} 拆成几次请求时，
+     * <p>取的是<b>这一次调用</b>的数：一次检索被 {@code BatchingEmbeddingModel} 拆成几次请求时，
      * 这里就有几条，加起来才是这次检索的总量。合并后的那个数这里看不到，是已知缺口。
      *
      * @param context 嵌入的观察上下文（响应里有 usage）
@@ -711,7 +711,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     /**
      * 记下这一条 generation 的 trace/span，供异步质量评估把分数挂回它。
      *
-     * <p>**不看 {@code langfuse} 开关**：质量评估与 Langfuse 出口是两件事，
+     * <p><b>不看 {@code langfuse} 开关</b>：质量评估与 Langfuse 出口是两件事，
      * 前者在只有通用 OTLP 出口时同样要能工作。没开观测时这个方法根本不会被调到
      * （handler 压根不存在），所以这里不需要再判开关。
      *

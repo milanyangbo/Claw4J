@@ -116,7 +116,7 @@ public class AgentAutoConfiguration {
     /**
      * 每轮拼系统提示词的 Advisor。
      *
-     * <p>是普通 Advisor bean，{@link #chatClient} 里那条 {@code ObjectProvider<Advisor>} 会自动收进去
+     * <p>它是普通 Advisor bean，{@link #chatClient} 里那条 {@code ObjectProvider<Advisor>} 会自动收进去
      * ，不需要在装配方法里点名。这正是 ADR-0007 说的「加一条能力只是加一个 bean」。
      */
     @Bean
@@ -136,7 +136,7 @@ public class AgentAutoConfiguration {
     /**
      * 工具执行变成会话事件（{@code tool.started} / {@code tool.finished}）。
      *
-     * <p>费的是 Spring AI 在 {@code DefaultToolCallingManager} 里自己开的那条 {@code spring.ai.tool}
+     * <p>读的是 Spring AI 在 {@code DefaultToolCallingManager} 里自己开的那条 {@code spring.ai.tool}
      * 观测，所以不包 {@code ToolCallback}、不碰工具执行；页面上那些"它在用什么"的卡片全靠它。
      */
     @Bean
@@ -154,7 +154,7 @@ public class AgentAutoConfiguration {
     /**
      * 等单例全部就绪再把 handler 挂到观测注册表上。
      *
-     * <p>b>不能</b>在 {@link #toolEventObservationHandler} 里直接挂：
+     * <p><b>不能</b>在 {@link #toolEventObservationHandler} 里直接挂：
      * 那样这个 bean 构造期就要 {@code ObservationRegistry}，而注册表自己也在建，
      * Spring 会判成循环依赖（app 模块 26 条上下文用例一起红过）。{@link SmartInitializingSingleton} 跑
      * 在单例都就绪之后，那时取是安全的。
@@ -182,7 +182,7 @@ public class AgentAutoConfiguration {
     /**
      * 这个部署的工具清单，以及它是按哪一档筛出来的。
      *
-     * <p>单提成 bean 而不是留在 {@code chatClient} 里的局部变量：第二个出口（暴露成 MCP server）
+     * <p>单独提成 bean 而不是留在 {@code chatClient} 里的局部变量：第二个出口（暴露成 MCP server）
      * 要看到同一份，两份各自收就等于各绕一遍档位与计量。
      */
     @Bean
@@ -249,7 +249,7 @@ public class AgentAutoConfiguration {
     /**
      * 提权状态：{@code /elevated} 改的那一份。
      *
-     * <p>存里、按会话键存、带有效期。不放库，是因为它是一段对话的临时状态—— 重启之后重新决定才是对的
+     * <p>放内存里、按会话键存、带有效期。不放库，是因为它是一段对话的临时状态——重启之后重新决定才是对的
      * （见 {@link Elevations} 的类注释）。
      */
     @Bean
@@ -313,7 +313,7 @@ public class AgentAutoConfiguration {
     /**
      * 工具检索用的索引：按 {@code claw4j.advisor.tool-search.index} 二选一。
      *
-     * <p>@code lucene} 是纯本地的词频打分，{@code hybrid} 再叠一路向量语义召回并按名次融合。
+     * <p>{@code lucene} 是纯本地的词频打分，{@code hybrid} 再叠一路向量语义召回并按名次融合。
      * 分组与计量在工厂里包好：分组必须贴在每个检索实现上、在融合之前，
      * 包在外面会让某一组先被别组顶掉名额。
      */
@@ -365,9 +365,9 @@ public class AgentAutoConfiguration {
     /**
      * 工具描述的翻译器：开关关着就返回那个什么都不做的。
      *
-     * <p>什么开中文化却没有 utility 链时**启动失败**而不是静默退回原文：
-     * 那与 {@code claw4j.rag.enabled} 同一条口径——"我明明配了"不该变成一个查不出来的谎。 反过来，
-     * 翻译**调用失败**只退原文（运行期的事，不拦启动）。
+     * <p>开了中文化却没有 utility 链时<b>启动失败</b>，不静默退回原文：与
+     * {@code claw4j.rag.enabled} 同一条口径——配了就该生效，退化成默认值之后从症状上看不出来。
+     * 反过来，翻译<b>调用失败</b>只退原文（运行期的事，不拦启动）。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -388,9 +388,8 @@ public class AgentAutoConfiguration {
     /**
      * 检索工具的画像：全部（{@link ToolTier#all()}）。
      *
-     * <p>必须在每个画像里都出现：清单里其余工具都要检索才看得见，把检索工具自己挡掉之后，
-     * 模型面前就是一个空清单，表现出来是「它什么都不肯做」。这也是 {@link ToolProfile#select} 那条 「
-     * 筛空即失败」兜住的情况——但能从源头避免就不该靠兜底。
+     * <p>它必须在每个画像里都出现：清单里其余工具都要检索才看得见，把检索工具自己挡掉之后，
+     * 模型面前就是一个空清单，表现出来是「它什么都不肯做」。这也是 {@link ToolProfile#select}「筛空即失败」兜住的情况；能从源头避免，就不该靠兜底。
      */
     @Bean
     public ToolTierRegistry toolSearchTierRegistry() {
@@ -400,7 +399,7 @@ public class AgentAutoConfiguration {
     /**
      * {@code intent} 工具的画像：全部。
      *
-     * <p>只读写自己那张表、只按调用者的身份，不碰业务数据，所以没有"哪档该看不见"的理由。 真要收，
+     * <p>它只读写自己那张表、只按调用者的身份，不碰业务数据，所以没有"哪档该看不见"的理由。真要收，
      * 用 {@code claw4j.tools.deny} 逐个部署收，而不是在这里分成几档。
      */
     @Bean
@@ -412,7 +411,7 @@ public class AgentAutoConfiguration {
     /**
      * 哪些工具要人先批（票 05、10）：名单来自 {@code claw4j.approval.required-tools}，默认空。
      *
-     * <p>在配置里而不是只靠模块自己注册 bean：MCP 工具是配置装进来的，
+     * <p>写在配置里而不是只靠模块自己注册 bean：MCP 工具是配置装进来的，
      * "这个要人批"也该能在同一个地方写。声明要审批的模块仍可覆盖这个 bean——{@code @ConditionalOnMiss
      * ingBean} 让"多装一个模块就起不来"这件事不发生。
      */

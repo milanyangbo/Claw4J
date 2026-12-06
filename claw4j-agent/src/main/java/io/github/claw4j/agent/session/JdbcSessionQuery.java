@@ -196,7 +196,7 @@ public final class JdbcSessionQuery implements SessionQuery {
      * <p>不用下标：列表按最后活动排序，聊一句就会重排，下标会把上一页的尾巴带到下一页。
      * 不用"只给 id"：那要去查 id 才能知道从哪开始，而这一页的排序键本来就在手里。
      *
-     * <p>会话 id 里本来就有冒号（{@code claw4j:user:...}），所以按**第一个**冒号切：
+     * <p>会话 id 里本来就有冒号（{@code claw4j:user:...}），所以按<b>第一个</b>冒号切：
      * 毫秒数里没有冒号，这样切永远不含糊。
      *
      */

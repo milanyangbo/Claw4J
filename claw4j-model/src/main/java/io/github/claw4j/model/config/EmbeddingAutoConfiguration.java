@@ -48,7 +48,7 @@ public class EmbeddingAutoConfiguration {
     /**
      * 向量模型。
      *
-     * <p>@code metadataMode} 必须显式给：Builder 上它没有默认值，不给就是 NPE，
+     * <p>{@code metadataMode} 必须显式给：Builder 上它没有默认值，不给就是 NPE，
      * 而那个 NPE 出现在第一次 {@code embed} 调用时，看起来像"通义挂了"。
      */
     @Bean

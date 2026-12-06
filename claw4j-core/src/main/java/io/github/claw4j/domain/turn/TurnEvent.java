@@ -14,7 +14,7 @@ import java.time.Instant;
  * @param seq 会话内自增，从 1 开始
  * @param text 正文：文本增量是那一块字，其它类型是给人看的一句话
  * @param executionId 这一轮的编号（ADR-0027）；通道给得出来就带上，收尾那条一定有
- * @param at 事件发生时刻；快照那条是这一轮**开始**的时刻，前端拿它算计时
+ * @param at 事件发生时刻；快照那条是这一轮<b>开始</b>的时刻，前端拿它算计时
  */
 public record TurnEvent(String chatId, long seq, String type, String text, String executionId, Instant at) {
 

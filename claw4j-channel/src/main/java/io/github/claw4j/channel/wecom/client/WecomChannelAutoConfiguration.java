@@ -99,7 +99,7 @@ public class WecomChannelAutoConfiguration {
         /**
          * 主动投递：结果回到企业微信那个成员（A05）。
          *
-         * <p>件写名字而不是类型：{@code @ConditionalOnMissingBean(OutboundDelivery.class)
+         * <p>条件写名字而不是类型：{@code @ConditionalOnMissingBean(OutboundDelivery.class)
          * } 会让后来的那个通道的投递永远注册不上，飞书与企微的 bean 类型相同。
          * 飞书那边（{@code feishuOutboundDelivery}）也是同一条，否则「在飞书问、
          * 企微收」 这条路上只会有其中一个实现存在，而哪一个取决于装配顺序。
@@ -114,7 +114,7 @@ public class WecomChannelAutoConfiguration {
          * 回调端点。它同时是入站编排的持有者：调度器在这里就地建，回执文案也在这里传进去 （见 {@link Wecom
          * Channel#RECEIPT_REPLY} 与 {@link InboundDispatcher} 的构造器）。
          *
-         * <p>道标识传的是 {@code wecom}：从这里问出去的每一件事都会把这个成员的会话登记成收件地址。
+         * <p>通道标识传的是 {@code wecom}：从这里问出去的每一件事都会把这个成员的会话登记成收件地址。
          * 少传不报错，只是「在企微开的头，别处做完之后这里什么也收不到」。
          */
         @Bean

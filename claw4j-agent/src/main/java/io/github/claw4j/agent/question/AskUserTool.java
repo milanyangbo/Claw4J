@@ -102,7 +102,7 @@ public final class AskUserTool {
              - Ask here when the answer decides your next step and it is not derivable from your tools,
                the documents you were given, or a stated default: for instance when a record you hold
                conflicts with what the other party claims and no rule says which side wins. Ask
-               **before** you write "needs confirmation / TBD / either way" into your reply, the file
+               <b>before</b> you write "needs confirmation / TBD / either way" into your reply, the file
                you deliver, or a ledger row: a question left in the answer is a decision silently skipped.
              - Do not ask what a tool call or a document can settle. Asking is not a substitute for looking.
              - If the answer comes back as no_answer, continue with your best judgment and say which way you went and why.

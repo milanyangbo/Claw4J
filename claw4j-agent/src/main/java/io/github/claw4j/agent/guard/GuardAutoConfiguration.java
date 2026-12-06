@@ -38,7 +38,7 @@ public class GuardAutoConfiguration {
     /**
      * 按配置装一个入站拦截器，词从文件读。
      *
-     * <p>@code properties.sensitiveWordsFile()} 在这里不会是 null：
+     * <p>{@code properties.sensitiveWordsFile()} 在这里不会是 null：
      * 这条装配本身就挂在 {@link SensitiveWordsConfigured} 上，路径没配时它不会跑。
      */
     @Bean

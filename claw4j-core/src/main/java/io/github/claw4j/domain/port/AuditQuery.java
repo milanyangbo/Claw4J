@@ -27,7 +27,7 @@ public interface AuditQuery {
      *
      * <p>有两组参数互斥（OpenClaw 的 {@code findAuditActivityFilterConflict}，
      * {@code audit-activity.ts:30-53}）：消息行没有会话键，运行/工具行没有方向与通道。组合错了
-     * 它**报错**而不是返回空页——空页在客户端看来是"这段时间没有审计"，而真相是"这两个参数不该一起用"。
+     * 它<b>报错</b>而不是返回空页——空页在客户端看来是"这段时间没有审计"，而真相是"这两个参数不该一起用"。
      * 判据在 {@link #conflict()}。
      *
      * @param kind {@code agent_run} / {@code tool_action} / {@code message}

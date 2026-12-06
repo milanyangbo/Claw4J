@@ -140,7 +140,7 @@ public class AgentToolsAutoConfiguration {
     /**
      * 只读三件套。
      *
-     * <p>{@code FileSystemTools} 导出的三个里只留 {@code Read}：这里放开的是"看"，不是"改"。
+     * <p>从 {@code FileSystemTools} 导出的三个里只留 {@code Read}：这里放开的是"看"，不是"改"。
      */
     @Bean
     public ToolCallbackProvider readFileTools(FileSystemTools files, GrepTool grep, GlobTool glob,
@@ -154,7 +154,7 @@ public class AgentToolsAutoConfiguration {
     /**
      * 写工具，默认不存在。
      *
-     * <p>关只有一个键（{@code write-enabled}），没有另外的 {@code enabled}：
+     * <p>开关只有一个键（{@code write-enabled}），没有另外的 {@code enabled}：
      * 两个开关管同一件事迟早出现"开了但没生效"要人猜。
      */
     @Bean

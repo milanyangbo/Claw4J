@@ -98,7 +98,7 @@ public class ObservabilityAutoConfiguration {
     /**
      * 真的往外导的那一半。一个出口都没配时这个 bean 不存在。
      *
-     * <p>b>两个出口是并列的</b>：{@code endpoint} 配了就往通用 OTLP（Jaeger / Collector）送一份，
+     * <p><b>两个出口是并列的</b>：{@code endpoint} 配了就往通用 OTLP（Jaeger / Collector）送一份，
      * {@code langfuse} 配齐了就往 Langfuse 再送一份。配哪个用哪个，
      * 都配就都送——各挂一个 {@link BatchSpanProcessor}，两条队列互不相干，
      * 一条的后端挂了另一条照常发。
@@ -140,7 +140,7 @@ public class ObservabilityAutoConfiguration {
     }
 
     /**
-     * 事件的出口。**只有配了 {@code logs-endpoint} 才建**：Jaeger 的 {@code /v1/logs} 是 404、
+     * 事件的出口。<b>只有配了 {@code logs-endpoint} 才建</b>：Jaeger 的 {@code /v1/logs} 是 404、
      * langfuse-lite 是 501、Langfuse 官方只收 traces，默认往那儿发等于每个部署白开一条队列，
      * 而队列满时的丢包日志看起来像「观测出问题了」。
      *
@@ -169,7 +169,7 @@ public class ObservabilityAutoConfiguration {
      * 质量评估。三个协作者都是可选的：判分模型（{@code utility} 角色）、异步执行器、分数去处。
      * 缺哪个就少一个能力，不启动失败——它是可观测性的旁路，不该成为起不来的原因。
      *
-     * <p>数去处在这里手工攒而不是靠容器收集：两个出口各有自己的配置条件（Langfuse 要 key 齐、
+     * <p>分数去处在这里手工攒而不是靠容器收集：两个出口各有自己的配置条件（Langfuse 要 key 齐、
      * 事件要 logs 地址），写成 {@code List<QualityScoreSink>} 注入就得再写两个 Condition 类，
      * 而这里两行 if 更直白，也不会多出「条件成立但 bean 不存在」的第二种失败方式。
      */
@@ -217,10 +217,10 @@ public class ObservabilityAutoConfiguration {
     /**
      * 把 Micrometer 的 observation 接到 OTel 上：ChatClient、每个 advisor、ChatModel、工具各一条。
      *
-     * <p>b>为什么是 BeanPostProcessor</b>：注册表（{@code ObservationRegistry}）由 Boot 建，
+     * <p><b>为什么是 BeanPostProcessor</b>：注册表（{@code ObservationRegistry}）由 Boot 建，
      * 任何拿它的组件都可能在构造期就用它——MCP 的启动握手就是典型，
      * 那条 {@code mcp connect} 发生在 {@code McpToolProvider} 的构造函数里。
-     * 挂在 {@code SmartInitializingSingleton} 上等于等全部单例建完， 那时握手早就跑完了，
+     * 挂在 {@code SmartInitializingSingleton} 上等于等全部单例建完，那时握手早就跑完了，
      * span 一条都不剩。BPP 在注册表被创建的那一刻进场，之后拿到的都是同一份已装好 handler 的对象——两
      * 头都不漏。
      */
@@ -333,7 +333,7 @@ public class ObservabilityAutoConfiguration {
      * reactor 链上的上下文传播（ADR-0044）：用官方的 {@code opentelemetry-reactor-3.1}，
      * 一行 {@code registerOnEachOperator()}，不自己装配 accessor。
      *
-     * <p>b>为什么需要它</b>：票 11 只做到「进线程池时设一次当前 span」，
+     * <p><b>为什么需要它</b>：票 11 只做到「进线程池时设一次当前 span」，
      * 链上再跨一次线程 （{@code publishOn} / {@code subscribeOn} / {@code flatMap}）就断。
      * 官方库接管的是 Reactor 的 {@code onEachOperator}，之后新建的 span 自动挂回发起方那条 trace。
      */
@@ -370,7 +370,7 @@ public class ObservabilityAutoConfiguration {
     /**
      * 把 {@code java.util.logging} 接到 SLF4J 上。
      *
-     * <p>为一件事：官方的 {@link LoggingSpanExporter} 走的是 JUL，不是 SLF4J。不接桥，
+     * <p>只为一件事：官方的 {@link LoggingSpanExporter} 走的是 JUL，不是 SLF4J。不接桥，
      * 它的输出由 JUL 自己的 {@code ConsoleHandler} 打到 stderr，格式是「日期 + 两行 + 信息:」，
      * 既没有本仓库的 {@code [traceId,spanId]} 前缀，也不受 logback 的级别与文件配置管。
      * 接上之后它就和别的日志一样了。

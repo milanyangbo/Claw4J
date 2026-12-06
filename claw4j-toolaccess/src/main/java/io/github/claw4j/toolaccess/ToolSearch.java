@@ -69,7 +69,7 @@ public final class ToolSearch {
      * <p>选 {@code hybrid} 而没有工具向量库时<b>在这里就失败</b>，不悄悄回落到 Lucene：回落之后
      * 日志上一切正常，而"我明明配了向量检索"这个判断会一直错下去，错到有人拿它做线上决定。
      *
-     * <p>中文化（{@code zh-description}）**两档都包在外面**：两翼读的是同一份中文译文
+     * <p>中文化（{@code zh-description}）<b>两档都包在外面</b>：两翼读的是同一份中文译文
      * （lucene 吃译文让 base 档从 0.000 到 0.900）。
      *
      * @param properties 检索配置，必填

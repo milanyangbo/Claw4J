@@ -56,7 +56,7 @@ public class SubagentAutoConfiguration {
      * 委派工具。目录不存在、里面没有 {@code *.md}、或某份定义写错，
      * 都在启动时炸 （{@link SubagentCatalog#load} 与 {@link SubagentDefinition#parse}）。
      *
-     * <p>具集用 {@code Supplier} 惰性取：本方法自己产出的就是一个 {@code ToolCallback} bean，
+     * <p>工具集用 {@code Supplier} 惰性取：本方法自己产出的就是一个 {@code ToolCallback} bean，
      * 装配期展开 {@code ObjectProvider<ToolCallback>} 会把正在创建的自己卷进去。
      * 展开发生在委派那一刻就没这个问题。
      */
@@ -274,7 +274,7 @@ public class SubagentAutoConfiguration {
     /**
      * 委派工具的画像：只有 {@code coding}。
      *
-     * <p>Agent 是<b>再开一个能动手的执行体</b>，与 OpenClaw 的 {@code subagents} 同一条：
+     * <p>子 Agent 是<b>再开一个能动手的执行体</b>，与 OpenClaw 的 {@code subagents} 同一条：
      * 那个工具只在 {@code coding} 里。子 Agent 拿的是父筛过的那份清单（所以不会越权），
      * 但"这个部署允不允许自己派活"与"派出去之后能做什么"是两件事——前者就是这里的画像。
      */

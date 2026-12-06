@@ -20,7 +20,7 @@ import java.util.Map;
  * 引用（{@code primary}、角色、白名单）写的就是这个 id，写错时能对着键集合报错。
  *
  * <p>一家要说清两件事：{@code api} 决定用哪个 Spring AI 适配器（{@code deepseek} /
- * {@code openai-completions}），{@code api-keys} 是凭据句柄。**加一家供应商只改配置**——
+ * {@code openai-completions}），{@code api-keys} 是凭据句柄。<b>加一家供应商只改配置</b>——
  * 这是本形状相对"每家一个 Java bean"的唯一实质收益。
  *
  * <p>凭据是句柄，不是值（P08）：yaml 里写 {@code api-keys: [secret:deepseek_api_key]}，

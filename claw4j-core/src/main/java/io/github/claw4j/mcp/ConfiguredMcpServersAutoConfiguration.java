@@ -52,7 +52,7 @@ public class ConfiguredMcpServersAutoConfiguration {
     /**
      * 画像：{@code {CODING, MESSAGING}} 并按外部工具登记，判据与 {@link LiveMcpTiers} 一致。
      *
-     * <p>必须是活视图：server 启动时可能连不上，重连之后它的工具才出现；拍快照会让那些工具在清单组装处
+     * <p>它必须是活视图：server 启动时可能连不上，重连之后它的工具才出现；拍快照会让那些工具在清单组装处
      * 查不到画像，整轮对话失败。
      */
     @Bean

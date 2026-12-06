@@ -12,7 +12,7 @@ import java.util.function.Supplier;
  * 库的后台任务表，外面包一层"把身份带进那个线程"。
  *
  * <p>库的后台任务在另一个线程上跑（{@code DefaultTaskRepository} 自己的线程池），而身份放在
- * {@link SubagentDelegation} 的 {@link ThreadLocal} 里——**换线程就没了**。没有这一层，
+ * {@link SubagentDelegation} 的 {@link ThreadLocal} 里——<b>换线程就没了</b>。没有这一层，
  * 后台派出去的子 Agent 会在执行器里被判成"没有携带身份"并拒绝，现象是"后台任务永远失败，
  * 同步的没问题"，而这条路径不常走，很容易一直没人发现。
  *

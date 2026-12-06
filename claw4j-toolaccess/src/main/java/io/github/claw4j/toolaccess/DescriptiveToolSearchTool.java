@@ -20,7 +20,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 检索工具：把命中项连同**一句话描述与参数签名**一起交回给模型（票 32）。
+ * 检索工具：把命中项连同<b>一句话描述与参数签名</b>一起交回给模型（票 32）。
  *
  * <p>为什么不用框架的 {@code ToolSearchTool}：它最后一行是 {@code map(tr -> tr.toolName())}，
  * 描述被主动丢掉，模型拿到的是一串光秃秃的名字——像 {@code WebFetch} / {@code Http} / {@code Fetch}

@@ -8,10 +8,10 @@ import io.opentelemetry.sdk.trace.ReadableSpan;
 import io.opentelemetry.sdk.trace.SpanProcessor;
 
 /**
- * 把会话与用户从 baggage 拷到**每一条** span 上（票 10）。
+ * 把会话与用户从 baggage 拷到<b>每一条</b> span 上（票 10）。
  *
  * <p>为什么要有这一层：OTel 的 session 语义约定要求 session id 出现在该 session 生命期内产生的
- * **所有** span 上，不是只在根上。而根 span 之外的层（advisor、模型、工具、RAG、MCP）彼此不知道
+ * <b>所有</b> span 上，不是只在根上。而根 span 之外的层（advisor、模型、工具、RAG、MCP）彼此不知道
  * 这一轮是谁在问——它们是 Spring AI 的 observation 产出的，我们不逐层手写。
  *
  * <p><b>为什么是 baggage 而不是 ThreadLocal</b>：ThreadLocal 在 reactor 与线程池上会丢，

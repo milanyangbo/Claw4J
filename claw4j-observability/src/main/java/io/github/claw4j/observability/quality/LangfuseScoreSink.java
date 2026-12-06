@@ -14,7 +14,7 @@ import java.util.Map;
  * 按仓库的四道筛够不上引依赖的线（非官方项目要 1000 星，500 以下只能当参考实现），
  * 而我们只需要一个 POST。用 classpath 上本来就有的 {@link RestClient}。
  *
- * <p>为什么分数挂在 {@code observationId} 上：语义约定要求分数指向**被评估的那次推理**
+ * <p>为什么分数挂在 {@code observationId} 上：语义约定要求分数指向<b>被评估的那次推理</b>
  * （"SHOULD be parented to GenAI operation span being evaluated"）。只挂 trace 的话，
  * 一轮里打了三次模型就分不清是给哪一次打的。
  *

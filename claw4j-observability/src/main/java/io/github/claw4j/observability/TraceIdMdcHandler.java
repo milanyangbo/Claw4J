@@ -10,14 +10,14 @@ import org.slf4j.MDC;
  * 把 traceId / spanId 放进日志的 MDC：一条请求打出来的每一行都带得上它。
  *
  * <p>为什么需要单独一层：{@code micrometer-tracing-bridge-otel} 只把 observation 接到 OTel 的
- * span 上，**不碰 MDC**（MDC 是日志侧的事，框架把它留给 {@code ScopeDecorator}，而
+ * span 上，<b>不碰 MDC</b>（MDC 是日志侧的事，框架把它留给 {@code ScopeDecorator}，而
  * {@code OtelCurrentTraceContext} 的构造器不接受装饰器）。这一步自己补，代价是一个 handler。
  *
  * <p>为什么不用「onStart 塞、onStop 删」：observation 是嵌套的，子 span 结束时父 span 的
  * traceId 还得在。所以进出都记原值——{@code onStart} 存一份旧的，{@code onStop} 原样放回去。
  * 只删不恢复的写法在深层嵌套里会让根 span 那段日志丢掉 traceId，而这种缺口看起来像「埋点没生效」。
  *
- * <p>注册在官方 handler **之后**：那时当前 span 才存在。{@code onStop} 是逆序，所以 MDC 在
+ * <p>注册在官方 handler <b>之后</b>：那时当前 span 才存在。{@code onStop} 是逆序，所以 MDC 在
  * span 结束前就恢复好了。
  */
 final class TraceIdMdcHandler implements ObservationHandler<Observation.Context> {

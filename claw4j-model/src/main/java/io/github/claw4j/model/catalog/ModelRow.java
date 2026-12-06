@@ -7,7 +7,7 @@ import java.util.Map;
  *
  * <p>照 OpenClaw 的目录行（`packages/model-catalog-core/src/model-catalog-types.ts:258-292`）。
  * 元数据为什么要跟着模型走、而不放在会话配置里：降级到备用模型之后，压缩阈值与"这次能塞多少"
- * 都应该按**当次回答的那个模型**算；放在会话配置里，换了模型也还是主模型那个数。
+ * 都应该按<b>当次回答的那个模型</b>算；放在会话配置里，换了模型也还是主模型那个数。
  *
  * <p>{@code context-window} 是总窗口，{@code context-tokens} 是"实际可用的提示容量"——
  * 有的供应商在总窗口里留了一段给输出。没写后者就取前者。

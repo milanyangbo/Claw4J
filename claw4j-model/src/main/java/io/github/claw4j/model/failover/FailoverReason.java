@@ -77,7 +77,7 @@ public enum FailoverReason {
             rate_limit, overloaded, unknown, empty_response, no_error_details, unclassified, timeout);
 
     /**
-     * 失败但**不应**把探测预算花光的原因：它们的共同点是"再探也是同一个答案"。
+     * 失败但<b>不应</b>把探测预算花光的原因：它们的共同点是"再探也是同一个答案"。
      *
      * <p>照 OpenClaw 的 {@code NON_TRANSIENT_KEEP_PROBE_REASONS}。
      */

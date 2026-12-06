@@ -98,7 +98,7 @@ public final class ToolDescriptionTranslator {
      *
      * <p>并发译：一个工具一次调用、互不依赖，串行的话三十个工具就是几十秒的首轮。
      * 失败各自退原文，一个工具译不出来不影响其它。
-     * @return 换过 summary 的清单；与输入等长、同序。不需要译时**返回原列表**，不做无谓复制。
+     * @return 换过 summary 的清单；与输入等长、同序。不需要译时<b>返回原列表</b>，不做无谓复制。
      */
     public List<ToolReference> translateReferences(List<ToolReference> references) {
         if (!this.config.enabled() || this.model == null || references.isEmpty()) {
@@ -213,7 +213,7 @@ public final class ToolDescriptionTranslator {
     /**
      * 剥掉模型抄回来的提示词脚手架。
      *
-     * <p>两种形态，都只在**开头**出现时才剥：
+     * <p>两种形态，都只在<b>开头</b>出现时才剥：
      * <ul>
      *   <li>{@code 工具名：Bash} 换行 {@code 描述：执行…} → 取「描述：」之后；</li>
      *   <li>{@code Bash：执行…} → 剥掉与工具名相同的前缀。</li>

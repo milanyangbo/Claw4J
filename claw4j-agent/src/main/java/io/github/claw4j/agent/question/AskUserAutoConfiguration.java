@@ -65,7 +65,7 @@ public class AskUserAutoConfiguration {
     /**
      * 工具本身。
      *
-     * <p>上会话事件流：有它页面才知道"有题待答"，不然只能定时来问（`question.pending`）。
+     * <p>带上会话事件流：有它页面才知道"有题待答"，不然只能定时来问（`question.pending`）。
      * 通道那边没有这条流时（headless、定时任务、只跑接口的部署）传 null，提问照旧。
      */
     @Bean
@@ -81,7 +81,7 @@ public class AskUserAutoConfiguration {
     /**
      * 画像：全部（{@link ToolTier#all()}）。
      *
-     * <p>问不碰文件、不碰表、不出网，只决定这一轮要不要停一下。任何画像里少掉它都是一个坏的部署：
+     * <p>只问、不碰文件、不碰表、不出网，只决定这一轮要不要停一下。任何画像里少掉它都是一个坏的部署：
      * 模型想确认一件事却问不出来，只能猜，而猜错比停下来问一句贵得多。
      */
     @Bean

@@ -7,7 +7,7 @@ package io.github.claw4j.observability.quality;
  * <p>拆成接口是为了让评估本身能脱离网络测：判得对不对与发得出去不发得出去是两件事，
  * 混在一个类里，测前者就得起一个 HTTP 服务。
  *
- * <p>实现必须**不抛异常**：评估是异步的，抛出来没有调用方接。吞掉之后各自记一条日志与计数。
+ * <p>实现必须<b>不抛异常</b>：评估是异步的，抛出来没有调用方接。吞掉之后各自记一条日志与计数。
  */
 public interface QualityScoreSink {
 

@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentMap;
  *
  * <p>为什么需要一个跨层的桶：Langfuse 的 {@code completion_start_time} 要写在 generation
  * （ChatModel 那条 span）上，而首块只有 {@code ChatClientAgentPort} 看得见，两边唯一的公共标识是
- * executionId。Reactor 的 Context 走不通——{@code contextWrite} 只对**上游**可见（实测：
+ * executionId。Reactor 的 Context 走不通——{@code contextWrite} 只对<b>上游</b>可见（实测：
  * 上游看到 {@code {k,k2}}，下游只看到自己的 {@code {k2}}），而业务侧在 ChatModel 的下游，
  * 读到的永远是 chat_client 那条 observation。
  *

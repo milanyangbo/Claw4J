@@ -66,7 +66,7 @@ public class CacheAutoConfiguration {
     /**
      * 框架的 Redis 实现，外面包一层只数命中与写入的壳（ADR-0071）。
      *
-     * <p>@code afterPropertiesSet} 必须手动调：{@code DefaultSemanticCache} 内部是 {@code new RedisVec
+     * <p>{@code afterPropertiesSet} 必须手动调：{@code DefaultSemanticCache} 内部是 {@code new RedisVec
      * torStore(...)}，而索引创建写在 {@code RedisVectorStore#afterPropertiesSet} 里，
      * Spring 生命周期管不到那个对象。不调就是"索引不存在"，第一次读写直接报错。
      */
@@ -87,7 +87,7 @@ public class CacheAutoConfiguration {
      * 框架的缓存 Advisor。注册成 bean 就会被 {@code AgentAutoConfiguration#chatClient} 的 {@code defau
      * ltAdvisors} 收走，调用方不需要知道有缓存这回事。
      *
-     * <p>rder 见 {@link AdvisorOrder#SEMANTIC_CACHE}：比记忆大、比工具循环与脱敏小。
+     * <p>order 见 {@link AdvisorOrder#SEMANTIC_CACHE}：比记忆大、比工具循环与脱敏小。
      */
     @Bean
     @ConditionalOnMissingBean(SemanticCacheAdvisor.class)

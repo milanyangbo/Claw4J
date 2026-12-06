@@ -14,7 +14,7 @@ import org.springframework.ai.tool.resolution.ToolCallbackResolver;
  * {@code Grep} 跳过点目录，直接发了一个 {@code Bash}——它并不在这轮的清单里。
  *
  * <p>为什么是占位而不是真工具：把名字解析成真工具等于绕过披露与准入闸（ADR-0039），
- * {@code Bash} 这类"对什么话题都能凑合"的工具会重新变成"随手能用"。所以这里只回一条**工具结果**：
+ * {@code Bash} 这类"对什么话题都能凑合"的工具会重新变成"随手能用"。所以这里只回一条<b>工具结果</b>：
  * 这个名字用不了、要就自己写 query 去检索一次。模型下一轮据此改道，协议也仍然合法
  * （assistant 的 {@code tool_calls} 与 tool 的响应一一对应）。
  *

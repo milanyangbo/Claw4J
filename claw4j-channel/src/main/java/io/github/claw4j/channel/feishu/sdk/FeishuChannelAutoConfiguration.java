@@ -55,7 +55,7 @@ public class FeishuChannelAutoConfiguration {
     /**
      * 认人：本通道的登记表加两个通道共用的授权表。
      *
-     * <p>色名对不上时它自己让启动失败，这里不加兜底——兜底等于把配置写错变成那群人没有权限。
+     * <p>角色名对不上时它自己让启动失败，这里不加兜底——兜底等于把配置写错变成那群人没有权限。
      * 放在 {@code ChannelConfiguration} 之外，因为它不需要凭据；
      * 放进去意味着没配凭据时写错的角色名一路无声，等凭据配好那天才发现。
      */
@@ -101,7 +101,7 @@ public class FeishuChannelAutoConfiguration {
         /**
          * 入站编排：先落库、再 ACK。
          *
-         * <p>@code store} 可以为空：没有 DataSource 的部署用内存实现，
+         * <p>{@code store} 可以为空：没有 DataSource 的部署用内存实现，
          * 行为与不落库时一致 （重启后没跑完的那条不会有人接着跑），并自己 WARN 一句。
          * 有库时它拿 {@code claw4j_channel.inbound_event}，重启不丢、同对话串行。
          */
@@ -125,7 +125,7 @@ public class FeishuChannelAutoConfiguration {
         /**
          * 主动投递：结果回到飞书那个会话（A05）。
          *
-         * <p>在凭据配齐时才有这个 bean（外层那条 {@code @Conditional}）。没有凭据就拿不到发送器，
+         * <p>只在凭据配齐时才有这个 bean（外层那条 {@code @Conditional}）。没有凭据就拿不到发送器，
          * 而「有一个什么都不做的 send」比「这个通道不支持推」难查得多。没有它时结果仍留在对话与审计里，
          * 只是没有人被主动通知。
          */
@@ -138,7 +138,7 @@ public class FeishuChannelAutoConfiguration {
         /**
          * 审批卡片（P03）：这个通道把一条待批请求画出来并推回会话的能力。
          *
-         * <p>册成 {@link ApprovalCards} 而不是只在通道内部用：Agent 侧的审批门按 {@code channel()
+         * <p>注册成 {@link ApprovalCards} 而不是只在通道内部用：Agent 侧的审批门按 {@code channel()
          * } 找实现，它与飞书没有编译期关系（ADR-0010）。
          */
         @Bean

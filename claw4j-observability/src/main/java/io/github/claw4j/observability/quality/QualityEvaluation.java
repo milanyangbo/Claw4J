@@ -27,7 +27,7 @@ import java.util.List;
  * <ul>
  *   <li>相关性用 {@link RelevancyEvaluator}，但换掉默认模板——它默认判的是「回答与 context 是否
  *       一致」，那是忠实度。只引 {@code {query}} 与 {@code {response}} 才是「答有没有回应问」。</li>
- *   <li>忠实度用 {@link FactCheckingEvaluator}。注意它的 {@code getScore()} **恒为 0**
+ *   <li>忠实度用 {@link FactCheckingEvaluator}。注意它的 {@code getScore()} <b>恒为 0</b>
  *       （源码就是 {@code new EvaluationResponse(passing, "", …)}），唯一真的是 {@code isPass}，
  *       所以分数从那个布尔映射，不读它的 score 字段。</li>
  * </ul>
@@ -43,7 +43,7 @@ public class QualityEvaluation {
     private static final Logger log = LoggerFactory.getLogger(QualityEvaluation.class);
 
     /**
-     * 相关性模板。**不引 {@code {context}}**：引了它就变成「答案与原文一致」，与忠实度判的是
+     * 相关性模板。<b>不引 {@code {context}}</b>：引了它就变成「答案与原文一致」，与忠实度判的是
      * 同一件事。评估器 render 时仍会传 context（它写死了三个键），多余参数被忽略。
      */
     private static final String RELEVANCE_PROMPT = """

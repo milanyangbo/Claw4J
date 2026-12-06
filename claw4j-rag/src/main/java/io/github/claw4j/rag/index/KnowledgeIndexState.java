@@ -9,7 +9,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * 知识库同步到哪一步了。**唯一的事实来源**：请求侧与健康检查都读它。
+ * 知识库同步到哪一步了。<b>唯一的事实来源</b>：请求侧与健康检查都读它。
  *
  * <p>为什么需要一个显式的状态对象，而不是"同步跑完了自然就绪"：同步被挪到后台之后，
  * "什么时候可以开始检索"这件事就没有别的地方可问了。三个读者各有各的问法——
@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * 而不是轮询。轮询要么浪费 CPU，要么每次请求定时睡一下——而 {@link CountDownLatch}
  * 正好是"睡到有人叫醒或超时"。
  *
- * <p>失败也走同一个闸门：{@code markFailed} 同样放行等待方，让它们**立刻**拿到 503，
+ * <p>失败也走同一个闸门：{@code markFailed} 同样放行等待方，让它们<b>立刻</b>拿到 503，
  * 而不是陪着一个已经死掉的同步干等满 30 秒。
  */
 public final class KnowledgeIndexState {

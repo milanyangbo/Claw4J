@@ -56,7 +56,7 @@ public class SlackChannelAutoConfiguration {
      * 认人：本通道的登记表加各通道共用的授权表。角色名对不上时它自己让启动失败，
      * 所以这里不加兜底——兜底等于把"配置写错了"变成"那群人没有权限"。
      *
-     * <p>在 {@code CallbackConfiguration} 之外：它不需要凭据， 而角色名写错在凭据配齐之前就该报出来。
+     * <p>在 {@code CallbackConfiguration} 之外：它不需要凭据，而角色名写错在凭据配齐之前就该报出来。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -105,7 +105,7 @@ public class SlackChannelAutoConfiguration {
         /**
          * 主动投递：结果回到那条会话（A05）。
          *
-         * <p>件写的是名字而不是类型：{@code @ConditionalOnMissingBean(OutboundDelivery.class)
+         * <p>条件写的是名字而不是类型：{@code @ConditionalOnMissingBean(OutboundDelivery.class)
          * } 会让后来的那个通道的投递永远注册不上——四个通道的 bean 类型相同。
          */
         @Bean
@@ -118,7 +118,7 @@ public class SlackChannelAutoConfiguration {
          * 事件端点。它同时是"入站编排"的持有者：调度器在这里就地建，并把回执文案给它 （见 {@link SlackChan
          * nel#RECEIPT_REPLY} 与 {@code InboundDispatcher} 的构造器）。
          *
-         * <p>道标识传的是 {@code slack}：从这里问出去的每一件事都会把"这条会话"登记成收件地址。
+         * <p>通道标识传的是 {@code slack}：从这里问出去的每一件事都会把"这条会话"登记成收件地址。
          * 少传它的后果不是报错，是"在 Slack 开的头，别处做完之后这里什么也收不到"。
          */
         @Bean

@@ -77,7 +77,7 @@ public class SessionMemoryConfiguration implements DisposableBean {
      *
      * <p>2.1 的会话行上没有 {@code user_id} 列了：归属改由 metadata + 一张
      * {@code ai_session_index} 承载，{@code findByMetadata(name, value)} 查的就是那张索引表。
-     * 键名自己定（不用框架的 {@code principal}），因为这里存的是**归属键**
+     * 键名自己定（不用框架的 {@code principal}），因为这里存的是<b>归属键</b>
      * （{@link SessionKeys#ownerOf}），它的含义比"用户名"宽：换角色/换权限时它会变，
      * 而 {@code principal} 容易被读成"这个人"。
      */
@@ -112,7 +112,7 @@ public class SessionMemoryConfiguration implements DisposableBean {
     /**
      * 会话服务。这一份顶掉 starter 自带的那份（靠类名排序先注册），
      * 只为把 schema 与别名的配置接到我们那个池上；行为是 {@link DefaultSessionService} 自己的，
-     * 不包任何降级： 存储不可用就是这一轮不可用——记忆与回答走同一条链，
+     * 不包任何降级：存储不可用就是这一轮不可用——记忆与回答走同一条链，
      * 假装"这一轮没有记忆"只会让排障从"库挂了"变成"机器人突然失忆"。
      */
     @Bean
@@ -129,9 +129,9 @@ public class SessionMemoryConfiguration implements DisposableBean {
 
     /**
      * 记忆 Advisor。它在容器的 Advisor 集合里，就会被 {@code AgentAutoConfiguration#chatClient} 的 {@c
-     * ode defaultAdvisors} 收走， 调用方不需要知道有记忆这回事。
+     * ode defaultAdvisors} 收走，调用方不需要知道有记忆这回事。
      *
-     * <p>.1 起它只做记忆：{@code before} 把历史拼进提示词，{@code after} 把这一轮的事件落库。
+     * <p>从 2.1 起它只做记忆：{@code before} 把历史拼进提示词，{@code after} 把这一轮的事件落库。
      * 压缩不再挂在这里，而是 {@link #sessionTurnAdvisor}（见那个方法的说明）。
      */
     @Bean
@@ -145,7 +145,7 @@ public class SessionMemoryConfiguration implements DisposableBean {
     /**
      * 轮次 Advisor（2.1 新增）：一轮的开始与收尾、没答完的工具调用怎么补，以及压缩。
      *
-     * <p>什么压缩搬到这里：2.1 把"记忆"与"轮次"拆成两个 advisor，
+     * <p>为什么压缩搬到这里：2.1 把"记忆"与"轮次"拆成两个 advisor，
      * {@code compactionTrigger} 只留在轮次那个上。
      * 这不是换个名字——轮次 advisor 知道"这一轮结束了没有"，压缩本来就该在那个时刻判；挂在记忆上时，
      * 它要么在工具循环中途压，要么靠"这一轮有没有工具调用"猜。
@@ -179,7 +179,7 @@ public class SessionMemoryConfiguration implements DisposableBean {
     /**
      * 侧边栏读侧：列表与逐轮都走框架那两个读入口，不新增存储。
      *
-     * <p>口在 core、实现在这里、入口在通道，与审计那条线同一个安排（ADR-0010）。
+     * <p>端口在 core、实现在这里、入口在通道，与审计那条线同一个安排（ADR-0010）。
      */
     @Bean
     @ConditionalOnMissingBean(SessionQuery.class)
@@ -235,7 +235,7 @@ public class SessionMemoryConfiguration implements DisposableBean {
      * 召回工具（M3-03）：在会话历史里按关键词回查，范围由 {@code claw4j.tools.sessions.visibility} 决
      * 定。
      *
-     * <p>册成 {@code ToolCallback} 就会被 {@code AgentAutoConfiguration#chatClient} 收进清单，
+     * <p>注册成 {@code ToolCallback} 就会被 {@code AgentAutoConfiguration#chatClient} 收进清单，
      * 调用方不需要知道有"回忆"这个能力。工具检索开着时它一样会先被索引。
      */
     @Bean

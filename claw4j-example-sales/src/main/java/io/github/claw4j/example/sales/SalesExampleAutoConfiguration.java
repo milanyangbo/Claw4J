@@ -56,9 +56,9 @@ public class SalesExampleAutoConfiguration {
      * 真实的数据源实现：只读事务加行上限。没有 {@code JdbcClient} 就不注册，
      * 让没配数据库表现为没有工具可调，而不是启动时炸在一个没人看得懂的地方。
      *
-     * <p>@code afterName} 是必须的：自动配置按类名排序，{@code io.github.claw4j.*} 排在 {@code org.spr
+     * <p>{@code afterName} 是必须的：自动配置按类名排序，{@code io.github.claw4j.*} 排在 {@code org.spr
      * ingframework.*} 前面，于是本类的条件会在 Boot 自己的 {@code JdbcClient} bean 注册之前求值，
-     * {@code @ConditionalOnBean(JdbcClient.class)} 永远为假，真实执行器永远不注册， 工具静默消失，
+     * {@code @ConditionalOnBean(JdbcClient.class)} 永远为假，真实执行器永远不注册，工具静默消失，
      * 排查时看到的是模型没有可用工具。
      */
     @Bean
@@ -74,7 +74,7 @@ public class SalesExampleAutoConfiguration {
      *
      * <p>写 {@code @ConditionalOnMissingBean(ToolCallbackProvider.class)}：
      * 那条条件会在容器里已有 provider 时让位，于是 MCP、别的插件一旦先注册，
-     * {@code querySales} 就静默消失， 模型手上没这个工具，于是它开始编答案。容器里本来就该有多个来源，
+     * {@code querySales} 就静默消失，模型手上没这个工具，于是它开始编答案。容器里本来就该有多个来源，
      * 让位等于随机少一种。
      */
     @Bean
@@ -96,7 +96,7 @@ public class SalesExampleAutoConfiguration {
     /**
      * 画像：{@code {CODING, MESSAGING}}，并按<b>外部工具</b>登记（ADR-0030 裁决一）。
      *
-     * <p>务工具与 OpenClaw 的 {@code bundle-mcp} 同等待遇：
+     * <p>业务工具与 OpenClaw 的 {@code bundle-mcp} 同等待遇：
      * {@code coding} 与 {@code messaging} 都含它、{@code minimal} 不含。
      * 查数既不是"碰机器"也不是"自主行动"，所以它不该被关在 coding 里；但它也不是地基，
      * 所以 minimal 看不见它。

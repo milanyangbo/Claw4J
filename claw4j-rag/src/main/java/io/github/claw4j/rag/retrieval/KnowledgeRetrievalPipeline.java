@@ -257,7 +257,7 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
     }
 
     /**
-     * 把 span 上已有的三个数字记成指标。**判定标准与 span 完全一致**：
+     * 把 span 上已有的三个数字记成指标。<b>判定标准与 span 完全一致</b>：
      * 空召回判的是<b>召回条数</b>（剔之前），不是候选池，也不是截断后的注入数——池里有八段但
      * top-k 截成 0 是配置问题；池里有八段、被重排阈值剔成 0 也是配置问题；两者都不是"没召回"，
      * 混进同一条计数会让最该告警的那个信号失真。

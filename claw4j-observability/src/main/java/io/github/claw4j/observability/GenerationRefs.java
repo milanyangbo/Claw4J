@@ -8,7 +8,7 @@ import java.util.concurrent.ConcurrentMap;
 /**
  * 一轮对话最终那次模型调用的 trace / span 标识，从写 span 的那一层传给异步评估。
  *
- * <p>为什么要跨层传：分数要挂到**被评估的那条 generation** 上（OTel 语义约定原话
+ * <p>为什么要跨层传：分数要挂到<b>被评估的那条 generation</b> 上（OTel 语义约定原话
  * "SHOULD be parented to GenAI operation span being evaluated"），而评估发生在回答之后、
  * 在另一个线程上，那时 span 早就结束了。唯一能对回去的是一对字符串。
  *
@@ -29,7 +29,7 @@ public final class GenerationRefs {
     }
 
     /**
-     * 记下这一次执行的 trace 与 generation span。同一次执行多个模型轮次时**后写覆盖**：
+     * 记下这一次执行的 trace 与 generation span。同一次执行多个模型轮次时<b>后写覆盖</b>：
      * 用户看到的是最后那一代的答案，评估的对象也是它。
      *
      * @param executionId 这一轮的编号；空则不记

@@ -45,7 +45,7 @@ public class RoutingModelConfiguration {
     /**
      * 按角色建链：main 一条，utility 按四态解析（explicit / disabled / auto / 继承）。
      *
-     * <p>条角色链独立排候选，但<b>共享</b>冷却、闸与探测：限流是供应商的事，不因为换了个角色就不算数。
+     * <p>每条角色链独立排候选，但<b>共享</b>冷却、闸与探测：限流是供应商的事，不因为换了个角色就不算数。
      */
     @Bean
     public ModelRoles modelRoles(ModelCatalog catalog,

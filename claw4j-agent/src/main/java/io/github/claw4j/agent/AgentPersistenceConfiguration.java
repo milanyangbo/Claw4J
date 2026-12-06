@@ -93,7 +93,7 @@ public class AgentPersistenceConfiguration {
     /**
      * 账号级 token 额度（ADR-0059）。
      *
-     * <p>在持久化这一侧是因为它要一张表——额度必须跨重启成立，内存计数一重启就清零，
+     * <p>落在持久化这一侧是因为它要一张表——额度必须跨重启成立，内存计数一重启就清零，
      * 而"上限"这个词要求它不会因为重启而回血。
      */
     @Bean
@@ -103,9 +103,9 @@ public class AgentPersistenceConfiguration {
     }
 
     /**
-     * 整份提示词的存档（ADR-0063）。**只在显式打开时存在**。
+     * 整份提示词的存档（ADR-0063）。<b>只在显式打开时存在</b>。
      *
-     * <p>着时这个 bean 不存在，观测那层取到 null，一次库都不碰——不像有些开关那样 "装了但不写"：
+     * <p>关着时这个 bean 不存在，观测那层取到 null，一次库都不碰——不像有些开关那样 "装了但不写"：
      * 那会让人以为打开了。
      */
     @Bean
@@ -118,7 +118,7 @@ public class AgentPersistenceConfiguration {
     /**
      * 审计账本（ADR-0027 决定二）：一行 = 一次动作的开始或结束，只存元数据。
      *
-     * <p>不跟着 run 存储一起装：run 只是一轮的句柄，审计要回答「谁在什么时候让谁做了什么」。
+     * <p>它不跟着 run 存储一起装：run 只是一轮的句柄，审计要回答「谁在什么时候让谁做了什么」。
      * 开关是 {@code claw4j.audit.enabled}，上限是 30 天 / 10 万行，
      * 不随 {@code claw4j.persistence.enabled} 一起消失。
      */
@@ -144,7 +144,7 @@ public class AgentPersistenceConfiguration {
     /**
      * 消息审计的假名密钥（ADR-0037 票 04）。
      *
-     * <p>独一个 bean 而不是藏进 {@link JdbcMessageAudit}：密钥的首次生成要写库，
+     * <p>单独一个 bean 而不是藏进 {@link JdbcMessageAudit}：密钥的首次生成要写库，
      * 而"取不到密钥" 与"消息审计没开"是两件事——分开之后，前者只让假名那一格空着，后者整行都不写。
      */
     @Bean
@@ -156,7 +156,7 @@ public class AgentPersistenceConfiguration {
     /**
      * 消息审计的落点（ADR-0037 票 04）。
      *
-     * <p>关是 {@code claw4j.audit.messages}，默认关：消息行带着"谁跟谁说了话"这种关系数据，
+     * <p>开关是 {@code claw4j.audit.messages}，默认关：消息行带着"谁跟谁说了话"这种关系数据，
      * 与 OpenClaw 的 {@code logging.audit.messages} 同默认 （{@code docs/gateway/protocol/ledgers.md:1
      * 17-118}）。
      */
@@ -171,7 +171,7 @@ public class AgentPersistenceConfiguration {
     /**
      * 审计的只读查询（ADR-0037 票 03）：按 seq 倒序、游标翻页、六个等值过滤。
      *
-     * <p>口在 domain（通道只依赖 core），实现在这里。缺席时读接口回 404——能力不在场， 与审批、目标、
+     * <p>接口在 domain（通道只依赖 core），实现在这里。缺席时读接口回 404——能力不在场，与审批、目标、
      * 投递同一个判断。
      */
     @Bean
@@ -183,7 +183,7 @@ public class AgentPersistenceConfiguration {
     /**
      * 审批与执行的交接（ADR-0037 票 05）：一条事实 = 某次执行依据了哪条批准。
      *
-     * <p>来这是 {@code ToolCallAudit} 里的一个进程内 Map，超 256 条整份清掉，重启即丢。
+     * <p>原来这是 {@code ToolCallAudit} 里的一个进程内 Map，超 256 条整份清掉，重启即丢。
      * 换成一张表之后，审计里的 {@code approval_id} 不再成批消失，重启也还对得上。
      */
     @Bean
@@ -197,7 +197,7 @@ public class AgentPersistenceConfiguration {
      *
      * <p>跟着这一层进出：没有 DataSource 就没有可写的表，入站退回内存实现 （{@code InboundDispatcher}
      * 拿不到这个 bean 时自己用内存那份并 WARN）。两条路共用同一份 {@code accept} 逻辑——端口只有一套
-     * 方法，调度层里没有 {@code if (jdbc) … else …}， 两套分支迟早会不一致。
+     * 方法，调度层里没有 {@code if (jdbc) … else …}，两套分支迟早会不一致。
      */
     @Bean
     @ConditionalOnMissingBean(InboundStore.class)
@@ -208,7 +208,7 @@ public class AgentPersistenceConfiguration {
     /**
      * 进度卡：每会话一行，整卡替换，清空保留墓碑。
      *
-     * <p>与会话存储同生共死：没有会话 id 就记不了卡，所以不需要单独的开关。
+     * <p>它与会话存储同生共死：没有会话 id 就记不了卡，所以不需要单独的开关。
      */
     @Bean
     @ConditionalOnMissingBean(io.github.claw4j.agent.progress.ProgressCards.class)
@@ -230,7 +230,7 @@ public class AgentPersistenceConfiguration {
     /**
      * {@code intent} 工具：模型自己建、查、撤。
      *
-     * <p>具名进工具清单，所以它也要有画像归属——见 {@code AgentAutoConfiguration} 的 {@code intentTie
+     * <p>它具名进工具清单，所以它也要有画像归属——见 {@code AgentAutoConfiguration} 的 {@code intentTie
      * rRegistry}。
      */
     @Bean
@@ -243,7 +243,7 @@ public class AgentPersistenceConfiguration {
     /**
      * 审批：请求、裁决、记录三层都在 {@link JdbcApprovals} 一处。
      *
-     * <p>原来分成四个 bean（审批门、账本、决定者、卡片门）加两个端口。合并的理由不是"少几个类"，
+     * <p>它原来分成四个 bean（审批门、账本、决定者、卡片门）加两个端口。合并的理由不是"少几个类"，
      * 是那四件共享同一张表和同一个"还挂着且没过期"的判据，拆开之后出现过"卡片推出去了但登记失败"、
      * "登记成功了但没人判能不能长期放行"这两类错，而它们都不报错。
      */
@@ -288,7 +288,7 @@ public class AgentPersistenceConfiguration {
     /**
      * exec 那一侧的审批端口：把"问人"交给审批与持久放行表。
      *
-     * <p>在这一层而不是能力层：审批要落库、要推卡片、要在结论之后回那段对话——三样都在 agent。
+     * <p>放在这一层而不是能力层：审批要落库、要推卡片、要在结论之后回那段对话——三样都在 agent。
      * 能力层只认 {@link ExecApprovalPort} 这个接口。
      */
     @Bean
@@ -303,7 +303,7 @@ public class AgentPersistenceConfiguration {
     /**
      * 结果投递与回收（A05）：登记收件地址、按通知策略推、按 id 被人查。
      *
-     * <p>送实现从容器里取，不在这一层写死：哪个通道能推是那个通道自己的事（HTTP 不能， 它靠轮询），
+     * <p>推送实现从容器里取，不在这一层写死：哪个通道能推是那个通道自己的事（HTTP 不能，它靠轮询），
      * 写死等于把「哪些通道支持推」这张表埋进 Agent 模块。
      */
     @Bean
@@ -329,9 +329,9 @@ public class AgentPersistenceConfiguration {
     /**
      * 到点就跑的那个扫描器（P04）。
      *
-     * <p>起来的那条腿同样从 {@link AgentPort} 里认，与审批续跑同一个理由：
+     * <p>跑起来的那条腿同样从 {@link AgentPort} 里认，与审批续跑同一个理由：
      * 那个实现就是 Agent 的门本身。拿不到时扫描器照常装配，
-     * 只是每一轮都记失败——那比静悄悄谁都不跑诚实， 三次之后任务会停用并通知它的主人。
+     * 只是每一轮都记失败——那比静悄悄谁都不跑诚实，三次之后任务会停用并通知它的主人。
      */
     @Bean
     @ConditionalOnMissingBean(ScheduleScanner.class)
@@ -352,7 +352,7 @@ public class AgentPersistenceConfiguration {
     /**
      * 「这条任务现在还跑得起来吗」（P05）：建任务时与每次到点前问的是同一个对象。
      *
-     * <p>据只剩一条——要人批的工具进不了定时任务（见 {@link ScheduleAuthorization} 的类注释）。
+     * <p>判据只剩一条——要人批的工具进不了定时任务（见 {@link ScheduleAuthorization} 的类注释）。
      * 名单来自 {@link ApprovalRequiredTools}，那是 ADR-0030 之后"哪些工具要人批"唯一的落点：
      * 业务权限登记表与角色表都下去了。
      */
@@ -366,9 +366,9 @@ public class AgentPersistenceConfiguration {
      * 定时任务的三个工具（P05）：{@code schedule_task} / {@code list_schedules} / {@code cancel_schedu
      * le}。
      *
-     * <p>着 {@code claw4j.schedule.enabled} 一起进退：关掉调度时这几个工具也不给。
+     * <p>跟着 {@code claw4j.schedule.enabled} 一起进退：关掉调度时这几个工具也不给。
      * 能建任务但没有东西会跑它，模型给出的「已经定好了」就是一句谎话。与计划工具同一个判断：
-     * 模型面前少一个工具， 比调了才发现白做好。
+     * 模型面前少一个工具，比调了才发现什么都没做要好。
      */
     @Bean
     @ConditionalOnMissingBean(ScheduleTools.class)
@@ -382,7 +382,7 @@ public class AgentPersistenceConfiguration {
     /**
      * 三个定时任务工具的画像：只有 {@code coding}。
      *
-     * <p>时任务是<b>自主行动</b>——到点没人在场，它替这个部署做一件事。
+     * <p>定时任务是<b>自主行动</b>——到点没人在场，它替这个部署做一件事。
      * OpenClaw 把 {@code cron} 只放进 {@code coding}，我们照抄。旧值 {@code MESSAGING} 会坏掉两件事：
      * 一是阶梯语义下它顺带进了 coding（看起来对，其实是巧合）；二是改成集合之后，
      * 客服型部署会拿到"到点自己干活" 的能力，而那正是 {@code messaging} 承诺不碰的东西。
@@ -397,7 +397,7 @@ public class AgentPersistenceConfiguration {
     /**
      * 启动期探一次表（ADR-0066 票 03）：要落库却落不进去，就别启动。
      *
-     * <p>在 {@code persistence.enabled=true} 之下（本类已经带那个条件）：
+     * <p>只在 {@code persistence.enabled=true} 之下（本类已经带那个条件）：
      * 关掉这一层的部署本来就不落库，也就不该因为没表起不来。
      */
     @Bean

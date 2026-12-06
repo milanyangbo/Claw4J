@@ -268,7 +268,7 @@ public final class SubagentRunner implements SubagentExecutor {
      * exec 要审批时找人批，都读这个键）。
      *
      * <p>编号与归属是票 08 补的：工具的审计事件从这两格取 {@code executionId} 与 {@code agentId}。
-     * 缺 {@code executionId} 的后果不是"记成父那一轮"，而是**账本直接跳过**（没有 run 的事件不属于任何一次
+     * 缺 {@code executionId} 的后果不是"记成父那一轮"，而是<b>账本直接跳过</b>（没有 run 的事件不属于任何一次
      * 运行，写完也查不回来）——这正是子链的调用以前一行审计都没有的原因。
      *
      * <p>会话键与 Advisor 那一侧同一个值：两处各算一遍的话，审批行上的来处与工具读到的会话
