@@ -3,7 +3,7 @@
 ![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
 ![JDK](https://img.shields.io/badge/JDK-21-blue.svg)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.2-brightgreen.svg)
-![Spring AI](https://img.shields.io/badge/Spring%20AI-2.0.2-brightgreen.svg)
+![Spring AI](https://img.shields.io/badge/Spring%20AI-2.1.0-brightgreen.svg)
 
 跑在 Spring AI 2.x 上的**企业 Agent 骨架**：把模型、IM 和内部系统接成一条能上生产的链路——
 对话收进来、能力接上去、工具清单卡在模型之前、每一步留下能查的痕迹。
@@ -69,13 +69,19 @@ curl -s -X POST http://localhost:8080/api/chat \
 
 | 接口 | 方法 | 说明 |
 | --- | --- | --- |
-| `/api/chat` | POST | 同步问答，返回 `{"chatId":"...","text":"..."}` |
-| `/api/chat/stream` | POST | 流式问答，SSE，事件名 `chunk` / `done` |
-| `/api/approvals/{id}` | GET | 读一条待批请求现在的样子 |
-| `/api/approvals/{id}` | POST | 批或拒：`{"approved":true}` / `{"approved":true,"always":true}` / `{"approved":false,"reason":"…"}` |
+| `/api/chat` | POST | 同步问答：连接挂起直到答完，返回 `{"chatId":"...","text":"..."}` |
+| `/api/chat/stream` | POST | 同步 + SSE，事件 `chunk` / `done` |
+| `/api/chat/send` | POST | 异步提交一轮，立刻回 202；这个会话已有轮在跑是 409，线程池满是 503 |
+| `/api/chat/events` | GET | SSE 看这一轮的过程与结果（页面走这条） |
+| `/api/chat/abort` | POST | 取消这一轮，204；没有活动轮是 404 |
+| `/api/chat/questions` | GET | 有没有在等答复的问题 |
+| `/api/chat/answer` | POST | 回答那个问题：204 收下；422 格式拆不开；409 没人在等 |
+| `/api/approvals` | GET | 列出待批 |
+| `/api/approvals/{id}` | GET / POST | 读一条现在的样子 / 批或拒 |
 
-请求体只有 `{"text":"..."}`；请求头两个：`X-Claw4j-User`（必填）、`X-Claw4j-Chat-Id`（可选）。
-错误码：`401` 认不出人、`400` 请求体不合法、`503` 流式线程池已满；审批那两个接口另有
+请求体是 `{"text":"..."}`，可带 `notifyPolicy`（`done_only` 默认 / `silent` / `state_changes`，拼错是 400）。
+请求头两个：`X-Claw4j-User`（必填）、`X-Claw4j-Chat-Id`（可选）。
+错误码：`401` 认不出人、`400` 请求体不合法、`409` 这个会话已有一轮在跑、`503` 流式线程池已满；审批那两个接口另有
 `403` 没资格批、`404` 编号不存在、`409` 这个按钮已经不作数（过期、已被批过、不接受长期放行）。
 
 ```bash
@@ -98,17 +104,17 @@ curl -N -X POST http://localhost:8080/api/chat/stream \
 | 画像 | 包含什么 |
 | --- | --- |
 | `minimal` | 地基：检索、问人、回忆会话、记计划、读自己的状态 |
-| `messaging` | 地基 + 外部工具；**碰不到机器**，没有 shell |
+| `messaging`（默认） | 地基 + 外部工具；**碰不到机器**，没有 shell |
 | `coding` | 全部内置能力 + 外部工具 |
-| `full`（默认） | 不筛 |
+| `full` | 不筛 |
 
 再叠三个列表：`allow`（**只能在画像内收窄**，写了画像里没有的工具不生效）、
 `alsoAllow`（**显式放宽**，能突破画像，比如 messaging 但放行 `Bash`）、`deny`（最后生效，压过前两者）。
 还可以按模型（`byProvider`）与发送者（`toolsBySender`）继续往下减。
 **看不见的工具不在清单里**，模型不会"先计划再撞墙"，也不会出现"我没有权限"这种话术。
 
-模型手上默认是两类：六个**常驻基座**（`Read` / `Grep` / `Glob` / `Bash` / `WebFetch` / `TodoWrite`，
-`claw4j.advisor.tool-search.pinned`）加一个 `toolSearchTool`；其余工具要搜一次才拿得到。搜得准不准由
+模型手上默认是两类：六个**常驻工具**（`Read` / `Grep` / `Glob` / `AskUserQuestionTool` / `TodoWrite` /
+`schedule_task`，`claw4j.advisor.tool-search.pinned`）加一个 `toolSearchTool`；其余工具要搜一次才拿得到。搜得准不准由
 `claw4j.advisor.tool-search.index` 决定：`hybrid`（默认，关键字 ∪ 向量按名次融合）、`lucene`（全文打分，
 中文按字切）。两档都读中文译文；`hybrid` 要一份**工具专用**的向量库（`claw4j_tool.tool_index`，
 由 `EmbeddingModel` 建）——它不注册成 bean，也不与知识库共用表，共用会让工具描述跟着知识库的召回
@@ -120,8 +126,9 @@ curl -N -X POST http://localhost:8080/api/chat/stream \
 
 **③ 哪些要人批。** 两类，互相独立：
 
-- **命令**：`claw4j.tools.exec.security` × `ask`。默认 `full` + `off`，一条都不问；
-  `security: allowlist` + `ask: on-miss` 只在白名单未命中时问；`ask: always` 每条都问。
+- **命令**：`claw4j.tools.exec.mode` 是预设，`security` 与 `ask` 是它的两段。
+  默认 `ask`：白名单命中就跑，未命中问人。`security: allowlist` + `ask: on-miss` 是同一个意思的拆写法；
+  `ask: always` 每条都问；`full` 不判白名单、也不批。
   白名单是 `claw4j.tools.exec.allow`（整条命令前缀匹配）；批过"以后都放行"的进库，按命令段匹配。
 - **其它工具**：`claw4j.approval.required-tools` 按工具名，默认空（随包工具一个都不声明）。
 
@@ -134,9 +141,9 @@ curl -N -X POST http://localhost:8080/api/chat/stream \
 
 - `claw4j.tools.sessions.visibility` 默认是 `all`，也就是 `recall_session` 能翻到别人的会话；
   改成 `self`。这是它的默认值，不是 bug。
-- 会话按「人 + 通道 + 对话 + 段」落库：同一个人换通道、换对话就是另一段记忆。
-  段**默认不会自己结束**（`claw4j.advisor.session.reset.mode: none`，靠上下文压缩管长度）；要按天或空闲切段，
-  配成 `daily-and-idle`（默认 4 点换天、空闲 120 分钟），切了之后记忆与额度从零开始。
+- 会话按「人 + 通道 + 对话」落库：同一个人换通道、换对话就是另一段记忆，会话 id 不随时间变。
+  长度靠上下文压缩管（`claw4j.advisor.session.events-to-keep`），过期靠会话 TTL 清；
+  没有"按天新开一段"这回事，`/new` 与 `/reset` 也不在命令表里。
 
 ## 扩展
 
@@ -176,7 +183,7 @@ curl -N -X POST http://localhost:8080/api/chat/stream \
 | `WECOM_*`（五个） | 否 | 企业微信自建应用，五个齐了才装配 |
 | `DINGTALK_CLIENT_ID` / `DINGTALK_CLIENT_SECRET` / `DINGTALK_ROBOT_CODE` | 否 | 钉钉机器人；client-secret 同时是验签密钥 |
 | `SLACK_SIGNING_SECRET` / `SLACK_BOT_TOKEN` | 否 | 前者只验签、后者只发消息，混了就是"回调全被拒"或"收得到发不出" |
-| `CLAW4J_TOOLS_PROFILE` | 否 | 工具画像，默认 `full`；多用户部署通常收到 `messaging` |
+| `CLAW4J_TOOLS_PROFILE` | 否 | 工具画像，默认 `messaging`；要跑命令或改文件的部署显式升到 `coding` / `full` |
 | `CLAW4J_SESSION_VISIBILITY` | 否 | `recall_session` 能翻到哪些会话，默认 `all`；多用户部署改成 `self` |
 | `CLAW4J_RAG_ENABLED` / `CLAW4J_RAG_DIRECTORY` | 否 | 打开知识库；开了就必须配目录，否则启动失败 |
 | `CLAW4J_OBSERVABILITY_ENABLED` / `OTLP_ENDPOINT` | 否 | trace 导出，两个都要；指标仍走 actuator |

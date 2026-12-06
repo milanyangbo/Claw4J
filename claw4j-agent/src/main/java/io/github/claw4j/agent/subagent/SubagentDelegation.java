@@ -15,8 +15,8 @@ import java.util.function.Supplier;
  * 委派这个动作对父 Agent 呈现为工具 {@code Task}：<b>形状与分派由库提供，这里只补它拿不到的那一样——身份。</b>
  *
  * <p>工具名、输入 schema（{@code TaskCall}）、描述模板、按 {@code subagent_type} 找定义、
- * 后台任务与 {@code TaskOutput} 都在 {@code spring-ai-agent-utils} 的 {@code TaskTool} 里
- * （用户 2026-11-19 裁决：用官方标准库）。这个类不是第二份实现，它只做一件事：
+ * 后台任务与 {@code TaskOutput} 都在 {@code spring-ai-agent-utils} 的 {@code TaskTool} 里。
+ * 这个类不是第二份实现，它只做一件事：
  *
  * <p><b>为什么需要这一层。</b>库的 {@code TaskFunction} 是 {@code Function<TaskCall, String>}，
  * 走 {@code FunctionToolCallback}——拿不到 {@code ToolContext}。而我们的身份（{@code Principal}）

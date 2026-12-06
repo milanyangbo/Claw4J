@@ -159,7 +159,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      * 观察本身**不会出错**，span 于是显示 OK（实测过）。失败只发生在这条回调里，只有它知道，
      * 所以由它记一笔、由这里在 span 结束前读出来。
      *
-     * <p><b>2026-12-01 起是 public</b>（ADR-0056）：写这一笔的 {@code MeteredToolCallback} 留在
+     * <p><b>它是 public</b>（ADR-0056）：写这一笔的 {@code MeteredToolCallback} 留在
      * `claw4j-agent`（它同时写审计），读它的 handler 搬到了本模块，两边不再同一个包。
      * 它因此是一条**跨模块的契约**：改这个键的名字，两个模块一起改，否则失败会静默变成 OK。
      */

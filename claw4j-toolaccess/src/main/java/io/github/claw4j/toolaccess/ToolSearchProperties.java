@@ -9,19 +9,16 @@ import java.util.Map;
 /**
  * 工具面：露多少给模型（{@link Mode}），以及看不见的那部分怎么找回来（{@link Index}）。
  *
- * <p>这两件事必须分开配，因为它们是两个维度：露出决定"模型知不知道有这类能力"，索引决定
- * "知道有、但找不到"时能不能救回来。合成一个开关的写法，最后总是靠"给某类工具写特例"来补，
- * 而那正是本配置要消掉的东西——这里没有任何具体工具名。
+ * <p>两件事分开配：露出决定"模型知不知道有这类能力"，索引决定"知道有、找不到"时能不能救回来。
+ * 合成一个开关就得靠"给某类工具写特例"来补，而这里没有任何具体工具名。
  *
- * <p><b>2026-11-26 起与 ADR-0021 原条目相反</b>：原条目写"行为不随工具数量变化"，理由是
- * "不想让部署规模决定语义"，代价估的是"工具少也得多花一轮检索"。实测（票 05）这一轮不是花在
- * 边缘场景，而是花在最常见的一类问法上——{@code examples 目录下有哪些 md} 这种话，模型 5/5
- * 都不去检索，直接答"我没有能列目录的工具"。所以改成按规模滑档，见 {@link Mode#AUTO}。
+ * <p>与 ADR-0021 原条目相反：按规模滑档（{@link Mode#AUTO}）。实测"行为不随工具数量变化"
+ * 会让最常见的问法也白花一轮——{@code examples 目录下有哪些 md} 这种话，模型 5/5 都不去检索。
  *
  * @param index       看不见的那部分用哪种索引找回来，见 {@link Index}；不写取 {@link Index#LUCENE}<br>
  *                    <b>库的默认与应用的不同</b>：库不替调用方决定依赖向量库，所以留 {@code lucene}；
  *                    {@code claw4j-app} 的 {@code application.yml} 配的是 {@code hybrid} +
- *                    {@code keyword-weight: 0.5}（2026-11-26 实测 R@5 0.880，唯一过线的一档）。
+ *                    {@code keyword-weight: 0.5}（实测 R@5 0.880）。
  * @param maxResults  一次检索最多返回几个候选工具（框架约定 1–10，默认 5）
  * @param lucene      {@code index=lucene} 那一档的参数
  * @param mode        工具面怎么露，见 {@link Mode}；不写取 {@link Mode#AUTO}
@@ -63,11 +60,9 @@ public record ToolSearchProperties(Index index, int maxResults, Lucene lucene, M
     /**
      * 看不见的那部分用哪种索引找回来，两档。
      *
-     * <p>2026-11-26 收成两档（票 21）：{@code regex}（自研中文二元组）与 {@code vector}（纯向量）
-     * 都删了。前者在实测里是最低的 0.360，而它的独特价值——"人写正则指定工具"——已经由
-     * {@link #rules()} 承接（规则是断言，比"扩词再排序"更直接）；后者与
-     * {@code hybrid} + {@code keyword-weight: 0} 功能等价（实测同为 0.820），
-     * 留两档入口让"纯向量"这件事少一个开关，也就少一处配置错误。
+     * <p>只有两档。{@code regex} 与 {@code vector} 都不在取值里：前者实测最低（0.360），
+     * 它要的"人写正则指定工具"交给 {@link #rules()}；后者等价于
+     * {@code hybrid} + {@code keyword-weight: 0}（同为 0.820），少一个入口就少一处配置错误。
      */
     public enum Index {
 
@@ -75,7 +70,7 @@ public record ToolSearchProperties(Index index, int maxResults, Lucene lucene, M
          * Lucene 全文检索：TF-IDF 打分，中文按字切分。
          *
          * <p>纯本地计算、不要向量库，是<b>库的默认档</b>：它让"不配任何东西"也有 0.820 的 R@5
-         * （2026-11-26，60 题）。它读的是译文（{@link ToolSearch#index} 里包了翻译层），
+         * （60 题）。它读的是译文（{@link ToolSearch#index} 里包了翻译层），
          * 否则中文问法只能撞上中文描述的那几个干扰项——那一版 base 档是 0.000。
          *
          * <p>它不进提示词，只影响"搜到什么"。
@@ -161,12 +156,10 @@ public record ToolSearchProperties(Index index, int maxResults, Lucene lucene, M
      * 基座那几个"根本找不到"，但长尾（MCP、技能、子 Agent、业务工具）还在检索里，词面撞不上就是撞不上。
      *
      * <p>为什么是运行时翻而不是人写映射表：{@code eval/tools/retrieval/gold.yaml} 里那一档「中文问英文描述」
-     * 的分数（票 09 基线：regex R@1 0.20、纯向量 0.60）说明了差多少；而人写的表跟着工具描述漂，
-     * 漂了还看不出来。
+     * 的分数（regex R@1 0.20、纯向量 0.60）说明了差多少；而人写的表跟着工具描述漂，漂了还看不出来。
      *
-     * <p><b>两档都喂译文</b>（票 21 起）：向量那一路靠它跨语言，Lucene 那一路靠它把中文 query 从
-     * "一个词都不重合"救回来（base 档 0.000 → 0.900）。2026-11-26 之前在自研二元组那一档上是反的
-     * ——描述变长、二元组碰撞变多，喂译文从 0.15 掉到 0.10；那一档已随 {@code index=regex} 退役。
+     * <p><b>两档都喂译文</b>：向量那一路靠它跨语言，Lucene 那一路靠它把中文 query 从
+     * "一个词都不重合"救回来（base 档 0.000 → 0.900）。
      *
      * @param enabled 要不要翻。默认关：它要在第一次拿到这份清单时花掉若干次 utility 调用
      * @param tools   只翻这些工具（名字来自 {@code @Tool(name=…)}）。空 = 自动判定：描述里汉字少于
@@ -208,7 +201,7 @@ public record ToolSearchProperties(Index index, int maxResults, Lucene lucene, M
          *
          * <p><b>不要给它加兼容构造器</b>：Spring Boot 绑 record 时只认唯一的那个构造器，
          * 多一个就绑不上，报的还是"这些配置项没有绑定"（{@code UnboundConfigurationPropertiesException}），
-         * 指向具体字段而不是构造器——2026-11-27 加字段时就踩过这一次。
+         * 指向具体字段而不是构造器——加字段时就踩过这一次。
          */
         public Rule {
             if (pattern == null || pattern.isBlank()) {

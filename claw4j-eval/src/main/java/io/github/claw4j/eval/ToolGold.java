@@ -13,10 +13,9 @@ import java.util.Set;
  * 合成一份会得到一个既绑句子又绑名字的记录，两种判据都不是它。
  *
  * <p><b>{@code goldTools} 不能为空</b>：每条题都必须指明期望翻到哪个（哪几个）工具。
- * 2026-11-26（票 22）之前空列表表示"不该检索"（"你好""谢谢"），那一档随
- * {@code ChitchatToolIndex} 一起撤了：判"这一轮该不该调工具"是模型的决策，归 BFCL 的
- * {@code irrelevance} 档。所以空列表现在只剩一个含义——这条题漏写了 gold，它会让分数虚高，
- * 当场拒掉。
+ * 空列表没有"不该检索"这个含义——那档随 {@code ChitchatToolIndex} 一起撤了：判"这一轮该不该
+ * 调工具"是模型的决策，归 BFCL 的 {@code irrelevance} 档。所以空列表只剩一个含义——
+ * 这条题漏写了 gold，它会让分数虚高，当场拒掉。
  *
  * @param id         kebab-case，报告与报错靠它定位
  * @param question   问给检索器的那句话（用户真的会这么说，不点工具名）

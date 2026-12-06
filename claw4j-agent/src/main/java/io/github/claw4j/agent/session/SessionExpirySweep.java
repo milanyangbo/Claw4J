@@ -11,9 +11,8 @@ import java.util.Objects;
 /**
  * 过期会话清理：只负责"什么时候跑"，判据在框架那一侧。
  *
- * <p>2026-11-25 之前这里有一套自己的判据（{@code SessionMaintenance}：看"最后一次事件"而不是
- * {@code expires_at}）。那一层随会话身份层一起下线，现在调
- * {@link SessionService#deleteExpiredSessions(Instant)}，删的是 {@code expires_at} 已过的行。
+ * <p>判据只有 {@code expires_at}：调 {@link SessionService#deleteExpiredSessions(Instant)}，
+ * 删已过期的行。这里不另算"多久没动静"——两套判据并存，口径迟早对不上。
  *
  * <p>代价写在明处：{@code expires_at} 在建行时写死、不随活动刷新，所以一条天天在用的会话
  * 也会在第 N 天被删（ADR-0026 修订、ADR-0029 修订都记了这条）。要修得让框架在写事件时刷新它，

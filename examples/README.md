@@ -71,7 +71,7 @@ java -jar claw4j-app/target/claw4j-app-0.1.0-SNAPSHOT.jar \
 ```
 
 三个技能带着脚本：`weather-forecast`（查天气）、`summarize`（摘要）、`xurl`（包 `xurl` CLI）。
-**它们不是工具**——2026-11-18 起按 OpenClaw 的形态，技能是"目录 + `SKILL.md` + 支撑文件"，
+**它们不是工具**——按 OpenClaw 的形态，技能是"目录 + `SKILL.md` + 支撑文件"，
 本身不被执行，脚本由模型用 `Bash` 去跑（正文写清怎么跑、路径由 `{baseDir}` 给出）。
 没有 `run_script` 这类"按名字执行脚本"的工具。
 
@@ -90,9 +90,8 @@ java -jar claw4j-app/target/claw4j-app-0.1.0-SNAPSHOT.jar --spring.profiles.acti
 ```
 
 三个 server 各一段 YAML，写在 `application-local.yml` 里（随仓库的是模板
-`application-local.yml.example`）。**这里没有对应的 Java 类**——曾经有一个 `McpDemoConfiguration`，
-它干的事只是拼三个绝对路径，而"相对路径按当前工作目录解析"本来就成立，
-所以那份配置自己就够，类被删掉了；那份配置也不该单独开一个 `mcp-demo` profile，
+`application-local.yml.example`）。**这里没有对应的 Java 类**：拼三个绝对路径这件事，
+"相对路径按当前工作目录解析"本来就成立，配置自己就够。也不单独开一个 `mcp-demo` profile——
 "接哪几个 server"是这台机器的事，跟 local 的其余内容同一个归属。
 
 Java 这边起的是**真的子进程**，用它的 stdin/stdout 说 MCP——不是进程内的替身。

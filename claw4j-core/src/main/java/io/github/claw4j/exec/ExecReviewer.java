@@ -13,7 +13,7 @@ import java.util.Set;
  * 这条是它的原话：*Auto mode must never become a static allowlist*。
  *
  * <p><b>当前没有实现，默认实现恒 {@link Decision#FALLBACK}</b>，所以 {@code AUTO} 与 {@code ASK}
- * 行为完全一致（用户 2026-11-17 裁决：先不做，留扩展）。将来接模型只替换实现，不动枚举、配置和
+ * 行为完全一致（先不做，留扩展）。将来接模型只替换实现，不动枚举、配置和
  * 调用点。
  */
 public interface ExecReviewer {

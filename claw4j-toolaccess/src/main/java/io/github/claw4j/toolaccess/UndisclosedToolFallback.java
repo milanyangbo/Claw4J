@@ -6,7 +6,7 @@ import org.springframework.ai.tool.metadata.ToolMetadata;
 import org.springframework.ai.tool.resolution.ToolCallbackResolver;
 
 /**
- * 模型点名了一个「这一轮没披露」的工具时的占位回调（2026-11-28）。
+ * 模型点名了一个「这一轮没披露」的工具时的占位回调。
  *
  * <p>为什么需要：{@code DefaultToolCallingManager} 在请求的 callbacks 里找不到这个名字就
  * {@code throw new IllegalStateException("No ToolCallback found for tool name: …")}，

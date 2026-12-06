@@ -19,7 +19,7 @@ import java.util.Set;
  * {@code /workspace}，文件工具看到的是宿主上的那个目录。模型在一条命令里刚用过
  * {@code /workspace/demo/x.csv}，下一句就会把同一个前缀写进 {@code Write} 的 {@code filePath}——
  * 文件工具按宿主解析，那是一个不存在的绝对路径，回它一句 {@code Path is outside the allowed
- * directories}，它换个写法再试一次，还是错的（2026-12-05 实测：两次 {@code Write} 都被拒，
+ * directories}，它换个写法再试一次，还是错的（实测：两次 {@code Write} 都被拒，
  * 随后它改去重跑脚本，"写说明"这一步整段消失）。
  *
  * <p><b>为什么是剥前缀而不是加允许目录。</b>把 {@code /workspace} 加进允许目录，等于让宿主上真有一个

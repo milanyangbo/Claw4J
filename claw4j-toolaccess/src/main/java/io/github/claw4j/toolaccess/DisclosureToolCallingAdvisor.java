@@ -180,9 +180,9 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
         if (revealAll) {
             return request;
         }
-        // 2026-11-28 起不再往 system 末尾拼"这个目录有哪些工具"的清单：那是部署快照（66 个就四百字，
-        // 接一批 MCP 就上千），而且把"存在"和"现在能调"混成一句——模型照着它点名一个没披露的工具，
-        // 执行层只会抛异常。实测关掉之后，天气与区间成交额两句都在第一步自己发起了检索。
+        // 不往 system 末尾拼"这个目录有哪些工具"的清单：那是部署快照（66 个就四百字，接一批 MCP
+        // 就上千），而且把"存在"和"现在能调"混成一句——模型照着它点名一个没披露的工具，执行层
+        // 只会抛异常。不拼之后，天气与区间成交额那两句都在第一步自己发起了检索。
         String suffix = this.systemMessageSuffix;
         return request.mutate()
                 .prompt(request.prompt()
@@ -261,15 +261,14 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
     }
 
     /**
-     * 用户原话里提到的那几类事，把对应工具直接放进清单（票 34）。
+     * 用户原话里提到的那几类事，把对应工具直接放进清单。
      *
-     * <p>为什么要这条：把通用工具移出常驻、改成"检索才给"之后，模型**一次都不搜**——2026-11-27 的
-     * 两条探针里，用户直接点名"用 WebFetch 抓一下这个网址"，它答的是"我这边没有 WebFetch 这个工具"，
-     * 检索次数 0。它一旦有"我上不了网"的先验，就不会去翻目录。所以需要一条不依赖它自觉的通路。
+     * <p>为什么要这条：通用工具改成"检索才给"之后，模型**一次都不搜**——用户直接点名
+     * "用 WebFetch 抓一下这个网址"，它答的是"我这边没有 WebFetch 这个工具"，检索次数 0。
+     * 它一旦有"我上不了网"的先验，就不会去翻目录，所以需要一条不依赖它自觉的通路。
      *
-     * <p>判据取**用户原话**而不是模型的检索词，是因为后者由模型改写，用户说"让我选"它可能写成
-     * {@code deployment environment release pipeline}（票 32 现场）。用户说了什么，是这一层唯一
-     * 稳定的输入。
+     * <p>判据取**用户原话**而不是模型的检索词：后者由模型改写，用户说"让我选"它可能写成
+     * {@code deployment environment release pipeline}。用户说了什么，是这一层唯一稳定的输入。
      *
      * @param callbacks 这一轮可用的回调
      * @param selected  要交给模型的清单

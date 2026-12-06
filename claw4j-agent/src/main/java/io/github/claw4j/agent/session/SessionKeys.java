@@ -15,9 +15,8 @@ import java.util.Objects;
  * <p>{@link #ownerOf} 是归属键：现在是裸 {@code userId}（ADR-0030 下线了权限指纹）。run 的 owner、
  * 审计、定时任务的归属都用它，回答"这是谁的东西"。
  *
- * <p>{@code sessionIdOf} 是会话键：{@code claw4j:user:<owner>:<peer>}。2026-11-25 起它同时就是
- * 记忆 Advisor 的 sessionId（ADR-0026 修订）——不再有"段"这层后缀，所以"哪条对话"与"哪一段话"
- * 是同一个字符串。
+ * <p>{@code sessionIdOf} 是会话键：{@code claw4j:user:<owner>:<peer>}，同时也是记忆 Advisor 的
+ * sessionId（ADR-0026 修订）：没有"段"这层后缀，"哪条对话"与"哪一段话"是同一个字符串。
  *
  * <p>曾经有过第三个成分"段"（第几世：跨天、空闲、{@code /new} 各换一个）。它解决的问题是
  * "一段对话怎么结束"；下线之后这件事没有了，代价是用户不再有"开新对话"的手段、上下文只能靠
@@ -139,13 +138,13 @@ public final class SessionKeys {
     }
 
     /**
-     * 会话节点键：{@code claw4j:user:<owner>:<peer 段>}，不含段（票 06、ADR-0029）。
+     * 会话节点键：{@code claw4j:user:<owner>:<peer 段>}，不含段（ADR-0029）。
      *
      * <p>peer 段由 {@code direct} 与两个 scope 决定：私聊默认落到 {@link #MAIN_PEER}，
      * 群聊默认按通道 + 群 id。同一个人的私聊与他在群里的发言因此是两个节点——这一条是硬要求，
      * 不区分的话群里的上下文会并进私聊，那是一处静默的越权读。
      *
-     * <p>2026-11-25 起它就是会话 id 本身（ADR-0026 修订）：没有段，也没有挂在它上面的目标行。
+     * <p>它就是会话 id 本身（ADR-0026 修订）：没有段，也没有挂在它上面的目标行。
      * 进度卡与意图仍按这个键存，所以它必须对同一段对话稳定。
      *
      * @param owner   归属键，来自 {@link #ownerOf}

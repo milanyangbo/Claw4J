@@ -27,10 +27,10 @@ import java.util.Objects;
  * <p>为什么需要它：库自带的"域名安全检查"（{@code DefaultDomainCanFetchChecker}）只是向
  * {@code claude.ai/api/web/domain_info} 问一句黑名单，<b>不解析 DNS、不判 IP 段</b>，
  * 而且默认 {@code failOpenOnSafetyCheckError = true}——那条 API 不可达时一律放行。
- * 实测（2026-11-17）它能抓通 {@code http://127.0.0.1:8123/}。
+ * 实测它能抓通 {@code http://127.0.0.1:8123/}。
  *
  * <p><b>只校验首跳。</b>库内部 {@code HttpClient} 用的是 {@code Redirect.ALWAYS}，我们拿不到逐跳钩子；
- * 「公网 302 跳到内网」这一条仍然通（见票 03 的缺口）。挡住的是绝大多数真实试探：直接写
+ * 「公网 302 跳到内网」这一条仍然通，这是个已知缺口。挡住的是绝大多数真实试探：直接写
  * {@code 127.0.0.1} / {@code 10.x} / {@code 169.254.169.254} 的那种。
  */
 public final class WebFetchGuard implements ToolCallback {

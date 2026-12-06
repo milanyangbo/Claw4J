@@ -51,9 +51,8 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
     /**
      * 往上找父观测最多几层。
      *
-     * <p>实测这条父链要先穿过 9 个 advisor 才到 {@code spring.ai.chat.client}（2026-12-04 的
-     * DEBUG 日志），所以 8 层不够。留 24 是给"advisor 再加几个"的余量；找不到就停，不在别人的
-     * 对象图里转圈。
+     * <p>这条父链要先穿过 9 个 advisor 才到 {@code spring.ai.chat.client}，所以 8 层不够。
+     * 留 24 是给"advisor 再加几个"的余量；找不到就停，不在别人的对象图里转圈。
      */
     private static final int MAX_PARENT_DEPTH = 24;
 
@@ -114,7 +113,7 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
         }
         if (context.containsKey(START_NANOS)) {
             // 同一条观测会 start 两次：框架先 start() 再 observe(...)，而 observe 内部又 start 一次
-            // （2026-12-04 实跑：一次工具调用收到两个 onStart、两个 onStop）。不认这一下的话，
+            // （一次工具调用因此收到两个 onStart、两个 onStop）。不认这一下的话，
             // 页面上每次工具都会出两张一样的卡片。
             return;
         }

@@ -28,7 +28,7 @@ import java.time.ZoneOffset;
  *
  * <p><b>与 OpenClaw 的不同处说清楚</b>：它的额度挂在目标（goal）上（{@code tokenBudget} /
  * {@code tokensUsed} / {@code budget_limited} 状态），这里挂的是<b>账号</b>——目标那一层在本仓
- * 2026-11-25 随会话身份层下线了（{@code docs/design/session-memory.md}「会话目标与额度：已下线」）。
+ * 已随会话身份层下线（{@code docs/design/session-memory.md}「会话目标与额度：已下线」）。
  * 取的是它记用量的形状，不是它挂载的实体。
  *
  * <p>换窗口不需要定时任务：{@code charge} 的那条 upsert 里带着判定——写入时算出的窗口起点比

@@ -7,9 +7,7 @@ import io.github.claw4j.domain.port.InboundMessage;
 /**
  * 这一轮属于哪段对话：一个键，一处算法。
  *
- * <p>2026-11-25 起只有一个键（ADR-0026 修订）。此前是两把——含段的 {@code sessionId} 与不含段的
- * {@code conversationKey}，因为段会换而节点不变。段整体下线之后两者同值，留两个名字只会让调用方
- * 猜"这次该用哪个"。
+ * <p>只有一个键（ADR-0026 修订）：会话节点与会话 id 同值，两个名字只会让调用方猜"这次该用哪个"。
  *
  * <p>键的形状仍由 {@code dmScope} 决定（{@link SessionScopeProperties}）：私聊默认落 {@code main}，
  * 于是同一个人所有私聊算同一条会话；要按通道分开就配成 {@code per-channel-peer}。这一层

@@ -205,7 +205,7 @@ public class ObservabilityAutoConfiguration {
      *                       按<b>名字</b>取而不是按类型：容器里 `applicationTaskExecutor` 与
      *                       `taskScheduler` 都实现 {@code TaskExecutor}，按类型取会以
      *                       "required a single bean, but 2 were found" 直接启动失败——
-     *                       2026-11-30 把质量评估默认打开才暴露出来（关着时这个 bean 不创建）
+     *                       质量评估默认打开之后才暴露出来（关着时这个 bean 不创建）
      * @param roles          按角色取模型，可为空
      * @param meters         指标注册表，可为空
      * @return 评估器

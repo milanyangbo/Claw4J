@@ -115,9 +115,9 @@ public class SessionMemoryConfiguration implements DisposableBean {
 
     /**
      * 会话服务。这一份顶掉 starter 自带的那份（靠类名排序先注册），只为把 schema 与别名的
-     * 配置接到我们那个池上；行为是 {@link DefaultSessionService} 自己的，不包任何降级
-     * （2026-11-25，票 01）：存储不可用就是这一轮不可用——记忆与回答走同一条链，
-     * 假装"这一轮没有记忆"只会让排障从"库挂了"变成"机器人突然失忆"。
+     * 配置接到我们那个池上；行为是 {@link DefaultSessionService} 自己的，不包任何降级：
+     * 存储不可用就是这一轮不可用——记忆与回答走同一条链，假装"这一轮没有记忆"只会让排障
+     * 从"库挂了"变成"机器人突然失忆"。
      *
      * @param repository 会话仓储
      * @param properties starter 的会话配置项
@@ -295,8 +295,7 @@ public class SessionMemoryConfiguration implements DisposableBean {
      * 每次调用都从 {@code ToolContext} 里取当前身份与会话 id（见 {@link RecallSessionTool}）。
      * 把身份或会话绑在 bean 上，等于所有人的上下文里都装着第一个人的历史。
      *
-     * <p>库挂的时候这里会抛（2026-11-25，票 01）：不再有一层把它翻译成"没找到"。见
-     * {@link SessionRecallScope#events}。
+     * <p>库挂的时候这里会抛：没有一层把它翻译成"没找到"。见 {@link SessionRecallScope#events}。
      *
      * <p>启动日志要说出生效范围：默认 {@code all} 意味着 {@code read-only} 身份可以召回别人的
      * 会话。不写这一行的话，"现在到底是哪一档"只能靠翻 yml，而 yml 里的值可能被环境变量覆盖。

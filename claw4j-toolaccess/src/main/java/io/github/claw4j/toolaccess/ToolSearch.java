@@ -11,27 +11,15 @@ import java.util.Objects;
 /**
  * 这一通对话的工具循环：只有一种，即渐进式披露。
  *
- * <p>{@code ToolSearchToolCallingAdvisor} 继承 {@code ToolCallingAdvisor}，本身就是一个完整的
- * 工具循环（自己递归调链上后面的 Advisor、自己管预算、自己判要不要再问一次模型），只是每轮交给
- * 模型的工具清单从全部换成「检索工具 + 已查到的」。所以这里不产出两个 builder：两个循环装在一起
- * 时模型只看得见其中一个，另一个的预算与鉴权落点都是摆设。
+ * <p>不产出两个 builder：{@code DefaultChatClient} 见到第二个自称工具循环的 Advisor 会抛
+ * {@code IllegalStateException}，而两个循环装在一起时模型只看得到其中一个。
  *
- * <p><b>2026-11-26 起有「工具少就全塞」这一支</b>（ADR-0021「领先 2」修订，票 06）：原来写的是
- * "行为不随工具数量变化"，代价估的是"工具少也得多花一轮检索"。实测（票 05）这一轮不是花在边缘
- * 场景，而是花在最常见的一类问法上——{@code examples 目录下有哪些 md} 这种话模型不去检索，
- * 直接答"我没有能列目录的工具"。现在按 {@link ToolSearchProperties.Mode} 三档：默认 {@code auto}
- * 在工具数不超过 {@code reveal-below} 时全塞，超过才检索。代价换成"两种模式两条路"，
- * 用同一个 Advisor 内部分支消化（{@link DisclosureToolCallingAdvisor}），不另外开一条链。
+ * <p>与 ADR-0021「领先 2」相反：默认 {@code auto} 在工具数不超过 {@code reveal-below} 时全塞，
+ * 超过才检索。原条目要"行为不随工具数量变化"，实测那一轮会花在最常见的问法上——
+ * {@code examples 目录下有哪些 md} 这种话模型不去检索，直接答"我没有能列目录的工具"。
  *
- * <p>用替换而不是多挂一个 Advisor：{@code DefaultChatClient} 在链上出现第二个自称工具循环的
- * Advisor 时直接抛 {@code IllegalStateException}，所以也没有走 starter
- * （{@code ToolSearchAdvisorAutoConfiguration} 会自己塞一个进来）。
- *
- * <p>会话 id 的键名用默认值：{@code ChatMemory.CONVERSATION_ID}
- * （{@code chat_memory_conversation_id}），正是 {@code ChatClientAgentPort} 每轮塞进去的那个键，
- * 会话记忆的 Advisor 用的也是它。键缺失时不退化成全塞，而是抛
- * {@code IllegalArgumentException}（Spring AI {@code ToolSearchToolCallingAdvisor}:326），
- * 所以只有经过 AgentPort 的调用才有这个能力，自建 ChatClient 的子 Agent 必须自己补上。
+ * <p>会话 id 用 {@code ChatMemory.CONVERSATION_ID}，正是 {@code ChatClientAgentPort} 每轮塞的
+ * 那个键；缺失时抛 {@code IllegalArgumentException}，所以只有经过 AgentPort 的调用才有这个能力。
  */
 public final class ToolSearch {
 
@@ -50,12 +38,9 @@ public final class ToolSearch {
      * <p>自己写而不用框架默认值：Builder 只读 {@code DEFAULT_SYSTEM_PROMPT_SUFFIX.md}（一句英文），
      * 同一目录下更详细的 {@code _LARGE} 版永远用不到。
      *
-     * <p><b>2026-11-27（票 31）删掉了"需要的能力不在这里，就用 toolSearchTool 取出来"。</b>
-     * 删的理由是时机，不是措辞：{@code DisclosureToolCallingAdvisor} 在 {@code initialize()}
-     * 把这段拼进 system message 之后，工具循环的**后面每一轮都带着它**——而那时工具已经
-     * 取回来了。同一句话在第 1 轮是事实，在第 2 轮是"再去取一次"的重复指令。
-     * BFCL 上量到过它的代价：整段注入 FC 通道，34 道题去调了一个不存在的
-     * {@code toolSearchTool}（票 24）。产品里那个工具存在，不会报错，换来的是多一次无谓的往返。
+     * <p>这里没有"需要的能力不在这里，就用 toolSearchTool 取出来"这一句：这段拼进 system 之后，
+     * 工具循环后面每一轮都带着它，而那时工具已经取回来了——第 2 轮起它就是"再取一次"的重复指令。
+     * BFCL 上量到过代价：34 道题去调一个不存在的 {@code toolSearchTool}。
      *
      * <p>行业四份文本（Anthropic 的工具写作指南、OpenClaw 的 {@code ## Tooling} /
      * {@code ## Execution Bias}、MCP 的 {@code annotations}、BFCL 的 prompt 形态）里没有一个
@@ -66,14 +51,9 @@ public final class ToolSearch {
      * <p>"做不成就直说"这句仍然必需，它是唯一的出口：只藏工具不说这句，模型会拿一个不合适的
      * 工具硬凑（票 10 实测），或者直接答"我这边没有能查这个的工具"然后结束。
      *
-     * <p><b>票 32 曾在这句前面加过"先去找一遍"，票 33 撤回了。</b>2026-11-27 的验收里 B2-4 / B7 / B8
-     * 三条都是模型一次检索都没发就答"我无法访问外部网页"，而 {@code toolSearchTool} 就在清单里——
-     * 于是那句出口被改成"先去找一遍；确实没有，就直说做不到"，想收窄"当场放弃"这个许可。
-     *
-     * <p><b>它没换来行为，还赔了分。</b>BFCL 全量两档实测（同机同模型，240 题）：第三句是"直接说明做不到"时
-     * {@code irrelevance} 84.58% / 84.17%；改成"先去找一遍"后掉到 **77.08%**。同期裸跑只从 77.08
-     * 漂到 75.83，说明约 7.5 点掉在这句话上——它鼓励"再找一次"，而那一档考的正是"不该动手时别动手"。
-     * 想换的行为也没换来：B2-4 依旧红，B7 是把两件控制类工具挪回常驻才拿到的（ADR-0043）。
+     * <p>这句出口**不要**改写成"先去找一遍；确实没有，就直说做不到"。它没换来行为，还赔了分：
+     * BFCL 240 题实测，{@code irrelevance} 从 84.58% 掉到 77.08%，约 7.5 点就掉在"再找一次"上——
+     * 而那一档考的正是"不该动手时别动手"。
      * 所以撤回，不在这句上继续加码。
      *
      * <p>"目录不止眼前这些"这层事实仍然要在，但只作为陈述、不带动作——工具被藏起来之后，
@@ -99,9 +79,8 @@ public final class ToolSearch {
      * <p>选 {@code hybrid} 而没有工具向量库时<b>在这里就失败</b>，不悄悄回落到 Lucene：回落之后
      * 日志上一切正常，而"我明明配了向量检索"这个判断会一直错下去，错到有人拿它做线上决定。
      *
-     * <p>中文化（{@code zh-description}）**两档都包在外面**：2026-11-26 换翼之后两翼读的是同一份
-     * 中文译文（票 21 的对照里，lucene 吃译文让 base 档从 0.000 到 0.900）。自研的二元组那一档随
-     * {@code index=regex} 一起退役了——它恰恰是"描述变长就掉分"的那一个（0.15 → 0.10）。
+     * <p>中文化（{@code zh-description}）**两档都包在外面**：两翼读的是同一份中文译文
+     * （lucene 吃译文让 base 档从 0.000 到 0.900）。
      *
      * @param properties  检索配置，必填
      * @param vectorStore 工具专用的向量库（{@link ToolVectorStore}），只有 hybrid 用得到，
