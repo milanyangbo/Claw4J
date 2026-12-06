@@ -17,30 +17,26 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 把英文的工具描述译成中文，只喂给向量索引。
  *
- * <p>为什么要有它：框架自带的工具描述只有英文，而用户问的是中文。基线里这一档差得很明显：
- * 中文问英文描述，关键字那一路 R@1 0.20，纯向量 0.60。
+ * <p>为什么要有它：框架自带的工具描述只有英文，而用户问的是中文。基线里这一档差得很明显：中文问英文
+ * 描述，关键字那一路 R@1 0.20，纯向量 0.60。
  *
- * <p><b>为什么只给向量那一路</b>：同一份题、开着与关着各跑一遍，向量那一路受益
- * （hybrid-0.0 的 zh-en 档 0.60 → 0.80），关键字那一路反而降（regex 0.15 → 0.10）——
- * 描述变长，中文二元组可碰撞的字变多，无关工具更容易挤进前排。收益与代价分在两条路上，
- * 就不该让两条路读同一份文本（见 {@link TranslatedVectorIndex}）。
+ * <p>只给向量那一路：同一份题开着与关着各跑一遍，向量受益（hybrid 的 zh-en 档 0.60 → 0.80），关键字
+ * 那一路反而降（regex 0.15 → 0.10）——描述变长，中文二元组可碰撞的字变多，无关工具更容易挤进前排。
+ * 收益与代价分在两条路上，就不该让两条路读同一份文本。
  *
- * <p><b>译成「中文 + 原文」而不是只留中文</b>：向量要的是语义，原文留着不碍事；而描述里常有
- * 参数名、路径语义这类译不准的东西，删掉原文等于把不确定性交给一次模型调用。
+ * <p>译成「中文 + 原文」而不是只留中文：向量要的是语义，原文留着不碍事；而描述里常有参数名、路径语义
+ * 这类译不准的东西，删掉原文等于把不确定性交给一次模型调用。
  *
- * <p><b>失败退原文，不抛</b>：中文化是增强，缺了只是命中率低一点；而启动失败会把整个服务挡在门外
- * （与 {@code claw4j.rag.enabled} 那条相反，理由不同：那边检索是功能本体）。
+ * <p>失败退原文，不抛：中文化是增强，缺了只是命中率低一点，而启动失败会把整个服务挡在门外（与
+ * {@code claw4j.rag.enabled} 那条相反，理由不同：那边检索是功能本体）。
  *
- * <p><b>译文落表</b>（票 16）：进程内缓存留着，但它只在同一个进程里有意义。跨进程那一层是
- * {@code claw4j_tool.tool_description}（V9）：按 {@code 工具名 + 原文 hash} 命中，原文变了 hash
- * 就变，于是自动重译。
+ * <p>译文落表：进程内缓存只在同一个进程里有意义，跨进程那一层是 {@code claw4j_tool.tool_description}
+ * （V9），按「工具名 + 原文 hash」命中，原文变了 hash 就变，于是自动重译。非落表不可的理由是它曾经不
+ * 落表——开的那一侧三次跑出三个 R@1，每个进程重译一遍，措辞不同、embedding 不同、名次跟着变，一个自
+ * 己会抖的指标不能当回归门。
  *
- * <p>为什么非落表不可：票 13 的第三版量出中文化有收益，但**开的那一侧三次跑出三个 `R@1`**——
- * 每个进程重译一遍，措辞不同、embedding 不同、名次跟着变。一个自己会抖的指标不能当回归门。
- *
- * <p><b>表不可用就退回内存缓存</b>，只告警一次、不抛：中文化是增强（与 {@code claw4j.rag.enabled}
- * 那条相反，理由不同——那边检索是功能本体）。读失败与写失败分开告警：一个是"没省到钱"，
- * 一个是"下次还得译"，混成一条就分不出该修哪边。
+ * <p>表不可用就退回内存缓存，只告警一次、不抛。读失败与写失败分开告警：一个是"没省到钱"，一个是"下
+ * 次还得译"，混成一条就分不出该修哪边。
  */
 public final class ToolDescriptionTranslator {
 
@@ -52,13 +48,7 @@ public final class ToolDescriptionTranslator {
      */
     static final int MIN_CJK_CHARS = 6;
 
-    /**
-     * 提示词版本，进 hash。
-     *
-     * <p>译文表按 {@code (tool_name, source_hash)} 判新鲜。只对描述取 hash 的话，改了提示词
-     * 仍会读到旧译文——评测每次都是新库所以看不出来，生产里是"改了没生效"，最坏的那种失败。
-     * <b>改 {@link #ask} 的提示词就要把它 +1。</b>
-     */
+        /** 提示词版本，进 hash。 */
     private static final String PROMPT_VERSION = "v2";
 
     /** 什么都不做的那个：没有配置、或开关关着时用它，调用方不必到处判空。 */
@@ -122,12 +112,7 @@ public final class ToolDescriptionTranslator {
         return references.parallelStream().map(this::translated).toList();
     }
 
-    /**
-     * 一个工具：能译就换，不能译就原样。
-     *
-     * <p>三种"不译"：开关关着（上面已挡）、描述里本来就有中文、名字不在
-     * {@code zh-description-tools} 名单里（名单空 = 不限制）。
-     */
+        /** 一个工具：能译就换，不能译就原样。 */
     private ToolReference translated(ToolReference reference) {
         String name = reference.toolName();
         String description = reference.summary() == null ? "" : reference.summary();
@@ -162,12 +147,7 @@ public final class ToolDescriptionTranslator {
         }
     }
 
-    /**
-     * 表里那一份译文；没有就 {@code null}。
-     *
-     * <p>失败一次就整轮不再读（{@code storageUsable = false}）：表都没了，后面每个工具再来一次
-     * 只会让首轮多几十次异常。
-     */
+        /** 表里那一份译文；没有就 {@code null}。 */
     private String stored(String name, String hash) {
         if (this.jdbc == null || !this.storageUsable) {
             return null;
@@ -217,13 +197,7 @@ public final class ToolDescriptionTranslator {
                 .build();
     }
 
-    /**
-     * 问一次模型。译文里一个汉字都没有时按失败处理——那说明它把原文抄回来了，留着反而让描述更长。
-     *
-     * <p>落表之后还要清一遍：模型偶尔把提示词里的「工具名：X」「描述：Y」两行一起抄回来，
-     * 译文变成 {@code 工具名：Bash\n描述：执行 bash 命令…}。只放在进程里时看不出来，
-     * 写进表就跟着进向量索引，噪声长期留在那儿。
-     */
+        /** 问一次模型。译文里一个汉字都没有时按失败处理——那说明它把原文抄回来了，留着反而让描述更长。 */
     private String ask(String name, String description) {
         String answer = this.model.call(new Prompt("""
                 把下面这句工具描述翻成一句简体中文，然后在同一行用“；用户常说：”接上 5–8 个

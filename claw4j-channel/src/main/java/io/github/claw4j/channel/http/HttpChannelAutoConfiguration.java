@@ -87,12 +87,6 @@ public class HttpChannelAutoConfiguration {
 
     /**
      * 提交与观察分开的那三个端点（{@code /send}、{@code /events}、{@code /abort}）。
-     *
-     * @param channel 通道
-     * @param bus 会话事件总线
-     * @param principalResolver 认人
-     * @param properties 订阅超时（与流式共用一个数）
-     * @return 事件流的入口
      */
     @Bean
     @ConditionalOnMissingBean
@@ -104,14 +98,9 @@ public class HttpChannelAutoConfiguration {
     }
 
     /**
-     * 对话入口。{@code questions} 走 {@code ObjectProvider}：没有提问设施（{@code claw4j.tools.ask.enabled=false}）
+     * 对话入口。{@code questions} 走 {@code ObjectProvider}：
+     * 没有提问设施（{@code claw4j.tools.ask.enabled=false}）
      * 时 {@code /questions} 与 {@code /answer} 仍在，只是永远"没人在等"——端点凭空消失比空表难查。
-     *
-     * @param channel 通道
-     * @param principalResolver 认人
-     * @param properties 流式超时等配置
-     * @param questions 交互提问的登记表，可能不存在
-     * @return 入口
      */
     @Bean
     @ConditionalOnMissingBean
@@ -125,11 +114,8 @@ public class HttpChannelAutoConfiguration {
     /**
      * {@code /api/approvals} 的读与批/拒入口（P03）。
      *
-     * <p>{@link Approvals} 走 {@code ObjectProvider}：没有装配审批的部署里端点仍在，
-     * 只是全都 404。端点凭空消失比 404 难查，前者的症状是路由不存在，
-     * 后者是这条路暂时没装能力。
-     *
-     * <p>它与飞书卡片调的是同一个 {@code decide}：两套入口、一套规矩。
+     * <p>@link Approvals} 走 {@code ObjectProvider}：没有装配审批的部署里端点仍在， 只是全都 404。
+     * 端点凭空消失比 404 难查，前者的症状是路由不存在， 后者是这条路暂时没装能力。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -141,9 +127,9 @@ public class HttpChannelAutoConfiguration {
     /**
      * {@code /api/audit} 的只读入口（票 03，注册是票 18 补的）。
      *
-     * <p>{@link AuditQuery} 走 {@code ObjectProvider}，与审批同一个理由：没有装配查询的部署里
-     * 端点仍在、只是 404。反过来，这个 bean 一旦漏注册（票 18 就是），端点连 404 的解释都没有——
-     * 它压根不在路由表里，与"没装能力"从外面看一模一样，排查要先怀疑代码。
+     * <p>@link AuditQuery} 走 {@code ObjectProvider}，与审批同一个理由：没有装配查询的部署里端点仍在、
+     * 只是 404。反过来，这个 bean 一旦漏注册（票 18 就是），
+     * 端点连 404 的解释都没有—— 它压根不在路由表里，与"没装能力"从外面看一模一样，排查要先怀疑代码。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -152,15 +138,10 @@ public class HttpChannelAutoConfiguration {
     }
 
     /**
-     * {@code /api/sessions} 的两个读入口（票 02）：列会话、看某一条里的每一轮。
+     * {@code /api/sessions} 的两个读入口：列会话、看某一条里的每一轮。
      *
-     * <p>与审计同一条教训（票 18）：controller 写对了不等于它挂在路由表上，漏注册的表现是
-     * 从启动起就 404，而直接 {@code new} 控制器的用例照旧全绿。所以这里必须有一个 bean，
-     * 用例也必须走真端口。
-     *
-     * @param queries 会话的只读查询，可能不存在（没装配会话层的最小部署）
-     * @param principalResolver 认人
-     * @return 入口
+     * <p>审计同一条教训：controller 写对了不等于它挂在路由表上，漏注册的表现是从启动起就 404，
+     * 而直接 {@code new} 控制器的用例照旧全绿。所以这里必须有一个 bean， 用例也必须走真端口。
      */
     @Bean
     @ConditionalOnMissingBean

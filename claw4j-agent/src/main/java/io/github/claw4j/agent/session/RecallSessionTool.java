@@ -82,13 +82,7 @@ public final class RecallSessionTool implements ToolCallback {
      */
     static final int MAX_QUERY_TERMS = 20;
 
-    /**
-     * 工具描述里不随范围变的那一半：这是本段历史里更早的部分、按关键词匹配、与"翻当前上下文"
-     * 的区别。
-     *
-     * <p>范围那半句由 {@link #descriptionFor} 按生效值拼：写死"看不到别的会话"的话，
-     * {@code all} 下模型会拿这句去拒绝一次本来查得到的召回。
-     */
+        /** 工具描述里不随范围变的那一半：这是本段历史里更早的部分、按关键词匹配、与"翻当前上下文" 的区别。 */
     private static final String DESCRIPTION_HEAD = "在会话历史里按关键词搜索。"
             + "用于回忆当前上下文里已经没有的内容（更早的、被压缩掉的细节，以前定过的口径）。"
             + "按关键词匹配，多个词用英文逗号分隔；换个说法问同一件事它找不到，那就换一组更贴近原文的词。";
@@ -198,15 +192,7 @@ public final class RecallSessionTool implements ToolCallback {
         }
     }
 
-    /**
-     * 按入参拼查询条件；范围（哪一段会话）不在这里，由 {@code events} 的第一个参数决定。
-     *
-     * <p>不设"排除压缩过的事件"：2.1 的事件表里压缩只是插了一条边界事件，被压掉的原文仍在
-     * 表里——那正是召回唯一的价值来源，排掉就只剩"没找到"。
-     *
-     * <p>{@code synthetic} 由实现固定排除：钉住的系统提示词与压缩生成的摘要都不是"我说过的
-     * 话"，每轮都有一条，召回它们只是白占上下文。
-     */
+        /** 按入参拼查询条件；范围（哪一段会话）不在这里，由 {@code events} 的第一个参数决定。 */
     private static CrossSessionEvents.Search searchOf(Map<String, Object> input) {
         return new CrossSessionEvents.Search(
                 keywordsOf(text(input, "query")),
@@ -325,12 +311,7 @@ public final class RecallSessionTool implements ToolCallback {
         return truncate(out.toString());
     }
 
-    /**
-     * "没找到"按范围说，不能只有一句"没找到"。
-     *
-     * <p>{@code self} 下是"这一段里没说过"，跨会话下是"整个部署都没说过"。两句话在模型那里
-     * 都能变成"我没说过"，排查时却是两件事：一句让人去改关键词，另一句让人怀疑范围配错了。
-     */
+        /** "没找到"按范围说，不能只有一句"没找到"。 */
     private static String emptyAnswer(SessionVisibility visibility) {
         String where = visibility.crossSession()
                 ? "全部会话里没有找到匹配的记录（范围：" + visibility.description() + "）"

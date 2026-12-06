@@ -173,13 +173,7 @@ public class HybridDocumentRetriever implements DocumentRetriever {
         }
     }
 
-    /**
-     * 这一路的结果落到 span 上。
-     *
-     * @param observation 这一路的 observation
-     * @param hits        返回的段落
-     * @param failed      是否失败
-     */
+        /** 这一路的结果落到 span 上。 */
     private static void tag(Observation observation, List<Document> hits, boolean failed) {
         observation.highCardinalityKeyValue(ATTR_HITS, String.valueOf(hits.size()));
         observation.highCardinalityKeyValue(ATTR_FAILED, String.valueOf(failed));
@@ -188,13 +182,7 @@ public class HybridDocumentRetriever implements DocumentRetriever {
                 top == null ? "n/a" : String.format(java.util.Locale.ROOT, "%.4f", top));
     }
 
-    /**
-     * span 上的取值翻成人看的中文。日志与 trace 用两套词是刻意的：span 要给机器聚合，
-     * 日志要给人读，硬凑成一套必然有一边别扭。
-     *
-     * @param lane {@code vector} 或 {@code keyword}
-     * @return 中文标签
-     */
+        /** span 上的取值翻成人看的中文。日志与 trace 用两套词是刻意的：span 要给机器聚合， 日志要给人读，硬凑成一套必然有一边别扭。 */
     private static String label(String lane) {
         return "keyword".equals(lane) ? "全文" : "向量";
     }

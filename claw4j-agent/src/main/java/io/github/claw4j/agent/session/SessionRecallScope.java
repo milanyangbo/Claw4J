@@ -143,12 +143,7 @@ public final class SessionRecallScope {
         return queryOf(search).apply(window);
     }
 
-    /**
-     * 把跨会话的查询条件翻成框架的 {@link EventQuery}。
-     *
-     * @param search 查询条件
-     * @return 同一个查询
-     */
+        /** 把跨会话的查询条件翻成框架的 {@link EventQuery}。 */
     private static EventQuery queryOf(CrossSessionEvents.Search search) {
         return new EventQuery(search.keywords(),
                 search.matchMode() == CrossSessionEvents.Search.MatchMode.ALL

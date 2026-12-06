@@ -102,14 +102,8 @@ public class AgentAutoConfiguration {
     /**
      * 这次生效的人设：配了目录就从目录里选，没配就用内置的那份最小人设。
      *
-     * <p>它在装配期定一次，这是有意的：换一个人设要重启，与 P09 换档位同一条理由——热切换会让
-     * 已经在跑的 run 与新配置出现两种真相，恢复时读哪一份说不清。
-     *
-     * <p>但内容（时间那一行）不在这里定死，那是 {@link AgentContextAdvisor} 每轮算的。两件事
-     * 分开之后，「人设是配置」与「时间是活的」各自成立。
-     *
-     * @param agent agent 配置，取人设目录与默认名
-     * @return 人设目录，选中项已定
+     * <p>在装配期定一次，这是有意的：换一个人设要重启，与 P09 换档位同一条理由——热切换会让已经在跑的
+     * run 与新配置出现两种真相，恢复时读哪一份说不清。
      */
     @Bean
     public PersonaCatalog.Catalog personaCatalog(AgentProperties agent) {
@@ -122,12 +116,8 @@ public class AgentAutoConfiguration {
     /**
      * 每轮拼系统提示词的 Advisor。
      *
-     * <p>它是普通 Advisor bean，{@link #chatClient} 里那条 {@code ObjectProvider<Advisor>}
-     * 会自动收进去，不需要在装配方法里点名。这正是 ADR-0007 说的「加一条能力只是加一个 bean」。
-     *
-     * @param personas 人设目录
-     * @param agent agent 配置，取时区
-     * @return 人设与口径的拼装 Advisor
+     * <p>是普通 Advisor bean，{@link #chatClient} 里那条 {@code ObjectProvider<Advisor>} 会自动收进去
+     * ，不需要在装配方法里点名。这正是 ADR-0007 说的「加一条能力只是加一个 bean」。
      */
     @Bean
     public AgentContextAdvisor agentContextAdvisor(PersonaCatalog.Catalog personas, AgentProperties agent,
@@ -146,14 +136,8 @@ public class AgentAutoConfiguration {
     /**
      * 工具执行变成会话事件（{@code tool.started} / {@code tool.finished}）。
      *
-     * <p>消费的是 Spring AI 在 {@code DefaultToolCallingManager} 里自己开的那条 {@code spring.ai.tool}
+     * <p>费的是 Spring AI 在 {@code DefaultToolCallingManager} 里自己开的那条 {@code spring.ai.tool}
      * 观测，所以不包 {@code ToolCallback}、不碰工具执行；页面上那些"它在用什么"的卡片全靠它。
-     *
-     * <p>总线的实现（{@code ChatEventBus}）在通道模块、比这一层后装配，所以这里收的是
-     * {@link ObjectProvider}，发的时候才取——取不到就当没人看，什么都不发生。
-     *
-     * @param sinks 会话事件沉口，可能不存在（只起了 Agent 没起通道的部署）
-     * @return 这个 handler
      */
     @Bean
     @ConditionalOnMissingBean
@@ -170,17 +154,10 @@ public class AgentAutoConfiguration {
     /**
      * 等单例全部就绪再把 handler 挂到观测注册表上。
      *
-     * <p><b>不能</b>在 {@link #toolEventObservationHandler} 里直接挂：那样这个 bean 构造期就要
-     * {@code ObservationRegistry}，而注册表自己也在建，Spring 会判成循环依赖（app 模块 26 条上下文
-     * 用例一起红过）。{@link SmartInitializingSingleton} 跑在单例都就绪之后，那时取是安全的。
-     *
-     * <p>没有注册表时留一句 WARN：没有它，页面上"永远没有工具卡片"与"这一轮本来就没调工具"
-     * 长得一模一样。
-     *
-     * @param handler 要挂的 handler
-     * @param observations 观测注册表，可能不存在
-     * @param sinks 只用来判断"有没有人在收"，好决定 WARN 要不要打
-     * @return 挂钩动作
+     * <p>b>不能</b>在 {@link #toolEventObservationHandler} 里直接挂：
+     * 那样这个 bean 构造期就要 {@code ObservationRegistry}，而注册表自己也在建，
+     * Spring 会判成循环依赖（app 模块 26 条上下文用例一起红过）。{@link SmartInitializingSingleton} 跑
+     * 在单例都就绪之后，那时取是安全的。
      */
     @Bean
     public SmartInitializingSingleton toolEventsOnObservationRegistry(ToolEventObservationHandler handler,
@@ -203,32 +180,10 @@ public class AgentAutoConfiguration {
     }
 
     /**
-     * 这个部署的工具清单，以及它是按哪一档筛出来的（P11 起有两个消费者）。
+     * 这个部署的工具清单，以及它是按哪一档筛出来的。
      *
-     * <p>清单提成 bean，而不是留在 {@link #chatClient} 里的局部变量：第二个出口（暴露成 MCP
-     * server）出现之后，两条路各收一遍工具，等于把 P09 的档位、计量包装、权限登记各自再实现一遍，
-     * 漂了也不会报错——外部客户端会看到一个看起来正常、其实绕过了三道门的清单。两个出口吃同一份，
-     * 才能把「外部看到的」写成「模型能用的」子集，一份可以断言，两份各自算就不行。
-     *
-     * <p>给出去的是活视图（票 03）：每次 {@code tools()} 都重新收一遍来源。MCP 那一层按 server
-     * 记状态、连不上就后台退避重试，这一轮看得见哪些只能到那时才知道；装配期拍下的快照会让恢复之后
-     * 的能力永远回不来。两处日志（档位落点、MCP 恢复）因此按「结论变了没有」去重，见
-     * {@code signatureOf}。
-     *
-     * @param toolCallbacks 单个工具形态的来源
-     * @param toolCallbackProviders 成组工具形态的来源
-     * @param meterRegistry 指标注册表，可能不存在
-     * @param audit 审计接缝，可能不存在
-     * @param observations 观测注册表，可能不存在；给它是因为工具回调要从当前观测里读这一次的
-     *     调用编号（票 06）。取不到就是没有这个能力，不影响调用
-     * @param tierRegistries 各模块声明的档位登记表
-     * @param toolPolicy 全局档位策略；人设文件里的 {@code tier} 覆盖它（只覆盖档位，不覆盖
-     *     allow / deny）
-     * @param personas 人设目录，取选中人设的名字与档位
-     * @param agentProperties 时区与目录，只用于启动日志
-     * @param gates 审批门，可能不存在（没装配持久化那一层时）
-     * @param approvals 要人批的工具名单，可能不存在
-     * @return 工具清单
+     * <p>单提成 bean 而不是留在 {@code chatClient} 里的局部变量：第二个出口（暴露成 MCP server）
+     * 要看到同一份，两份各自收就等于各绕一遍档位与计量。
      */
     @Bean
     public ToolCatalog toolCatalog(ObjectProvider<ToolCallback> toolCallbacks,
@@ -292,13 +247,10 @@ public class AgentAutoConfiguration {
     }
 
     /**
-     * 提权状态：{@code /elevated} 改的那一份（票 06）。
+     * 提权状态：{@code /elevated} 改的那一份。
      *
-     * <p>内存里、按会话键存、带有效期。不放库，是因为它是一段对话的临时状态——
-     * 重启之后重新决定才是对的（见 {@link Elevations} 的类注释）。
-     *
-     * @param properties 提权配置
-     * @return 状态
+     * <p>存里、按会话键存、带有效期。不放库，是因为它是一段对话的临时状态—— 重启之后重新决定才是对的
+     * （见 {@link Elevations} 的类注释）。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -309,21 +261,8 @@ public class AgentAutoConfiguration {
     /**
      * 对话客户端，装配工具循环、Advisor 链与工具来源。
      *
-     * <p>用哪个 ChatModel 由 {@code ModelConfiguration} 决定：有 key 装真实模型，一个都没有就启动
-     * 失败（ADR-0011，没有 mock 兜底）。这里只管装配，不关心模型从哪来。
-     *
-     * <p>工具来自 {@link #toolCatalog}，不在这里再收一遍：那个 bean 同时也是 MCP server 的工具
-     * 来源，两处各收一次就是两份清单，而两份一定会漂。
-     *
-     * @param chatModel 模型客户端
-     * @param advisors 容器里所有 Advisor，按 order 挂上
-     * @param observationRegistry 观测注册表，可能不存在
-     * @param catalog 工具清单
-     * @param toolIndex 检索索引
-     * @param toolSearch 检索配置
-     * @param agent agent 配置，取工具调用上限
-     * @param personas 人设目录，只用于启动日志
-     * @return 建好的 {@code ChatClient}
+     * <p>哪个 ChatModel 由 {@code ModelConfiguration} 决定：有 key 装真实模型，
+     * 一个都没有就启动失败（ADR-0011，没有 mock 兜底）。这里只管装配，不关心模型从哪来。
      */
     @Bean
     @ConditionalOnMissingBean(ChatClient.class)
@@ -377,31 +316,9 @@ public class AgentAutoConfiguration {
     /**
      * 工具检索用的索引：按 {@code claw4j.advisor.tool-search.index} 二选一。
      *
-     * <p>两档都吃中文译文，所以"中文整句撞不上英文描述"这件事不再靠自研分词去补：
-     * {@code lucene} 是纯本地的词频打分（库的默认），{@code hybrid} 再叠一路向量语义召回、
-     * 按名次融合（应用的默认）。取舍写在 {@link ToolSearchProperties.Index} 上；
-     * 这里只做选择，不替使用者猜。
-     *
-     * <p>分组与计量都在工厂里包好（{@link ToolSearch#index} 返回的已经是带分组的形状）：
-     * 分组必须贴在每个检索实现上、在融合之前，包在外面会让某一组先被别组顶掉名额。
-     *
-     * <p><b>工具向量库不注册成 bean</b>：{@code RagAutoConfiguration} 的
-     * {@code @ConditionalOnMissingBean(VectorStore.class)} 会因为多一个同类型 bean 静默退让，
-     * 表现是知识库突然全空、日志里一句都没有。所以它在这里现场构造，只交给索引。
-     *
-     * <p>中文化（{@code zh-description}）只交给向量那一路：{@code regex} / {@code lucene} 读原文，
-     * 因为实测描述变长会让中文二元组碰撞变多、纯关键字那一档反而下降（票 11 的对照表）。
-     *
-     * <p>容器里已有 {@code ToolIndex} 时整个让位：自定义实现比这四个开关更具体，
-     * 硬塞一个只会让两边的清单各说各话。
-     *
-     * @param toolSearch   检索配置
-     * @param jdbc         JDBC 句柄，只有 vector / hybrid 用得到
-     * @param embeddings   向量模型，只有 vector / hybrid 用得到
-     * @param dimensions   向量维度，必须与工具向量表一致
-     * @param meterRegistry 指标注册表，可能不存在（没装 actuator）；那时照常检索、只是不记
-     * @param translator    描述翻译器，只喂向量那一路；关着时是 {@code NONE}
-     * @return 索引
+     * <p>@code lucene} 是纯本地的词频打分，{@code hybrid} 再叠一路向量语义召回并按名次融合。
+     * 分组与计量在工厂里包好：分组必须贴在每个检索实现上、在融合之前，
+     * 包在外面会让某一组先被别组顶掉名额。
      */
     @Bean
     @ConditionalOnMissingBean(ToolIndex.class)
@@ -453,17 +370,11 @@ public class AgentAutoConfiguration {
     }
 
     /**
-     * 工具描述的翻译器（票 11）：开关关着就返回那个什么都不做的。
+     * 工具描述的翻译器：开关关着就返回那个什么都不做的。
      *
-     * <p>为什么开中文化却没有 utility 链时**启动失败**而不是静默退回原文：那与
-     * {@code claw4j.rag.enabled} 同一条口径——"我明明配了"不该变成一个查不出来的谎。
-     * 反过来，翻译**调用失败**只退原文（运行期的事，不拦启动）。
-     *
-     * @param roles      按角色取模型的入口
-     * @param properties 检索配置，读 {@code zh-description}
-     * @param jdbc       译文表（V9）；没有就只缓存在进程内
-     * @return 翻译器
-     * @throws IllegalStateException 开了中文化但 utility 角色被关掉
+     * <p>什么开中文化却没有 utility 链时**启动失败**而不是静默退回原文：
+     * 那与 {@code claw4j.rag.enabled} 同一条口径——"我明明配了"不该变成一个查不出来的谎。 反过来，
+     * 翻译**调用失败**只退原文（运行期的事，不拦启动）。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -484,11 +395,9 @@ public class AgentAutoConfiguration {
     /**
      * 检索工具的画像：全部（{@link ToolTier#all()}）。
      *
-     * <p>它必须在每个画像里都出现：清单里其余工具都要检索才看得见，把检索工具自己挡掉之后，模型
-     * 面前就是一个空清单，表现出来是「它什么都不肯做」。这也是 {@link ToolProfile#select} 那条
-     * 「筛空即失败」兜住的情况——但能从源头避免就不该靠兜底。
-     *
-     * @return 检索工具的画像登记表
+     * <p>必须在每个画像里都出现：清单里其余工具都要检索才看得见，把检索工具自己挡掉之后，
+     * 模型面前就是一个空清单，表现出来是「它什么都不肯做」。这也是 {@link ToolProfile#select} 那条 「
+     * 筛空即失败」兜住的情况——但能从源头避免就不该靠兜底。
      */
     @Bean
     public ToolTierRegistry toolSearchTierRegistry() {
@@ -498,10 +407,8 @@ public class AgentAutoConfiguration {
     /**
      * {@code intent} 工具的画像：全部。
      *
-     * <p>它只读写自己那张表、只按调用者的身份，不碰业务数据，所以没有"哪档该看不见"的理由。
-     * 真要收，用 {@code claw4j.tools.deny} 逐个部署收，而不是在这里分成几档。
-     *
-     * @return 意图工具的画像登记表
+     * <p>只读写自己那张表、只按调用者的身份，不碰业务数据，所以没有"哪档该看不见"的理由。 真要收，
+     * 用 {@code claw4j.tools.deny} 逐个部署收，而不是在这里分成几档。
      */
     @Bean
     public ToolTierRegistry intentTierRegistry() {
@@ -512,14 +419,9 @@ public class AgentAutoConfiguration {
     /**
      * 哪些工具要人先批（票 05、10）：名单来自 {@code claw4j.approval.required-tools}，默认空。
      *
-     * <p>配在配置里而不是只靠模块自己注册 bean：MCP 工具是配置装进来的，"这个要人批"也该能
-     * 在同一个地方写。声明要审批的模块仍可覆盖这个 bean——{@code @ConditionalOnMissingBean}
-     * 让"多装一个模块就起不来"这件事不发生。
-     *
-     * <p>校验放在 {@link ApprovalRequiredTools} 的紧凑构造器里：空白项被丢掉，重复项被合并。
-     *
-     * @param properties 审批配置
-     * @return 要人批的工具名
+     * <p>在配置里而不是只靠模块自己注册 bean：MCP 工具是配置装进来的，
+     * "这个要人批"也该能在同一个地方写。声明要审批的模块仍可覆盖这个 bean——{@code @ConditionalOnMiss
+     * ingBean} 让"多装一个模块就起不来"这件事不发生。
      */
     @Bean
     @ConditionalOnMissingBean(ApprovalRequiredTools.class)
@@ -530,30 +432,21 @@ public class AgentAutoConfiguration {
     /**
      * 把容器里所有工具来源收成一个列表。
      *
-     * <p>两种注册形态都要收：{@code ToolCallbackProvider} 导出「一组工具」，单个
-     * {@code ToolCallback} 只导出「一个工具」。只收 provider 会让单工具形态静默不进清单——不报错、
-     * 不告警，只是模型看不见那个工具。
+     * <p>两种注册形态都要收：{@code ToolCallbackProvider} 导出「一组」，单个 {@code ToolCallback}
+     * 导出「一个」。只收 provider 会让单工具形态静默不进清单——不报错，只是模型看不见那个工具。
      *
-     * <p>委派那一层（{@code SubagentAutoConfiguration}）也用这一个方法给子 Agent 凑工具集：
-     * 那里漏收一种形态的表现是「子 Agent 白名单点名了却说没有这个工具」。收工具只该有一处实现。
+     * <p>重名不在这里去重：两个来源导出同名工具是配置错误，该在清单断言上红，而不是被这里悄悄吞掉。
      *
-     * <p>顺序不影响行为：工具按名字被模型和鉴权认领。重名不在这里去重——两个来源导出同名工具是
-     * 配置错误，该在清单断言上红，而不是被这里悄悄吞掉一个。
-     *
-     * <p>计量、审计（P07）、trace（P14）都在这一层包：这是所有工具的唯一入口，父 Agent 与子 Agent
-     * 都走它，包在这里就不会出现「某条路径上的工具调用没被记上」。观测注册表必填而不是
-     * {@code ObjectProvider}：给它一个「没有就不画」的默认值，某条装配路径漏传参数时会静默少一段，
-     * 而那种缺失在图上与「这个工具没被调」完全一样。
+     * <p>计量、审计、trace 都包在这一层：父子 Agent 都走它，包在这里就不会有某条路径漏记。观测注册表
+     * 必填而不是 {@code ObjectProvider}——给「没有就不画」的默认值，某条装配路径漏传参数时会静默少一段。
      *
      * @param callbacks 单个工具形态的来源
      * @param providers 成组工具形态的来源
      * @param registry 指标注册表，可以为 null
-     * @param audit 审计接缝，可以为 null：没有装配持久化那一层时没有可写的落点，工具照常调用
-     * @param observations 观测注册表；工具回调从中读这一次的调用编号（票 06）。没有就传
-     *     {@link ObservationRegistry#NOOP}
-     * @param profile 这个部署的工具策略（P09），必填：给它一个「不过滤」的默认值，等于让某条装配
-     *     路径漏传参数时静默全开，而这条路径正是父子两个 Agent 共用的那一条
-     * @param tierRegistries 各模块声明的档位登记表。查不到档位的工具会让这次收集直接失败
+     * @param audit 审计接缝，可以为 null
+     * @param observations 观测注册表，没有就传 {@link ObservationRegistry#NOOP}
+     * @param profile 这个部署的工具策略，必填：默认「不过滤」等于漏传时静默全开
+     * @param tierRegistries 各模块声明的档位登记表
      * @return 筛过、包过的工具列表
      */
     public static List<ToolCallback> collectToolCallbacks(ObjectProvider<ToolCallback> callbacks,
@@ -669,16 +562,7 @@ public class AgentAutoConfiguration {
                 .toList();
     }
 
-    /**
-     * 这份清单里已经带过计量了吗（票 19）。
-     *
-     * <p>必须穿透装饰器：{@code Sanitizing(MeteredToolCallback(…))} 的最外层是净化器，
-     * 只看最外层类型会漏，于是又包一层——同一次工具调用写两遍审计，第二遍被唯一键挡住，
-     * 表现成 {@code duplicates} 每委派一次涨 2，不报错。
-     *
-     * @param callback 待收集的工具
-     * @return 里外任意一层是 {@link MeteredToolCallback} 时为 true
-     */
+        /** 这份清单里已经带过计量了吗。 */
     private static boolean alreadyMetered(ToolCallback callback) {
         ToolCallback current = callback;
         while (current != null) {
@@ -793,16 +677,7 @@ public class AgentAutoConfiguration {
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
-    /**
-     * 这次筛选的结论指纹：留下了哪些、被配置提到却不存在的是哪些。
-     *
-     * <p>用它去重是因为清单每轮解析（票 03）：内容一模一样时不该再打一遍日志，而内容变了
-     * （MCP 恢复带进来一批工具、某个模块被裁掉）恰恰是要留一行的那件事。挡掉的原因不进指纹：
-     * 同一批名字被挡掉，原因不会在两次解析之间变。
-     *
-     * @param selection 本次筛选的结果
-     * @return 结论的指纹
-     */
+        /** 这次筛选的结论指纹：留下了哪些、被配置提到却不存在的是哪些。 */
     private static String signatureOf(ToolProfile.Selection selection) {
         return String.join(",", selection.kept()) + "|"
                 + String.join(",", selection.unused().stream().sorted().toList());
@@ -810,10 +685,8 @@ public class AgentAutoConfiguration {
 
 
     /**
-     * 出站脱敏：order 排在工具循环外面（见 {@link AdvisorOrder#PII_REDACTION}），整通对话只在出站前
-     * 做一次。它不认识任何具体通道，也不改调用方，只是多加一个 bean。
-     *
-     * @return 脱敏 Advisor
+     * 出站脱敏：order 排在工具循环外面（见 {@link AdvisorOrder#PII_REDACTION}），
+     * 整通对话只在出站前做一次。它不认识任何具体通道，也不改调用方，只是多加一个 bean。
      */
     @Bean
     @ConditionalOnMissingBean(PiiRedactionAdvisor.class)
@@ -822,20 +695,13 @@ public class AgentAutoConfiguration {
     }
 
     /**
-     * 请求与响应的整份 dump，默认什么都不打：框架实现里每个方法体都包在
-     * {@code logger.isDebugEnabled()} 里（Spring AI {@code SimpleLoggerAdvisor}:94），INFO 级别下
-     * 连字符串拼接都不发生。
+     * 请求与响应的整份 dump，默认什么都不打：框架实现里每个方法体都包在 {@code logger.isDebugEnabled()
+     * } 里（Spring AI {@code SimpleLoggerAdvisor}:94），INFO 级别下连字符串拼接都不发生。
      *
-     * <p>order 用框架默认的 0（{@code SimpleLoggerAdvisor}:130），也就是排在工具循环内部、紧贴
-     * 模型调用，看到的是每一轮真正发给模型的东西（含工具返回的行）与模型的原始回复。想改成
-     * 「只看用户最终看到的那一份」，得排到脱敏外层（order 小于
-     * {@link AdvisorOrder#PII_REDACTION}），代价是看不到工具往返。
-     *
-     * <p>打开它之前先想清楚 PII：它 dump 的是模型入口与出口的原文，而脱敏在它外层，所以日志里是
-     * 未脱敏的手机号与原始数据行。这也意味着它必须留在 DEBUG：{@code logging.level.org.springframework.ai.chat.client.advisor}
-     * 一旦在某个环境里被调到 DEBUG，会话明文就落在日志里了。
-     *
-     * @return 日志 Advisor
+     * <p>rder 用框架默认的 0（{@code SimpleLoggerAdvisor}:130），也就是排在工具循环内部、
+     * 紧贴模型调用，看到的是每一轮真正发给模型的东西（含工具返回的行）与模型的原始回复。
+     * 想改成 「只看用户最终看到的那一份」，得排到脱敏外层（order 小于 {@link AdvisorOrder#PII_REDACTIO
+     * N}），代价是看不到工具往返。
      */
     @Bean
     @ConditionalOnMissingBean(SimpleLoggerAdvisor.class)
@@ -844,15 +710,8 @@ public class AgentAutoConfiguration {
     }
 
     /**
-     * Agent 对外的门，通道只认这个类型（ADR-0010）。注册在这里意味着任何模块只要拿到 AgentPort
-     * 就能驱动 Agent，不需要知道 ChatClient 的存在。
-     *
-     * @param chatClient 对话客户端
-     * @param delivery 结果投递，可能不存在
-     * @param scopes 键的分段规则，可能不存在
-     * @param audit 审计接缝，可能不存在
-     * @param properties agent 配置，取 lane 等待上限
-     * @return 实现 {@link AgentPort} 与 {@link TaskLauncher} 的那个门
+     * Agent 对外的门，通道只认这个类型（ADR-0010）。注册在这里意味着任何模块只要拿到 AgentPort 就能驱
+     * 动 Agent，不需要知道 ChatClient 的存在。
      */
     @Bean
     @ConditionalOnMissingBean(AgentPort.class)

@@ -110,16 +110,7 @@ public class KnowledgeIndexer {
 
     private final RagProperties properties;
 
-    /**
-     * 向量模型名与维度。只用来算索引身份，不参与切块。
-     *
-     * <p>不取 {@link org.springframework.ai.embedding.EmbeddingModel} 的类名：容器里那一层是
-     * {@code BatchingEmbeddingModel} 装饰器，类名与真实模型无关；而配置里的模型名才是
-     * "这批向量是谁算的"的唯一答案。
-     *
-     * <p>用两个普通值而不是某个配置类的引用：本模块不依赖 agent 的模型层，
-     * 值由装配处从 {@code claw4j.model.embedding.*} 读出来传进来。
-     */
+        /** 向量模型名与维度。只用来算索引身份，不参与切块。 */
     private final String embeddingModel;
 
     private final int dimensions;
@@ -235,13 +226,7 @@ public class KnowledgeIndexer {
         return new Stats(indexed, skipped, removed, chunks);
     }
 
-    /**
-     * 重建一份文档：删旧块 → 加新块 → 最后写哈希。
-     *
-     * <p><b>哈希最后写</b>：它是"这份文档已经完整进库"的标志。先写哈希再写块的话，
-     * 中间失败会留下一条"hash 说已索引、块却只有一半"的记录，而下次同步会跳过它——
-     * 知识库从此永久缺一段，且没有任何迹象。
-     */
+        /** 重建一份文档：删旧块 → 加新块 → 最后写哈希。 */
     private void indexOne(String path, String content, String hash, Path file) {
         List<Document> chunks = chunk(path, content, hash);
         if (chunks.isEmpty()) {

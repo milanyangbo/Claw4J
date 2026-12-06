@@ -232,12 +232,7 @@ public class HttpChatController {
         };
     }
 
-    /**
-     * 答复与问题对不上时回给调用方的那段话（RFC 9457）。
-     *
-     * @param result 三态结果
-     * @return 带 {@code detail} 的问题详情
-     */
+        /** 答复与问题对不上时回给调用方的那段话（RFC 9457）。 */
     private static ProblemDetail problemOf(QuestionGate.AnswerResult result) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, result.note());
         problem.setTitle("答复和问题对不上");
@@ -303,15 +298,7 @@ public class HttpChatController {
         }
     }
 
-    /**
-     * 一条 SSE 连接，以及"它还活着吗"这一个事实。
-     *
-     * <p>断开之后 {@code send} 会抛异常。原来每次都 {@code completeWithError}，等于每一块都往日志里
-     * 打一行——而客户端早就走了，那些行只会把真正的错误埋掉。所以第一块失败就把状态置死，
-     * 后续直接丢弃。
-     *
-     * <p>这个类只负责"写不出去就别写了"，不负责停任务：停任务是超时那一路的事（ADR-0072）。
-     */
+        /** 一条 SSE 连接，以及"它还活着吗"这一个事实。 */
     private final class Connection {
 
         private final SseEmitter emitter;
@@ -339,14 +326,7 @@ public class HttpChatController {
             }
         }
 
-        /**
-         * 连接是在任务跑完之前断的吗。
-         *
-         * <p>用来区分"这一轮正常结束"与"人走了但活干完了"——后者结论在会话里，
-         * 前者结论在连接上，对账时读的不是同一个地方。
-         *
-         * @return 写出失败过为真
-         */
+                /** 连接是在任务跑完之前断的吗。 */
         private boolean broken() {
             return !open.get();
         }

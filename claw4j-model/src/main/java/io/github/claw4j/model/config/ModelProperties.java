@@ -41,10 +41,7 @@ public class ModelProperties {
     /** {@code auth} 的唯一取值：不发 {@code Authorization}。只对 {@code openai-completions} 生效。 */
     public static final String AUTH_NONE = "none";
 
-    /**
-     * 主模型供应商 id。配了不存在的 id 时启动失败并列出可选值——静默忽略会让"以为在用千问、
-     * 其实还在用 DeepSeek"这种事查半天。
-     */
+        /** 主模型供应商 id。配了不存在的 id 时启动失败并列出可选值——静默忽略会让"以为在用千问、 其实还在用 DeepSeek"这种事查半天。 */
     private String primary = "deepseek";
 
     /** id → 一家供应商。顺序即备选顺序（{@code primary} 那家永远排第一个）。 */
@@ -254,31 +251,19 @@ public class ModelProperties {
         /** {@link #apiKey()} 的解析结果，第一次要的时候才算。 */
         private SecretValue apiKey;
 
-        /**
-         * 端点与模型名的默认值只活在 application.yml（ADR-0006）。
-         * 这里刻意不放 Java 侧默认值：两处各写一份必然改一处漏一处。
-         */
+                /** 端点与模型名的默认值只活在 application.yml（ADR-0006）。 这里刻意不放 Java 侧默认值：两处各写一份必然改一处漏一处。 */
         private String baseUrl;
 
         /** 这一家下面有哪些模型。顺序即"同一家里的偏好顺序"，第一行是该家的默认模型。 */
         private List<io.github.claw4j.model.catalog.ModelRow> models = new ArrayList<>();
 
-        /**
-         * 建立连接的最长时间。这个默认值是防呆兜底，刻意放代码里而不是 yml：
-         * 忘了配置也必须有超时，否则同步调用会在请求线程上无限等。
-         */
+                /** 建立连接的最长时间。这个默认值是防呆兜底，刻意放代码里而不是 yml： 忘了配置也必须有超时，否则同步调用会在请求线程上无限等。 */
         private Duration connectTimeout = Duration.ofSeconds(5);
 
-        /**
-         * 同步调用的读超时。流式不走这个（读超时会掐断长回答），
-         * 流式的整体上限由 HTTP 通道的 streamTimeout 加取消传播兜底。
-         */
+                /** 同步调用的读超时。流式不走这个（读超时会掐断长回答）， 流式的整体上限由 HTTP 通道的 streamTimeout 加取消传播兜底。 */
         private Duration readTimeout = Duration.ofSeconds(60);
 
-        /**
-         * 采样温度。默认 {@code 0.0}：这是个查数、调工具的 Agent，不是写诗的——同一个问题两次问出
-         * 两个不同的数是故障。
-         */
+                /** 采样温度。默认 {@code 0.0}：这是个查数、调工具的 Agent，不是写诗的——同一个问题两次问出 两个不同的数是故障。 */
         private Double temperature = 0.0;
 
         /**

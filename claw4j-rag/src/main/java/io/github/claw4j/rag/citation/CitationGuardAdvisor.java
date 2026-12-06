@@ -110,11 +110,7 @@ public final class CitationGuardAdvisor implements CallAdvisor, StreamAdvisor {
         });
     }
 
-    /**
-     * 该补的清单。返回空串表示不用动。
-     *
-     * <p>这里同时是指标的唯一记账点：判定只在"这一轮确实注入了段落"时发生，闲聊与零命中都不进分母。
-     */
+        /** 该补的清单。返回空串表示不用动。 */
     private String footerFor(ChatClientResponse response, String answer) {
         List<Document> injected = injectedOf(response);
         if (injected.isEmpty()) {

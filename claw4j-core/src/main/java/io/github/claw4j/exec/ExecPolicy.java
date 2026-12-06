@@ -33,13 +33,7 @@ public final class ExecPolicy {
 
     private static final Pattern ROOT = Pattern.compile("^root$");
 
-    /**
-     * 解释器 → 内联求值的旗标。表照 ADR-0030 裁决四抄，改动要先改那张表。
-     *
-     * <p>shell 这一族（{@code sh} / {@code bash} / {@code zsh} / {@code dash} / {@code ksh}）也在这张表里：
-     * 它们加一个 {@code -c} 之后跟的是任意一段命令，与 {@code python3 -c} 是同一件事。
-     * 不认它，这张表就没有意义。
-     */
+        /** 解释器 → 内联求值的旗标。表照 ADR-0030 裁决四抄，改动要先改那张表。 */
     private static final Map<String, java.util.Set<String>> INLINE_EVAL_FLAGS = Map.ofEntries(
             Map.entry("sh", java.util.Set.of("-c")),
             Map.entry("bash", java.util.Set.of("-c")),
@@ -140,33 +134,28 @@ public final class ExecPolicy {
     }
 
     /**
-     * 白名单：把命令按顶层分隔符切开，**每一段**都命中某一项才放行。
+     * 白名单：把命令按顶层分隔符切开，每一段都命中某一项才放行。
      *
-     * <p>逐段而不是整条，是上游两家的共同口径：Claude Code 的规则「每个子命令都必须获得允许，
-     * 复合命令才能不经提示即执行」；OpenClaw 的规则「除非每个顶层分段都满足允许列表，
-     * 否则会拒绝命令串联」。整条匹配会误伤合法勘察（{@code head -2 a; cat a} 两段都在名单里），
-     * 而一次审批会把当前这一轮结束掉（ADR-0053 裁决 1），长任务因此被打散。
+     * <p>逐段而不是整条，是上游两家的共同口径：Claude Code 的「每个子命令都必须获得允许」，OpenClaw 的
+     * 「除非每个顶层分段都满足允许列表，否则拒绝命令串联」。整条匹配会误伤合法勘察
+     * （{@code head -2 a; cat a} 两段都在名单里），而一次审批会把当前这一轮结束掉（ADR-0053 裁决 1）。
      *
-     * <p><b>逐段不等于放松。</b>切出来的段里只要有一段不命中，整条就放行不了——
-     * {@code ls; rm -rf y} 的第二段没有任何条目能覆盖它。另外四类形态连"段"都不算，
-     * 直接不命中：{@link ShellText#redirectsOrBackgrounds 重定向与后台}
-     * （白名单覆盖不到它写向哪里）、命令替换（{@code $(…)} 与反引号能把任意命令塞进来）、
-     * 首尾是分隔符（切出来的段覆盖不了整条命令，本层读不懂就不放）。
+     * <p>逐段不等于放松：{@code ls; rm -rf y} 的第二段没有条目能覆盖它。另外四类形态连"段"都不算，直接
+     * 不命中：{@link ShellText#redirectsOrBackgrounds 重定向与后台}（白名单覆盖不到它写向哪里）、命令替换
+     * （{@code $(…)} 能把任意命令塞进来）、首尾是分隔符。
      *
-     * <p>每段匹配前先剥一层包装器（{@code timeout 30 cmd}）与开头的 {@code KEY=value}，
-     * 照 Claude Code 的剥离表——不剥的话 {@code timeout 30 python3 x.py} 的首 token 是
-     * {@code timeout}，明明在名单里的命令也要人点一次。
+     * <p>每段匹配前先剥一层包装器（{@code timeout 30 cmd}）与开头的 {@code KEY=value}，照 Claude Code 的
+     * 剥离表——不剥的话 {@code timeout 30 python3 x.py} 的首 token 是 {@code timeout}，明明在名单里的
+     * 命令也要人点一次。
      *
-     * <p><b>引号里的控制符只影响分段，不单独否决。</b>{@code grep 'a\|b' f} 那个竖线是正则的"或"，
-     * 不是管道。至于让 shell 带 {@code -c} 吃下一整段字符串——引号里那条命令确实会真的执行，
-     * 但它与"同样带 {@code -c}、字符串里没有分隔符"的那条是同一件事，后者本来就按可执行名放行。
-     * 所以"解释器内联求值"归 {@link #forceAsk} 按 {@code strictInlineEval} 判（上游的分工也是这样：
-     * 允许列表只认 argv 的可执行名，内联求值是另一档策略），白名单不在这里多判一次——
-     * 只挡带分隔符的那一半，挡的是形状而不是风险。
+     * <p>引号里的控制符只影响分段，不单独否决：{@code grep 'a\|b' f} 那个竖线是正则的"或"，不是管道。
+     * 解释器内联求值归 {@link #forceAsk} 按 {@code strictInlineEval} 判（上游的分工也是这样：允许列表
+     * 只认 argv 的可执行名），白名单不在这里多判一次。
      *
      * @param allow 白名单条目，逐项 strip 后比较；{@code null} 项被跳过
      * @param command 模型给的整条命令
-     * @return 放行返回 {@code true}；命令为空、有段没命中，或含上述"连段都不算"的形态时返回 {@code false}
+     * @return 放行返回 {@code true}；命令为空、有段没命中，或含上述"连段都不算"的形态时返回
+     *     {@code false}
      */
     public static boolean permits(java.util.List<String> allow, String command) {
         if (command == null || command.isBlank()) {
@@ -189,13 +178,7 @@ public final class ExecPolicy {
         return !segments.isEmpty() && segments.stream().allMatch(segment -> permitted(allow, segment));
     }
 
-    /**
-     * 一段命令是否命中白名单。
-     *
-     * @param allow 白名单条目
-     * @param segment 一段命令
-     * @return 命中返回 {@code true}
-     */
+        /** 一段命令是否命中白名单。 */
     private static boolean permitted(java.util.List<String> allow, String segment) {
         String effective = ShellText.withoutWrappers(segment);
         if (effective.isEmpty()) {

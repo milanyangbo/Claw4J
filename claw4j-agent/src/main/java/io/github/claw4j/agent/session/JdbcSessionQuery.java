@@ -104,12 +104,7 @@ public final class JdbcSessionQuery implements SessionQuery {
         return Optional.of(new SessionQuery.Conversation(sessionId, session.createdAt(), turns, hasMore));
     }
 
-    /**
-     * 侧边栏一行：id、建的时候、最后活动、标题。
-     *
-     * @param session 框架那一行
-     * @return 一行
-     */
+        /** 侧边栏一行：id、建的时候、最后活动、标题。 */
     private SessionQuery.Summary summarize(Session session) {
         List<SessionEvent> tail = sessions.getEvents(session.id(), EventFilter.lastN(1));
         Instant lastActivityAt = tail.isEmpty() ? session.createdAt() : tail.getLast().getTimestamp();
@@ -141,15 +136,7 @@ public final class JdbcSessionQuery implements SessionQuery {
         return first.isEmpty() ? null : first.getFirst().getMessage().getText();
     }
 
-    /**
-     * 这条会话最早一条事件的编号，用来判"后面还有没有更早的"。
-     *
-     * <p>判据只能是"窗口的第一条是不是全量里那条最早的"：{@code lastN} 会按轮补齐，
-     * 回条数与 limit 不等，靠数数会误报。
-     *
-     * @param sessionId 会话 id
-     * @return 编号；一条事件都没有时为 null
-     */
+        /** 这条会话最早一条事件的编号，用来判"后面还有没有更早的"。 */
     private String firstEventId(String sessionId) {
         List<SessionEvent> first = sessions.getEvents(sessionId, EventFilter.all());
         return first.isEmpty() ? null : first.getFirst().getId();

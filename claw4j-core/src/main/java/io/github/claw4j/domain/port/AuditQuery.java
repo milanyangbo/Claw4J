@@ -130,16 +130,15 @@ public interface AuditQuery {
     /**
      * 一行审计。字段与表一一对应，不做加工——加工放在读的人那边。
      *
-     * <p>唯一的例外是 {@code eventType}：它是 {@link #eventTypeOf} 从 {@code kind} 与消息方向推出来的
-     * 判别字段，表里没有这一列（票 07）。它留在这一层而不是交给每个读的人自己拼，是因为"进还是出"
-     * 与"是运行还是工具"这两格一旦各拼一次，两边迟早对不上，而那种不一致不会报错，只会让客户端
-     * 少认出一个变体。
+     * <p>唯一的例外是 {@code eventType}：它是从 {@code kind} 与消息方向推出来的判别字段，表里没有这一
+     * 列。留在这一层而不是交给每个读的人自己拼，是因为"进还是出"与"是运行还是工具"这两格一旦各拼一
+     * 次，两边迟早对不上，而那种不一致不会报错，只会让客户端少认出一个变体。
      *
      * @param seq 账本序号，翻页游标就是它
      * @param schemaVersion 记录格式版本，恒为 1（与 OpenClaw 的 {@code schemaVersion} 同义）
      * @param eventId 事件编号
      * @param sourceSequence 来源内序号：1 = started，2 = finished
-     * @param eventType 读侧变体判别，由 {@code kind} + 消息方向推出（票 07）
+     * @param eventType 读侧变体判别，由 {@code kind} + 消息方向推出
      * @param kind {@code agent_run} / {@code tool_action} / {@code message}
      * @param action 四个动作之一
      * @param status 结局
@@ -147,15 +146,14 @@ public interface AuditQuery {
      * @param redaction 恒为 {@code metadata_only}：让读的人一眼看见"这行没有内容"
      * @param executionId 这一轮的编号
      * @param sessionKey 会话键（不含段）
-     * @param sessionId 那一段（含段的 id）；与 OpenClaw 的同名两列一致
+     * @param sessionId 那一段（含段的 id）
      * @param agentId 哪个 agent 干的
      * @param actorType 执行者的种类：{@code agent} / {@code system} / {@code channel_sender}
      * @param actor 执行者的 id；通道来的人是假名（与 {@code accountRef} 同值）
      * @param channel 通道名；只有消息行有
-     * @param toolCallId 这次调用的编号（票 06）；只有工具行有值，取不到时 null。与 OpenClaw 的
-     *     {@code toolCallId} 同名同义（{@code audit-activity.ts:219}）
+     * @param toolCallId 这次调用的编号；只有工具行有值（{@code audit-activity.ts:219}）
      * @param toolName 工具名，运行类事件为 null
-     * @param argsDigest 参数指纹，运行类事件为 null。**扩展字段**：OpenClaw 没有这一列，不进读接口
+     * @param argsDigest 参数指纹，运行类事件为 null。扩展字段，不进读接口
      * @param approvalId 放行这次调用的审批编号。同样是扩展字段，不进读接口
      * @param at 发生时刻
      * @param message 消息专有的那一组；运行与工具事件为 null

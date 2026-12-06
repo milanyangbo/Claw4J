@@ -64,12 +64,7 @@ public final class SensitiveWords {
         return List.copyOf(words);
     }
 
-    /**
-     * 去掉 UTF-8 BOM。
-     *
-     * <p>Windows 记事本存下来的文件带 BOM，不去掉的话第一条词前面多一个不可见字符，
-     * 这条词从此永远不会命中——而文件里看着一切正常。
-     */
+        /** 去掉 UTF-8 BOM。 */
     private static String stripBom(String line) {
         return line.startsWith("\uFEFF") ? line.substring(1) : line;
     }

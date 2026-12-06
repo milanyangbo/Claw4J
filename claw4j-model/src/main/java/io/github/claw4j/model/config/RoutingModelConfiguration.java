@@ -45,17 +45,7 @@ public class RoutingModelConfiguration {
     /**
      * 按角色建链：main 一条，utility 按四态解析（explicit / disabled / auto / 继承）。
      *
-     * <p>每条角色链独立排候选，但<b>共享</b>冷却、闸与探测：限流是供应商的事，不因为换了个角色
-     * 就不算数。
-     *
-     * @param catalog       目录
-     * @param properties    配置（角色那一段）
-     * @param models        已建好的模型
-     * @param cooldowns     冷却表
-     * @param gate          准入闸
-     * @param probes        探测节流
-     * @param meterRegistry 可选
-     * @return 角色 → 链
+     * <p>条角色链独立排候选，但<b>共享</b>冷却、闸与探测：限流是供应商的事，不因为换了个角色就不算数。
      */
     @Bean
     public ModelRoles modelRoles(ModelCatalog catalog,
@@ -115,9 +105,6 @@ public class RoutingModelConfiguration {
 
     /**
      * 业务侧（ChatClient、AgentPort）按类型注入 {@code ChatModel}：{@code @Primary} 就是 main 那条链。
-     *
-     * @param roles 角色表
-     * @return main 的候选链
      */
     @Bean(ROUTING_BEAN)
     @Primary
@@ -184,15 +171,7 @@ public class RoutingModelConfiguration {
                 .orElseThrow(() -> new IllegalStateException("主供应商 " + provider + " 没有可用的模型行"));
     }
 
-    /**
-     * 有 registry 才包。没有 registry 表示没装 actuator——包一层也没地方导出，
-     * 只是多一层调用，原样返回。
-     *
-     * @param model    被包的模型
-     * @param route    路由名，作为计量标签
-     * @param registry 可能为 null
-     * @return 包了计量的模型，或原模型
-     */
+        /** 有 registry 才包。没有 registry 表示没装 actuator——包一层也没地方导出， 只是多一层调用，原样返回。 */
     private static ChatModel metered(ChatModel model, String route, String role, MeterRegistry registry) {
         return registry == null ? model : new MeteredChatModel(model, route, role, registry);
     }

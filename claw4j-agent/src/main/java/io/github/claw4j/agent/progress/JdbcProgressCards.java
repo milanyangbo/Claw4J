@@ -106,14 +106,7 @@ public final class JdbcProgressCards implements ProgressCards {
         return read(sessionKey).filter(JdbcProgressCards::visible);
     }
 
-    /**
-     * 清空：置 null 并 +1，不删行。
-     *
-     * @param sessionKey 会话
-     * @param expected   期望版本，可为 null
-     * @param now        时间
-     * @return 结果
-     */
+        /** 清空：置 null 并 +1，不删行。 */
     private Outcome clear(String sessionKey, Long expected, Timestamp now) {
         int changed = expected == null
                 ? jdbc.update(clear, now, sessionKey)
@@ -125,12 +118,7 @@ public final class JdbcProgressCards implements ProgressCards {
         return new Outcome.Cleared();
     }
 
-    /**
-     * 没写进去，把库里当前的返回去。
-     *
-     * @param sessionKey 会话
-     * @return {@link Outcome.Stale}；库里已无行时按"已清空"处理
-     */
+        /** 没写进去，把库里当前的返回去。 */
     private Outcome stale(String sessionKey) {
         return read(sessionKey)
                 .<Outcome>map(Outcome.Stale::new)
@@ -161,12 +149,7 @@ public final class JdbcProgressCards implements ProgressCards {
         return value == null ? null : value.toInstant();
     }
 
-    /**
-     * 有内容才算一张卡。它读出来时也是这个判据（{@code !markdown && !steps?.length → null}）。
-     *
-     * @param card 行
-     * @return 是否可见
-     */
+        /** 有内容才算一张卡。它读出来时也是这个判据（{@code !markdown && !steps?.length → null}）。 */
     private static boolean visible(Card card) {
         boolean hasMarkdown = card.markdown() != null && !card.markdown().isBlank();
         return hasMarkdown || !card.steps().isEmpty();

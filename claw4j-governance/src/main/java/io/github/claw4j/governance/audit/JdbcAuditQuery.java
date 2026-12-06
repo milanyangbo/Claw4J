@@ -61,10 +61,7 @@ public class JdbcAuditQuery implements AuditQuery {
                 message);
     };
 
-    /**
-     * 消息那几列。不是 message 行时整组为 null——读的人一眼就知道这一行没有那种字段，
-     * 而不是面对十二个空格去猜"是没记还是记了空"。
-     */
+        /** 消息那几列。不是 message 行时整组为 null——读的人一眼就知道这一行没有那种字段， 而不是面对十二个空格去猜"是没记还是记了空"。 */
     private static MessageRow messageOf(java.sql.ResultSet rs) throws java.sql.SQLException {
         String direction = rs.getString("direction");
         if (direction == null) {

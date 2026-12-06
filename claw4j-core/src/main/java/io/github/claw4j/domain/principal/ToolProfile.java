@@ -9,37 +9,25 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 /**
- * 一个部署的工具策略：选哪个画像（{@link ToolTier}），外加按工具的 allow / deny / alsoAllow
- * （P09 / ADR-0030 裁决一、裁决二）。
+ * 一个部署的工具策略：选哪个画像，外加按工具的 allow / deny / alsoAllow。
  *
- * <p>它的产出是清单，不是"执行前的拒绝"。切到 {@code messaging} 画像之后 {@code Bash}
- * 根本不在清单里，检索也检索不到，模型不会先计划再撞墙。这与"调了才发现被拒"有本质区别：
- * 后者白烧一轮上下文，而且模型会以为是自己参数写错了，换一种写法再试。
+ * <p>它的产出是清单，不是"执行前的拒绝"。切到 {@code messaging} 之后 {@code Bash} 根本不在清单里，
+ * 检索也检索不到，模型不会先计划再撞墙——后者白烧一轮上下文，而且模型会以为是自己参数写错，换一种
+ * 写法再试。
  *
- * <p>三个配置分量的角色不同，别混：
- * <ul>
- *   <li>{@code allow}——<b>只能在画像之内继续收窄</b>。画像里没有的工具写进 allow 不生效，
- *       只打一条告警（{@code widenBlocked}）。让 allow 放宽画像的话，画像就不再是安全默认，
- *       而变成一句"我大致开了这些"。</li>
- *   <li>{@code alsoAllow}——<b>显式放宽，能突破画像</b>。这是照 OpenClaw 的口子：
- *       想"messaging 画像但要跑一条命令"就写 {@code alsoAllow: [Bash]}，
- *       而不是把整个部署调成 coding 再 deny 一大串。只有显式写出来才放宽，这就是
- *       "不再隐式放宽"那条（它在 issue #47487 里专门把隐式行为改成了告警）。</li>
- *   <li>{@code deny}——排除，最后生效，压过前两者。</li>
- * </ul>
+ * <p>三个分量的角色不同：{@code allow} 只能在画像之内继续收窄，画像里没有的工具写进去只打一条告警；
+ * {@code alsoAllow} 是显式放宽，能突破画像；{@code deny} 最后生效，压过前两者。
  *
- * <p>一条反直觉但照抄：<b>只配 {@code alsoAllow}、不配 {@code allow} 的那一层等于不设限</b>。
- * {@code allow} 为空本来表示"不收窄"，此时再加上 {@code alsoAllow} 如果变成"只放这几个"，
- * 那 writer 的意思明明是"再加几个"，结果把其余全封了。OpenClaw 的处理是补一个 {@code *}
- * （那条 {@code IMPLICIT_ALLOW_ALL_FROM_ALSO_ALLOW}），我们按空 allow 处理，效果一致。
+ * <p>一条反直觉但照抄：只配 {@code alsoAllow}、不配 {@code allow} 的那一层等于不设限。空 allow 本来
+ * 表示"不收窄"，此时若变成"只放这几个"，writer 的意思明明是"再加几个"。OpenClaw 的处理是补一个
+ * {@code *}，我们按空 allow 处理，效果一致。
  *
- * <p>三个失败姿势都是启动失败，且都点名：工具没声明画像、同一工具同时在 allow 与 deny 里、
- * 筛完一个都不剩。前两条是配置错误，第三条是"把安全默认配成了没有能力"——一个工具都没有的
- * 部署里，模型连检索工具都看不见，表现出来是"它什么都不肯做"，而那与"它不会"很难区分。
+ * <p>三个失败姿势都是启动失败且都点名：工具没声明画像、同一工具同时在 allow 与 deny 里、筛完一个都
+ * 不剩。第三条是把安全默认配成了没有能力——模型连检索工具都看不见，表现出来是"它什么都不肯做"。
  *
- * @param profile  这个部署选的画像
- * @param allow    白名单，只能在画像之内收窄；空表示不额外收窄
- * @param deny     黑名单；压过 allow 与 alsoAllow
+ * @param profile 这个部署选的画像
+ * @param allow 白名单，只能在画像之内收窄；空表示不额外收窄
+ * @param deny 黑名单；压过 allow 与 alsoAllow
  * @param alsoAllow 显式放宽，能突破画像
  */
 public record ToolProfile(ToolTier profile, Set<String> allow, Set<String> deny, Set<String> alsoAllow) {
@@ -171,15 +159,7 @@ public record ToolProfile(ToolTier profile, Set<String> allow, Set<String> deny,
                 List.copyOf(byDeny), List.copyOf(widenBlocked), unused);
     }
 
-    /**
-     * 一个工具声明的画像集合。查不到就是配置错误，不是"按最宽处理"。
-     *
-     * <p>多个登记表声明同一个工具时取<b>并集</b>而不是"第一个命中的赢"：顺序依赖会让
-     * "某个模块多声明了一个画像"变成靠装配顺序决定的行为。重名本身该在清单断言上红。
-     *
-     * <p>报错带工具名而不只是"某个工具"：配置化之后一次会有几十个工具，
-     * 说不出是哪一个的话，这条校验只会让人把 profile 调回 {@code full} 了事。
-     */
+        /** 一个工具声明的画像集合。查不到就是配置错误，不是"按最宽处理"。 */
     private Set<ToolTier> declaredProfiles(String toolName, List<ToolTierRegistry> registries) {
         Set<ToolTier> declared = new LinkedHashSet<>();
         for (ToolTierRegistry registry : registries) {

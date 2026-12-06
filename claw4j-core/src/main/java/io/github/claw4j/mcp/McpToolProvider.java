@@ -192,13 +192,7 @@ public final class McpToolProvider implements ToolCallbackProvider, AutoCloseabl
         }
     }
 
-    /**
-     * 与一个 server 接触一次：成功就装上工具，失败就记 DOWN 并排下一次重试。
-     *
-     * @param retry 已经排过几次重试；0 表示首次接触（启动期）
-     * @param startup 启动期与运行期只差一处：配置错误在启动期抛出（启动失败），在运行期
-     *     停下来报 ERROR——那时应用已经在跑，起不来这个失败方式已经不可用了
-     */
+        /** 与一个 server 接触一次：成功就装上工具，失败就记 DOWN 并排下一次重试。 */
     private void contact(Server server, int retry, boolean startup) {
         List<Tool> listed;
         Observation observation = Observation.createNotStarted("mcp connect " + server.connection.name(),
@@ -246,16 +240,7 @@ public final class McpToolProvider implements ToolCallbackProvider, AutoCloseabl
         }
     }
 
-    /**
-     * 装上这一份工具清单。重名算配置错误（两个 server 导出同名工具）。
-     *
-     * <p><b>存在性过滤在这里做</b>（票 07）：过滤之后的名单就是 {@code server.tools}，
-     * 于是 callbacks、画像与 {@code toolNames()} 三者自动一致。被排掉的工具从来没有变成工具，
-     * {@code allow} 也就加不回来——这是这一层的定义，不是副作用。
-     *
-     * <p>每次 {@link #contact} 成功都会走这里，所以重连之后拿到的是<b>重新筛过</b>的清单，
-     * 不是第一次列出来的快照：server 升级后多导出的工具只有配置允许的才进得来。
-     */
+        /** 装上这一份工具清单。重名算配置错误（两个 server 导出同名工具）。 */
     private void install(Server server, List<Tool> tools) {
         ToolFilter filter = server.connection.toolFilter();
         List<Tool> kept = filter.filtersNothing()
@@ -303,12 +288,7 @@ public final class McpToolProvider implements ToolCallbackProvider, AutoCloseabl
         return null;
     }
 
-    /**
-     * 记 DOWN 并排下一次重试。
-     *
-     * <p>清单不清空：掉线之前成功列过的工具留在原处（见类注释）。连接要关掉：一条已经死掉的
-     * client 不会自己变好，不关的话下一次重试仍在摇同一棵死树，退避会一直空转到封顶。
-     */
+        /** 记 DOWN 并排下一次重试。 */
     private void unavailable(Server server, String reason) {
         Duration delay;
         int next;
@@ -364,12 +344,7 @@ public final class McpToolProvider implements ToolCallbackProvider, AutoCloseabl
         return delay;
     }
 
-    /**
-     * 启动日志里那一份清单：哪个 server 是 UP、哪个在等重试。
-     *
-     * <p>不写这一行的话，"配了三个 server、其中一个 DOWN"在日志里只剩一句 WARN，
-     * 而它属于哪一轮、另外两个怎么样，要人去数。启动清单是一眼能看完的那一份。
-     */
+        /** 启动日志里那一份清单：哪个 server 是 UP、哪个在等重试。 */
     private void logManifest() {
         Instant now = Instant.now();
         List<String> line = new ArrayList<>();

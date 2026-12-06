@@ -110,16 +110,7 @@ class SlackHttpReplySender implements SlackReplySender {
         }
     }
 
-    /**
-     * 排到本频道的下一个空位，必要时等一下。
-     *
-     * <p>刻意做成"预约下一个时刻"而不是"记上次发送的时刻"：两条消息几乎同时发出时
-     * （回执与短答案就是），后者两条都会看到"已经隔了 0 毫秒"然后一起发。
-     * {@code compute} 是原子的，所以并发的那两条会拿到相差一个间隔的两个时刻。
-     *
-     * <p>第一条不等：拿到的是 {@code now}。这一点很重要——回调线程上也会走到这里
-     * （认人失败、线程池满那两条分支是同步发的），多等一个间隔就可能把 3 秒的应答窗口挤掉。
-     */
+        /** 排到本频道的下一个空位，必要时等一下。 */
     private void awaitTurn(String channel) {
         long interval = minInterval == null ? 0 : minInterval.toMillis();
         if (interval <= 0) {
@@ -138,11 +129,7 @@ class SlackHttpReplySender implements SlackReplySender {
         }
     }
 
-    /**
-     * 发一次 {@code chat.postMessage}。
-     *
-     * @return Slack 的 {@code ok} 与 {@code error}；429 时带上 {@code Retry-After}
-     */
+        /** 发一次 {@code chat.postMessage}。 */
     private Result post(String channel, String threadTs, String text) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("channel", channel);
@@ -169,10 +156,7 @@ class SlackHttpReplySender implements SlackReplySender {
         return new Result(ok, error, retryAfter);
     }
 
-    /**
-     * {@code Retry-After} 的单位是<b>秒</b>。读不到就给一个保守值——
-     * 比"立刻重试"好：立刻重试几乎必然再撞一次。
-     */
+        /** {@code Retry-After} 的单位是<b>秒</b>。读不到就给一个保守值—— 比"立刻重试"好：立刻重试几乎必然再撞一次。 */
     private static long retryAfterMillis(HttpResponse<String> response) {
         String header = response.headers().firstValue("Retry-After").orElse("");
         if (header.isBlank()) {
@@ -193,10 +177,7 @@ class SlackHttpReplySender implements SlackReplySender {
         }
     }
 
-    /**
-     * 解析成 JSON 树。{@code null} 表示响应体是空的或不是 JSON——
-     * 网关挡住时返回的是 HTML，那时候"不是 JSON"本身就是最有用的信息，所以带上一段原文。
-     */
+        /** 解析成 JSON 树。{@code null} 表示响应体是空的或不是 JSON—— 网关挡住时返回的是 HTML，那时候"不是 JSON"本身就是最有用的信息，所以带上一段原文。 */
     private JsonNode jsonOf(HttpResponse<String> response) {
         String body = response.body() == null ? "" : response.body();
         if (body.isBlank()) {
@@ -241,13 +222,7 @@ class SlackHttpReplySender implements SlackReplySender {
         return value == null || value.isNull() ? "" : value.asString("");
     }
 
-    /**
-     * 一次发送的结果。三个字段就够：成功看 {@code ok}，排错看 {@code error}，限流看重试间隔。
-     *
-     * @param ok                Slack 的 {@code ok} 字段，<b>不是</b> HTTP 状态码
-     * @param error             {@code ok=false} 时的错误码；空串表示没给
-     * @param retryAfterMillis  {@code Retry-After} 换算成毫秒；不是限流时无意义
-     */
+        /** 一次发送的结果。三个字段就够：成功看 {@code ok}，排错看 {@code error}，限流看重试间隔。 */
     private record Result(boolean ok, String error, long retryAfterMillis) {
 
         /**

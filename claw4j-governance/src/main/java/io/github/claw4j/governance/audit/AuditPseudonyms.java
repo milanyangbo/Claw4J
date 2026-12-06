@@ -85,12 +85,7 @@ public final class AuditPseudonyms {
         }
     }
 
-    /**
-     * 取密钥，没有就生成一行。
-     *
-     * <p>{@code on conflict do nothing} + 再读一次：两个实例同时首启时，只有一个能插进去，
-     * 另一个读到的必须是已经落库的那一把——各自用自己刚生成的那把会让同一批消息分裂成两套假名。
-     */
+        /** 取密钥，没有就生成一行。 */
     private void ensureKey() {
         if (key != null) {
             return;

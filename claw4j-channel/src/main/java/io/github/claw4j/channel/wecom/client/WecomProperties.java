@@ -21,20 +21,19 @@ import java.util.Set;
  *   <tr><td>{@code corp-id}</td><td>我的企业 → 企业信息 → 企业 ID</td>
  *       <td>换不到 token，发送全失败</td></tr>
  *   <tr><td>{@code corp-secret}</td><td>应用 → 自建应用 → Secret</td><td>同上</td></tr>
- *   <tr><td>{@code agent-id}</td><td>同一个页面 → AgentId</td><td>接口报 {@code 40056}，消息发不到人</td></tr>
+ *   <tr><td>{@code agent-id}</td><td>同一个页面 → AgentId</td>
+ *       <td>接口报 {@code 40056}，消息发不到人</td></tr>
  *   <tr><td>{@code token}</td><td>接收消息 → API 接收消息 → Token</td>
  *       <td>签名永远对不上，回调一律被拒</td></tr>
  *   <tr><td>{@code encoding-aes-key}</td><td>同一页 → EncodingAESKey</td>
  *       <td>解密抛异常，用户永远等不到回答</td></tr>
  * </table>
  *
- * <p>这里只登记「谁是谁」，不写「角色能看什么」：授权表只有一份，在
- * {@code claw4j.channel.http.roles}。与飞书那一份逐条同构，理由也同构（见
- * {@code FeishuChannelProperties} 的 javadoc）：
- * 两个通道的差别只在认人，一张表写在两个地方，迟早改一处漏一处。
+ * <p>这里只登记「谁是谁」，授权表只有一份，在 {@code claw4j.channel.http.roles}（理由同
+ * {@code FeishuChannelProperties}）：一张表写在两个地方，迟早改一处漏一处。
  *
- * <p>没有默认角色。认不出就拒绝（ADR-0007）：企业微信进来的是真人，而这里的
- * {@code roles.*.users} 填的是成员 UserID，没登记的人不该拿到任何一张表。
+ * <p>没有默认角色，认不出就拒绝（ADR-0007）：{@code roles.*.users} 填的是成员 UserID，没登记的人
+ * 不该拿到任何一张表。
  */
 @ConfigurationProperties(prefix = "claw4j.channel.wecom")
 public class WecomProperties {
@@ -59,22 +58,10 @@ public class WecomProperties {
     /** 接收消息用的 EncodingAESKey（43 位），解密密钥由它派生。 */
     private String encodingAesKey = "";
 
-    /**
-     * 接口地址。写成可改的是为了本地能拿一个假的企业微信跑通"换 token → 发消息"
-     * 这条链路（{@code WecomHttpReplySender} 的用例就是这么做的）。
-     */
+        /** 接口地址。写成可改的是为了本地能拿一个假的企业微信跑通"换 token → 发消息" 这条链路（{@code WecomHttpReplySender} 的用例就是这么做的）。 */
     private String apiBase = "https://qyapi.weixin.qq.com";
 
-    /**
-     * 谁可以用这条通道：成员 UserID。
-     *
-     * <p>空的含义是<b>谁都不能</b>，不是"谁都能"——这是"任何能往通道里发消息的人都能触发这个
-     * agent"的唯一一道门。默认写成空，忘了配的表现是所有人都收到「不在白名单里」，而反向的
-     * 默认（空＝全放）会让一次漏配变成对外裸奔。{@code ["*"]} 是显式写下的"谁都行"。
-     *
-     * <p>原来这里按角色分组（{@code roles.<角色>.users}），角色再指向一张共用授权表。那套授权
-     * 随权限登记表在 ADR-0030 里整块下线：进来之后能看见什么由工具清单与审批决定。
-     */
+        /** 谁可以用这条通道：成员 UserID。 */
     private Set<String> users = new LinkedHashSet<>();
 
     /** 五样齐了才算配好。半配（只给了 corp-id）等同于没配：装配条件不成立。 */

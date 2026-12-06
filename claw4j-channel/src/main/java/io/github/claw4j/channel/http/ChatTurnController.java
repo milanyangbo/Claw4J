@@ -201,12 +201,7 @@ public class ChatTurnController {
         return new SseEmitter(timeoutMillis);
     }
 
-    /**
-     * 把 Agent 吐出的一块转成事件。
-     *
-     * <p>结束帧同时是"这一轮完了"的信号（{@code AgentPort} 的契约），所以 {@code run.finished}
-     * 在这里发，响应体那边不再发第二遍——两套结束信号并存，下一个读这段代码的人必然踩一个。
-     */
+        /** 把 Agent 吐出的一块转成事件。 */
     private void publish(String chatRef, OutboundMessage chunk) {
         if (chunk.finalChunk()) {
             bus.emit(chatRef, TurnEvent.RUN_FINISHED, chunk.text(), chunk.executionId());
@@ -236,11 +231,7 @@ public class ChatTurnController {
         }
     }
 
-    /**
-     * 失败原因写成一句人话，不带头尾的堆栈。
-     *
-     * <p>它会原样进 UI，堆栈里全是内部类名，对看的人没有意义；要追栈去日志。
-     */
+        /** 失败原因写成一句人话，不带头尾的堆栈。 */
     private static String reasonOf(Throwable error) {
         String message = error.getMessage();
         return message == null || message.isBlank() ? error.getClass().getSimpleName() : message;

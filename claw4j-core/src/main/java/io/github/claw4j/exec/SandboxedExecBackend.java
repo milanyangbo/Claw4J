@@ -59,12 +59,7 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
      */
     private final Set<ExecHandle> backgroundShells = ConcurrentHashMap.newKeySet();
 
-    /**
-     * 命令交给谁跑。{@code null} 表示宿主。
-     *
-     * <p>非空时是库的 {@code DockerCliExecBackend}：托管容器、后台句柄、超时在容器内杀 PID、
-     * 退出回收都在里面。这一层不自己拼 {@code docker run}。
-     */
+        /** 命令交给谁跑。{@code null} 表示宿主。 */
     private final ExecBackend container;
 
     /**
@@ -313,16 +308,7 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
         }
     }
 
-    /**
-     * 批准的那份计划要和现在要跑的一致。
-     *
-     * <p>没有计划也算不一致：一份只有"批了"、说不出批的是什么的批准，不该放行任何一条命令——
-     * 那与空串指纹同一个取向（升级之后要重批一次）。
-     *
-     * @param decision 结论
-     * @param request  现在这次请求
-     * @throws ExecViolationException 不一致
-     */
+        /** 批准的那份计划要和现在要跑的一致。 */
     private static void requireFrozenPlan(ExecApprovalPort.Decision decision,
                                          ExecApprovalPort.Request request) {
         FrozenPlan approved = decision.plan();
@@ -336,15 +322,7 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
                 + "\n改了命令就要重新批一次——旧的批准不能用在新的命令上。");
     }
 
-    /**
-     * 这一轮拿不到结论时那句话。
-     *
-     * <p>三句都要说清：没有执行、不要重试同一个调用、没有新的输出。少一句，模型就会把同一条命令
-     * 原样再发一遍，而那既不会变成批准，又会把真正的进展挤掉。
-     *
-     * @param decision 结论
-     * @return 回给模型的那段文本
-     */
+        /** 这一轮拿不到结论时那句话。 */
     private static String undecidedText(ExecApprovalPort.Decision decision) {
         StringBuilder text = new StringBuilder("这条命令没有执行：");
         text.append(decision.detail().isBlank() ? "拿不到审批结论" : decision.detail()).append('。');
@@ -356,12 +334,7 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
                 .append("再发一次既不会变成批准，也不会生成新的审批。").toString();
     }
 
-    /**
-     * 复核器放不放行这一次。只有 {@code autoReview=true} 且真的是"未命中"时才问它。
-     *
-     * <p>{@code ask=always} 不走复核器：那一档的含义是"每条都要人看"，让复核器代劳就等于把它变成
-     * {@code on-miss}。
-     */
+        /** 复核器放不放行这一次。只有 {@code autoReview=true} 且真的是"未命中"时才问它。 */
     private boolean reviewAllows(ExecPolicy.Settings settings, boolean allowlisted, boolean durable,
                                  ExecSpec spec) {
         if (!settings.autoReview()
@@ -402,24 +375,13 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
         return "这条命令没有命中白名单，当前档位要求人先批（白名单：" + allowText() + "）";
     }
 
-    /**
-     * 这一段会话的提权档。没有上下文（不是从工具回调进来的）时按不提权。
-     *
-     * @return 提权档
-     */
+        /** 这一段会话的提权档。没有上下文（不是从工具回调进来的）时按不提权。 */
     private static Elevation elevation() {
         ExecCallContext context = ExecCallContext.current();
         return context == null ? Elevation.OFF : context.elevation();
     }
 
-    /**
-     * 命令"看起来在哪个目录里跑"。审批请求、复核器与拒绝信息读的都是它。
-     *
-     * <p>容器模式下报的是容器里的目录：模型写的命令确实跑在 {@code /workspace}，给它看宿主路径
-     * 等于让它拿着一个自己点不到的地方去解释失败。宿主模式照旧报工作区。
-     *
-     * @return 给模型与审批人看的目录
-     */
+        /** 命令"看起来在哪个目录里跑"。审批请求、复核器与拒绝信息读的都是它。 */
     private Path displayDirectory() {
         return container == null
                 ? properties.workspace().toAbsolutePath().normalize()

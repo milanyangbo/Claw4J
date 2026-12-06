@@ -47,20 +47,10 @@ public final class RuleToolIndex implements ToolIndex {
 
     private final ToolCategories categories;
 
-    /**
-     * 每个会话这一轮有哪些工具，按名字留一份引用。
-     *
-     * <p>必须自己留：规则点名的工具可能压根没被内层检索出来（那正是规则存在的理由），
-     * 拿不到 {@link ToolReference} 就没法把它塞进结果——{@code ToolReference} 要求 summary 非空。
-     */
+        /** 每个会话这一轮有哪些工具，按名字留一份引用。 */
     private final Map<String, Map<String, ToolReference>> bySession = new ConcurrentHashMap<>();
 
-    /**
-     * 已经告警过的工具名，避免每轮都刷同一条。
-     *
-     * <p>规则里写错一个工具名是配置错误，但它不该让整轮对话失败：跳过它、留一行 WARN，
-     * 剩下的规则照常生效。
-     */
+        /** 已经告警过的工具名，避免每轮都刷同一条。 */
     private final Set<String> warned = ConcurrentHashMap.newKeySet();
 
     /**
@@ -139,15 +129,7 @@ public final class RuleToolIndex implements ToolIndex {
         return this.delegate;
     }
 
-    /**
-     * 第一条命中的规则，按配置顺序。
-     *
-     * <p>取第一条而不是把命中的全并起来：两条规则同时命中时，谁先谁后是配置作者写下的顺序，
-     * 有了明确答案；合并则要再定义一个"规则之间怎么排"，而那件事没有更好的依据。
-     *
-     * @param query 模型这一轮写的检索词
-     * @return 命中的规则；query 为空或一条都不命中时为 {@code null}
-     */
+        /** 第一条命中的规则，按配置顺序。 */
     private CompiledRule match(String query) {
         if (query == null || query.isBlank()) {
             return null;
@@ -188,16 +170,7 @@ public final class RuleToolIndex implements ToolIndex {
         return false;
     }
 
-    /**
-     * 规则点名、且这一轮真的能用的工具，按规则里的顺序。
-     *
-     * <p>模型传了 {@code categoryFilter} 时按它过滤：那是模型明确的收窄，规则不该把它推翻。
-     * 这一条与 {@link NamespacedToolIndex} 的过滤是同一个判据（{@link ToolCategories#categoryOf}）。
-     *
-     * @param request 这一轮的检索请求
-     * @param rule    命中的规则
-     * @return 可以置顶的工具引用；一个都用不上时为空
-     */
+        /** 规则点名、且这一轮真的能用的工具，按规则里的顺序。 */
     private List<ToolReference> promoted(ToolSearchRequest request, CompiledRule rule) {
         Map<String, ToolReference> available = this.bySession.getOrDefault(request.sessionId(), Map.of());
         String wanted = request.categoryFilter();

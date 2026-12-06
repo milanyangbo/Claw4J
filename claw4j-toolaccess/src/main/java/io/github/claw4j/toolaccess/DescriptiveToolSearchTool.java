@@ -120,12 +120,7 @@ public class DescriptiveToolSearchTool {
         return value instanceof Map<?, ?> map ? (Map<String, ToolCallback>) map : Map.of();
     }
 
-    /**
-     * 描述压成一行：取第一段，超长就截。
-     *
-     * <p>工具的 description 常常是好几段带 "Usage:" 的长文本（{@code MemoryView} 那份五百多字）。
-     * 五条命中各带五百字，等于把索引又塞回提示词里，披露层省下的东西全还回去了。
-     */
+        /** 描述压成一行：取第一段，超长就截。 */
     private static String descriptionOf(ToolReference reference) {
         String summary = reference.summary() == null ? "" : reference.summary().strip();
         int end = summary.indexOf('\n');
@@ -145,16 +140,7 @@ public class DescriptiveToolSearchTool {
         return firstLine.substring(0, MAX_DESCRIPTION_CHARS - 1) + "…";
     }
 
-    /**
-     * 把 input schema 压成一行签名。
-     *
-     * <p>只保留"调用方要传什么"：参数名、是否必填、类型。不展开嵌套结构——那正是完整 schema 的活，
-     * 下一轮就会给。取不到定义时返回空串，而不是编一个：模型看到空串会去调工具，看到假签名会传错参数。
-     *
-     * <p>解析成 {@code Map} 而不是 JSON 树：{@code JsonHelper} 走的是框架那一版 Jackson，
-     * 树类型的抽象节点在它那边反序列化会失败（实测报 "Cannot construct instance of JsonNode"）。
-     * 普通 Map 是任何一版都能读的形状。
-     */
+        /** 把 input schema 压成一行签名。 */
     private static String signatureOf(String toolName, Map<String, ToolCallback> callbacks) {
         ToolCallback callback = callbacks.get(toolName);
         if (callback == null) {

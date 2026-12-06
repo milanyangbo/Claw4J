@@ -4,24 +4,15 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import io.github.claw4j.domain.port.AuditQuery;
 
 /**
- * 一条审计事件的**报文形状**（ADR-0037 第三批）：四个变体的并集，空字段不出现在 JSON 里。
+ * 一条审计事件的报文形状：四个变体的并集，空字段不出现在 JSON 里。
  *
- * <p>为什么要单独一层而不是直接序列化 {@link AuditQuery.Row}：
+ * <p>不直接序列化 {@link AuditQuery.Row}：OpenClaw 的四个变体都是 {@code additionalProperties:
+ * false} 的闭对象（{@code audit-activity.ts:135-142}），多带一个字段在严格客户端那里就是解析失败，
+ * 而"空字段写 null"也算多带。名字与类型也要对上——{@code sequence} / {@code occurredAt} /
+ * {@code actor} 与库里的列不是同一个形状，翻译只在 {@link #of} 一处发生。
  *
- * <ul>
- *   <li>OpenClaw 的四个变体都是 {@code additionalProperties: false} 的闭对象
- *       （{@code audit-activity.ts:135-142}）。多带一个字段（我们的 {@code argsDigest} /
- *       {@code approvalId} / 嵌套的 {@code message}）在严格客户端那里就是解析失败；
- *       而"空字段写 null 也算多带一个字段"，所以必须整个省掉。</li>
- *   <li>名字与类型要对上：它的 {@code sequence} / {@code occurredAt}（Unix 毫秒整数）/
- *       {@code actor}（{@code {type,id}} 对象）/ {@code outcome}，与库里的 {@code seq} /
- *       {@code at}（timestamptz）/ {@code actor_type}+{@code actor} / {@code message_outcome} /
- *       {@code execution_id} 不是同一个形状。翻译只在这一处发生。</li>
- * </ul>
- *
- * <p>两类字段**故意不外带**：{@code args_digest} 与 {@code approval_id} 是我们的扩展列
- * （OpenClaw 用 execution decision 那一层回答"这次执行是哪次批准的"），留在库里供 SQL 追。
- * 把它们塞进报文，就等于让这个接口不再是它那份 schema 的实例。
+ * <p>{@code args_digest} 与 {@code approval_id} 是扩展列，故意不外带：留在库里供 SQL 追，塞进报文
+ * 就等于让这个接口不再是它那份 schema 的实例。
  *
  * @param eventType 变体判别：{@code agent_run} / {@code tool_action} / {@code inbound_message} /
  *     {@code outbound_message}
@@ -38,10 +29,7 @@ import io.github.claw4j.domain.port.AuditQuery;
  * @param agentId 哪个 agent
  * @param sessionKey 会话键（不含段）
  * @param sessionId 那一段
- * @param executionId 报文里的执行编号。**这一格沿线格式叫 {@code executionId}**（票 16）：它的
- *     {@code audit-activity.ts:112-120} 在同一格写的是"跨轮共享的关联"那个名字，而那是它多出来的
- *     一层（ADR-0038）——我们没有，所以不在边界上留它的名字。拼法与本仓其他线格式一致
- *     （{@code /api/chat} 的 {@code AskResponse}、{@code /api/approvals} 的 {@code ApprovalView}）
+ * @param executionId 执行编号。这一格沿线格式就叫 {@code executionId}，不跟它的关联层命名
  * @param toolCallId 调用编号（已哈希）
  * @param toolName 工具名
  * @param channel 通道名；只有消息行

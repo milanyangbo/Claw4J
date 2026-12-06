@@ -82,13 +82,7 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
     /** 已经告警过的 {@code pinned} 名字。同一个名字每轮告警一次会把日志刷满，而它是个配置错误。 */
     private final Set<String> warnedPinnedNames = ConcurrentHashMap.newKeySet();
 
-    /**
-     * "用户这么说，就把这几个工具给他"——{@code rules} 里标了 {@code gate: true} 的那几条（票 34）。
-     *
-     * <p>与 {@code RuleToolIndex} 用的是同一份配置，但判据不同：那边看**模型改写的检索词**，
-     * 这边看**用户原话**。要两个都留，是因为它们堵的是两个不同的洞：模型搜了、但那条规则的名字
-     * 没被它写进 query，与模型压根不搜（用户点名它都断言"没有这个工具"）。
-     */
+        /** "用户这么说，就把这几个工具给他"——{@code rules} 里标了 {@code gate: true} 的那几条。 */
     private final List<Mention> mentionRules;
 
     protected DisclosureToolCallingAdvisor(ToolCallingManager toolCallingManager, int advisorOrder,
@@ -149,16 +143,7 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
 
     // ------------------------------------------------------------------ 共用
 
-    /**
-     * 开一轮：数工具、定"全塞还是检索"、检索模式下建索引并把提示词接上。
-     *
-     * <p>全塞时不建索引：那是纯开销，而这一轮一个检索都不会发生。也不拼提示词——提示词说的是
-     * "你只看得见找工具这个工具"，全塞时这句话是假的，而模型会照它去做（先去检索一遍全量的东西）。
-     *
-     * @param request 请求
-     * @param options 工具选项（调用方已判过类型）
-     * @return 这一轮要用的请求
-     */
+        /** 开一轮：数工具、定"全塞还是检索"、检索模式下建索引并把提示词接上。 */
     private ChatClientRequest initialize(ChatClientRequest request, ToolCallingChatOptions options) {
         String sessionId = sessionIdOf(request.context());
         List<ToolReference> references = referencesOf(options);
@@ -194,12 +179,7 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
                 .build();
     }
 
-    /**
-     * 每一轮：决定这次交给模型的清单。
-     *
-     * @param request 请求
-     * @return 清单可能被替换过的请求
-     */
+        /** 每一轮：决定这次交给模型的清单。 */
     @SuppressWarnings("unchecked")
     private ChatClientRequest prepare(ChatClientRequest request) {
         Object revealAll = request.context().get(REVEAL_ALL_KEY);
@@ -239,15 +219,7 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
                 .build();
     }
 
-    /**
-     * 常驻的那几个：配置说每轮都要在，那么不管检索到没检索到都在。
-     *
-     * <p>名字对不上时告警并跳过，不抛：同一份配置会在多个部署间共用（有人多接了几个 MCP，
-     * 有人没接），写错一个名字不该让整个部署起不来。名字是否有效由这一行日志回答。
-     *
-     * @param callbacks 这一轮可用的回调
-     * @param selected  要交给模型的清单
-     */
+        /** 常驻的那几个：配置说每轮都要在，那么不管检索到没检索到都在。 */
     private void addPinned(Map<String, ToolCallback> callbacks, Set<ToolCallback> selected) {
         for (String name : this.properties.pinned()) {
             ToolCallback callback = callbacks.get(name);
@@ -296,16 +268,7 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
         }
     }
 
-    /**
-     * 编译"按原话点亮"的规则：只取 {@code gate: true} 的那几条。
-     *
-     * <p>没标 gate 的规则不动——它们本来就由 {@code RuleToolIndex} 在检索里置顶，把它们也塞进清单
-     * 等于绕过检索，那是另一回事。正则写错在构造时抛，与 {@code RuleToolIndex} 同一个态度：
-     * 别留到运行期被 catch 成一次空结果。
-     *
-     * @param rules 配置里的规则，可为 null
-     * @return 编译好的规则
-     */
+        /** 编译"按原话点亮"的规则：只取 {@code gate: true} 的那几条。 */
     private static List<Mention> compileMentions(List<ToolSearchProperties.Rule> rules) {
         if (rules == null || rules.isEmpty()) {
             return List.of();
@@ -341,12 +304,7 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
         return value instanceof String text ? text : null;
     }
 
-    /**
-     * 一条"按原话点亮"的规则。
-     *
-     * @param pattern 用户原话里要出现的样子
-     * @param tools   命中就给的工具名
-     */
+        /** 一条"按原话点亮"的规则。 */
     private record Mention(Pattern pattern, List<String> tools) {
     }
 
@@ -377,15 +335,7 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
         }
     }
 
-    /**
-     * 把这一轮的工具建成索引——工具集没变就不重建。
-     *
-     * <p>指纹只算名字与描述：参数改了但名字描述没改时不该重建（模型的检索只看得见这两个字段）。
-     * 用 SHA-256 而不是拼字符串，是因为名字里可能含有任何分隔符。
-     *
-     * @param sessionId  会话
-     * @param references 这一轮的工具
-     */
+        /** 把这一轮的工具建成索引——工具集没变就不重建。 */
     private void indexIfChanged(String sessionId, List<ToolReference> references) {
         String fingerprint = fingerprintOf(references);
         this.indexedFingerprints.compute(sessionId, (id, current) -> {
@@ -413,15 +363,7 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
         return context.get(key).toString();
     }
 
-    /**
-     * 从历史里认出"之前检索到过的工具名"。
-     *
-     * <p>只认检索工具自己的响应：模型的正文里出现一个工具名不算数——那样用户随便说一句
-     * "用 Read 读一下"就能把工具塞进清单，等于绕过检索。同一轮可能有多个并行检索，全都要认。
-     *
-     * @param messages 当前对话历史
-     * @return 工具名，按出现顺序
-     */
+        /** 从历史里认出"之前检索到过的工具名"。 */
     private List<String> referencedNames(List<Message> messages) {
         String searchToolName = this.toolSearchToolCallback.getToolDefinition().name();
         return messages.stream()
@@ -465,12 +407,7 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
         return names;
     }
 
-    /**
-     * 一条命中的名字：老形状是字符串，新形状是带 {@code name} 的对象。
-     *
-     * @param hit 一条命中
-     * @return 工具名；解不出来时为空串
-     */
+        /** 一条命中的名字：老形状是字符串，新形状是带 {@code name} 的对象。 */
     private static String nameOf(Object hit) {
         if (hit instanceof String name) {
             return name;

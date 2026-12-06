@@ -46,14 +46,7 @@ public final class McpConnection implements AutoCloseable {
 
     private final Duration requestTimeout;
 
-    /**
-     * 握手（{@code initialize}）的等待上限，与单次请求超时分开。
-     *
-     * <p>两者量级差得远：一次工具调用通常几百毫秒，而 {@code npx} 这类启动器要解析包、
-     * 可能要访问 registry——本机实测 {@code npx -y @modelcontextprotocol/server-everything}
-     * 在缓存已热时仍要 50 秒才走完握手。SDK 默认的 20 秒，会让一个正常的 server
-     * 以 {@code Client failed to initialize} 的形式被判成连不上。
-     */
+        /** 握手（{@code initialize}）的等待上限，与单次请求超时分开。 */
     private final Duration initializationTimeout;
 
     private final AtomicInteger initializations = new AtomicInteger();
@@ -62,12 +55,7 @@ public final class McpConnection implements AutoCloseable {
 
     private McpSyncClient client;
 
-    /**
-     * 重开也失败时的回调（票 03）。为 null 表示没人关心这条连接的生死（单测、例子）。
-     *
-     * <p>上层（{@link McpToolProvider}）靠它把状态记成 DOWN 并在后台退避重试；没有它，
-     * 一次重开失败就只是一次普通的工具失败，那个 server 再也不会被重新连上。
-     */
+        /** 重开也失败时的回调。为 null 表示没人关心这条连接的生死（单测、例子）。 */
     private volatile Runnable onLost;
 
     /** 用默认请求超时与默认握手超时建一条连接；真实连接在第一次用到时才建立。 */
@@ -171,11 +159,7 @@ public final class McpConnection implements AutoCloseable {
         }
     }
 
-    /**
-     * 告诉上层这条连接重开也建不起来了。
-     *
-     * <p>回调里抛出的异常一律吞掉：它不该把"这次工具调用失败"变成另一种失败。
-     */
+        /** 告诉上层这条连接重开也建不起来了。 */
     private void lost(RuntimeException failure) {
         Runnable listener = onLost;
         if (listener == null) {

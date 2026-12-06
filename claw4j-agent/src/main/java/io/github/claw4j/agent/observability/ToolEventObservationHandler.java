@@ -58,18 +58,10 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
 
     private final TurnEventSink sink;
 
-    /**
-     * 事件里带不带参数与结果（{@code claw4j.agent.tool-progress}）。
-     *
-     * <p>默认 {@code explain}：名字与耗时。选 {@code raw} 就表示**参数与返回会写进 HTTP 事件流**，
-     * 那是部署方显式选择的事，不是这里替它决定的。
-     */
+        /** 事件里带不带参数与结果（{@code claw4j.agent.tool-progress}）。 */
     private final boolean detailed;
 
-    /**
-     * 参数摘要最多多少字符。200 够看清"它去找什么"（一个 glob、一条 SQL 的开头），
-     * 又不至于把整个文件内容搬进事件流。
-     */
+        /** 参数摘要最多多少字符。200 够看清"它去找什么"（一个 glob、一条 SQL 的开头）， 又不至于把整个文件内容搬进事件流。 */
     private static final int ARGS_MAX = 200;
 
     /** 结果摘要最多多少字符：比参数宽，因为"返回了什么"要看得出对错。 */
@@ -161,12 +153,7 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
         return context.getToolDefinition() == null ? "工具" : context.getToolDefinition().name();
     }
 
-    /**
-     * 开始那一行：名字，{@code raw} 档再跟一段参数摘要。
-     *
-     * @param context 工具观测上下文
-     * @return 给人看的一句话
-     */
+        /** 开始那一行：名字，{@code raw} 档再跟一段参数摘要。 */
     private String startedText(ToolCallingObservationContext context) {
         String name = nameOf(context);
         if (!detailed) {
@@ -203,16 +190,7 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
         return text.toString();
     }
 
-    /**
-     * 把一段可能带换行的载荷压成一行，超长截断。
-     *
-     * <p>不解析、不重排：参数是模型给的 JSON，原样摆出来就够了——重排之后与"它实际传了什么"
-     * 就对不上了，而这正是要看它的原因。
-     *
-     * @param raw 原始载荷，可为 null
-     * @param max 最多保留多少字符
-     * @return 一行文本；{@code raw} 为空时返回空串
-     */
+        /** 把一段可能带换行的载荷压成一行，超长截断。 */
     private static String oneLine(String raw, int max) {
         if (raw == null || raw.isBlank()) {
             return "";
@@ -221,12 +199,7 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
         return flat.length() <= max ? flat : flat.substring(0, max) + "…";
     }
 
-    /**
-     * 从工具观测往上找这一轮是哪个会话。
-     *
-     * @param context 工具观测的上下文
-     * @return 会话键；链上没带就返回 null，调用方据此什么都不发
-     */
+        /** 从工具观测往上找这一轮是哪个会话。 */
     private String chatIdOf(ToolCallingObservationContext context) {
         String found = chatIdIn(context.getParentObservation());
         if (found == null && registry != null) {
@@ -238,16 +211,7 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
         return found;
     }
 
-    /**
-     * 顺着一条观测往上找带会话键的那一层。
-     *
-     * <p>父观测只给视图（{@link ObservationView}），而视图的默认实现就是那个观测自己的 Context
-     * （Micrometer 的 {@code Observation#getContextView} 直接返回 {@code getContext}），
-     * 所以这里能取回框架建的那份上下文。
-     *
-     * @param from 起点，可为 null
-     * @return 会话键；找不到返回 null
-     */
+        /** 顺着一条观测往上找带会话键的那一层。 */
     private static String chatIdIn(ObservationView from) {
         ObservationView cursor = from;
         for (int depth = 0; cursor != null && depth < MAX_PARENT_DEPTH; depth++) {
@@ -280,12 +244,7 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
         return chatId instanceof String text && !text.isBlank() ? text : null;
     }
 
-    /**
-     * 耗时写成给人看的一句话：超过一秒用秒，否则用毫秒。
-     *
-     * @param nanos 纳秒差
-     * @return 例如 {@code 820ms} 或 {@code 2.4s}
-     */
+        /** 耗时写成给人看的一句话：超过一秒用秒，否则用毫秒。 */
     private static String humanDuration(long nanos) {
         long millis = nanos / 1_000_000L;
         if (millis < 1_000L) {

@@ -53,8 +53,8 @@ public class WecomChannelAutoConfiguration {
     /**
      * 认人：按 {@code claw4j.channel.wecom.users} 判准入。
      *
-     * <p>放在 {@code CallbackConfiguration} 之外：它不需要凭据，而"名单是空的"这件事在凭据配齐
-     * 之前就该报出来（见 {@code WecomProperties#validate()}）。
+     * <p>在 {@code CallbackConfiguration} 之外：它不需要凭据，
+     * 而"名单是空的"这件事在凭据配齐之前就该报出来（见 {@code WecomProperties#validate()}）。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -99,10 +99,10 @@ public class WecomChannelAutoConfiguration {
         /**
          * 主动投递：结果回到企业微信那个成员（A05）。
          *
-         * <p>条件写名字而不是类型：{@code @ConditionalOnMissingBean(OutboundDelivery.class)}
-         * 会让后来的那个通道的投递永远注册不上，飞书与企微的 bean 类型相同。
-         * 飞书那边（{@code feishuOutboundDelivery}）也是同一条，否则「在飞书问、企微收」
-         * 这条路上只会有其中一个实现存在，而哪一个取决于装配顺序。
+         * <p>件写名字而不是类型：{@code @ConditionalOnMissingBean(OutboundDelivery.class)
+         * } 会让后来的那个通道的投递永远注册不上，飞书与企微的 bean 类型相同。
+         * 飞书那边（{@code feishuOutboundDelivery}）也是同一条，否则「在飞书问、
+         * 企微收」 这条路上只会有其中一个实现存在，而哪一个取决于装配顺序。
          */
         @Bean
         @ConditionalOnMissingBean(name = "wecomOutboundDelivery")
@@ -111,11 +111,11 @@ public class WecomChannelAutoConfiguration {
         }
 
         /**
-         * 回调端点。它同时是入站编排的持有者：调度器在这里就地建，回执文案也在这里传进去
-         * （见 {@link WecomChannel#RECEIPT_REPLY} 与 {@link InboundDispatcher} 的构造器）。
+         * 回调端点。它同时是入站编排的持有者：调度器在这里就地建，回执文案也在这里传进去 （见 {@link Wecom
+         * Channel#RECEIPT_REPLY} 与 {@link InboundDispatcher} 的构造器）。
          *
-         * <p>通道标识传的是 {@code wecom}：从这里问出去的每一件事都会把这个成员的会话登记成
-         * 收件地址。少传不报错，只是「在企微开的头，别处做完之后这里什么也收不到」。
+         * <p>道标识传的是 {@code wecom}：从这里问出去的每一件事都会把这个成员的会话登记成收件地址。
+         * 少传不报错，只是「在企微开的头，别处做完之后这里什么也收不到」。
          */
         @Bean
         @ConditionalOnMissingBean

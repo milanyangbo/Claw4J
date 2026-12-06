@@ -38,13 +38,13 @@ import org.springframework.core.type.AnnotatedTypeMetadata;
 public class ConfiguredMcpServersAutoConfiguration {
 
     /**
-     * 每个配置条目一条连接。连接与工具清单都在建这个 bean 时试一次：连不上记 DOWN 并在后台
-     * 按退避重试（见 {@link McpToolProvider} 的类注释），配置错误（点名了没导出的工具、
-     * 与其他 server 重名）则启动失败。
+     * 每个配置条目一条连接。连接与工具清单都在建这个 bean 时试一次：
+     * 连不上记 DOWN 并在后台按退避重试（见 {@link McpToolProvider} 的类注释），
+     * 配置错误（点名了没导出的工具、 与其他 server 重名）则启动失败。
      *
-     * <p>凭据句柄也在这里探一次（P08）：配了 {@code secret:xxx} 却没有 {@code XXX} 这个环境变量，
-     * 启动就失败并点名是哪个 server 的哪个键，比等到第一次工具调用时才发现好查。
-     * 探的时候只问在不在，真值仍然在出口（起子进程 / 写 header）现取。
+     * <p>据句柄也在这里探一次（P08）：配了 {@code secret:xxx} 却没有 {@code XXX} 这个环境变量，
+     * 启动就失败并点名是哪个 server 的哪个键，比等到第一次工具调用时才发现好查。 探的时候只问在不在，
+     * 真值仍然在出口（起子进程 / 写 header）现取。
      */
     @Bean
     public McpToolProvider configuredMcpToolProvider(McpServerProperties properties, Environment environment,
@@ -56,11 +56,11 @@ public class ConfiguredMcpServersAutoConfiguration {
     }
 
     /**
-     * 画像：{@code {CODING, MESSAGING}} 并按外部工具登记，与 {@link McpToolAutoConfiguration}
-     * 那条同一个判断（理由写在 {@link LiveMcpTiers}）。
+     * 画像：{@code {CODING, MESSAGING}} 并按外部工具登记，与 {@link McpToolAutoConfiguration} 那条同一
+     * 个判断（理由写在 {@link LiveMcpTiers}）。
      *
-     * <p><b>必须是活视图</b>：配置里的 server 启动那一刻可能连不上（本机很常见），重连之后它的
-     * 工具才出现。拍快照的话，那些工具在清单组装处查不到画像，整轮对话直接失败。
+     * <p>b>必须是活视图</b>：配置里的 server 启动那一刻可能连不上（本机很常见），
+     * 重连之后它的工具才出现。拍快照的话，那些工具在清单组装处查不到画像，整轮对话直接失败。
      */
     @Bean
     public ToolTierRegistry configuredMcpTierRegistry(

@@ -50,12 +50,7 @@ public final class SubagentDelegation implements ToolCallback {
      */
     public static final String DENIAL_PREFIX = "没有权限";
 
-    /**
-     * 这一次工具调用期间的身份。
-     *
-     * <p>只在这个线程上、只在 {@link #call} 的进出之间有效。不用 {@code ScopedValue} 是因为
-     * 它在 JDK 21 上还是 preview，为一个一次调用的作用域开 preview 编译不划算。
-     */
+        /** 这一次工具调用期间的身份。 */
     private static final ThreadLocal<Principal> CURRENT = new ThreadLocal<>();
 
     /** 只用来把库那份 JSON 化的字符串还原，不参与任何判定。 */

@@ -38,13 +38,7 @@ import java.util.Objects;
  */
 public class HybridToolIndex implements ToolIndex {
 
-    /**
-     * 检索回来的名单只在这里能看见。
-     *
-     * <p>指标只记个数（票 08）："回来 5 个"与"回来哪 5 个"是两件事，而后者才是排障时要看的——
-     * 少了哪个工具、是不是被关键字那一路的噪声挤掉的，都得看名字。query 是模型每轮现写的，
-     * 只进 DEBUG 日志，不进指标标签。
-     */
+        /** 检索回来的名单只在这里能看见。 */
     private static final Logger log = LoggerFactory.getLogger(HybridToolIndex.class);
 
     /**
@@ -173,12 +167,7 @@ public class HybridToolIndex implements ToolIndex {
         return this.vector;
     }
 
-    /**
-     * 把一路的结果按名次折算成分数累加进去。
-     *
-     * <p>同一路里重名的只算第一次出现：框架的候选本来就按工具去重，但两路之间会撞，
-     * 撞上的要累加而不是覆盖——"两路都排前面"正是它该排第一的原因。
-     */
+        /** 把一路的结果按名次折算成分数累加进去。 */
     private static void accumulate(Map<String, Fused> fused, ToolSearchResponse response, double weight) {
         if (response == null || response.toolReferences() == null) {
             return;

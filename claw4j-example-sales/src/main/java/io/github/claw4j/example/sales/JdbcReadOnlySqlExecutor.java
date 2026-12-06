@@ -95,10 +95,7 @@ public class JdbcReadOnlySqlExecutor implements ReadOnlySqlExecutor {
         });
     }
 
-    /**
-     * 多取一行用来判断是否被截断：只取 {@code maxRows} 行的话，刚好这么多行与被截断返回的行数
-     * 相同，模型会以为那就是全部，于是对着前 50 行报出一个没有前提的合计。
-     */
+        /** 多取一行用来判断是否被截断：只取 {@code maxRows} 行的话，刚好这么多行与被截断返回的行数 相同，模型会以为那就是全部，于是对着前 50 行报出一个没有前提的合计。 */
     private QueryResult fetch(String limitedSql) {
         ResultSetExtractor<QueryResult> extractor = resultSet -> {
             int columnCount = resultSet.getMetaData().getColumnCount();
@@ -124,9 +121,7 @@ public class JdbcReadOnlySqlExecutor implements ReadOnlySqlExecutor {
         return jdbc.sql(limitedSql).query(extractor);
     }
 
-    /**
-     * SQL 的 NULL 与字符串 "null" 在提示词里必须能区分，否则模型会把空值当成真值念出来。
-     */
+        /** SQL 的 NULL 与字符串 "null" 在提示词里必须能区分，否则模型会把空值当成真值念出来。 */
     private static String render(Object value) {
         return value == null ? "NULL" : value.toString();
     }

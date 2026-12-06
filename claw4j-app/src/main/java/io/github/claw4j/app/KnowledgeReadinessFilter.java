@@ -54,10 +54,7 @@ public class KnowledgeReadinessFilter extends OncePerRequestFilter {
 
     private final ObjectProvider<KnowledgeIndexState> state;
 
-    /**
-     * 关掉知识库（{@code claw4j.rag.enabled=false}）时连这份配置都没有——
-     * 那时没有任何东西要等，过滤器整条直通。
-     */
+        /** 关掉知识库（{@code claw4j.rag.enabled=false}）时连这份配置都没有—— 那时没有任何东西要等，过滤器整条直通。 */
     private final ObjectProvider<RagProperties> properties;
 
     private final ObjectMapper json;

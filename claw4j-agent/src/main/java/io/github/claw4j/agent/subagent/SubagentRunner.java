@@ -32,41 +32,21 @@ import java.util.function.Supplier;
 /**
  * 委派的执行器：为一次委派开一个独立上下文窗口，跑完只把结论文本交回父 Agent。
  *
- * <p>做深的是上下文隔离，不是起了第二个 Agent（ADR-0008）：后者配一个新 {@code ChatClient}
- * 就有，前者才有断言可写。隔离落在三处，每处都可测：
- * <ul>
- *   <li>子窗口是新建的：这里每次委派都从头 build 一个 {@code ChatClient}，不带父的任何一条
- *       消息，子只拿到 {@link #delegate} 的 {@code task}。
- *   <li>回传的只有 {@code content()}：子中间调了几次工具、每次拿到什么，全留在子窗口里。
- *   <li>子链上不挂记忆与脱敏：记忆会把子的中间过程写进会话，等于把刚隔离掉的东西从另一个门
- *       漏回去；脱敏在父链出站前还会做一次，子在中间打码只会让它认不出自己查到的值。
- * </ul>
+ * <p>做深的是上下文隔离，不是起了第二个 Agent。隔离落在三处：子窗口每次从头 build，不带父的任何
+ * 一条消息；回传的只有 {@code content()}；子链上不挂记忆与脱敏——记忆会把子的中间过程写进会话，
+ * 脱敏在父链出站前还会做一次，子在中间打码只会让它认不出自己查到的值。
  *
- * <p>委派不提权：子拿的是父筛过的那份清单再收窄一层（ADR-0030 裁决二），用的就是父那个
- * {@link Principal}——身份由委派时的入站请求给，不由 Subagent 定义给。父看不到的表，
- * 派个 Subagent 去看这条路从设计上不存在。
+ * <p>委派不提权：子拿的是父筛过的那份清单再收窄一层，用的就是父那个 {@link Principal}。父看不到的
+ * 表，派个 Subagent 去看这条路从设计上不存在。
  *
- * <p>审计上它是<b>另一轮</b>（票 08）：每次委派生成自己的 {@code executionId}，两条运行事件与子链那些
- * 工具事件都挂在这一个编号上，{@code sessionKey} 是 {@code subagent:<定义名>}、{@code agentId} 是
- * 定义名。与父的关系不做推断——OpenClaw 的 lineage 投影要精确父令牌，拿不到就明说缺失，我们也一样。
- * 这样按 {@code sessionKey} 就能问"这个子 Agent 干了什么"，而不必先知道它属于哪一次对话。
+ * <p>审计上它是另一轮：每次委派有自己的 {@code executionId}，{@code sessionKey} 是
+ * {@code subagent:<定义名>}，于是按它就能问"这个子 Agent 干了什么"，不必先知道它属于哪次对话。
  *
- * <p>子吃同一份熔断上限（3 次 / {@code claw4j.agent.tool-call-limit}，见
- * {@link ToolCallBudget}），也走同一个工具循环（{@link ToolSearch#toolLoop}）：委派不能变成
- * 绕过预算的口子，否则一个坏掉的脚本在子里循环能一直烧下去，而父那一侧的预算看起来还一点
- * 没动。子那边同样是先检索、再调用，白名单里的工具先被索引进 {@link ToolIndex}，于是白名单
- * 在检索这条路上也成立。
+ * <p>子吃同一份熔断上限，也走同一个工具循环：委派不能变成绕过预算的口子。子窗口的会话 id 按定义
+ * 名固定——工具循环按会话 id 分桶，每次委派生成新 id 会让桶按委派次数增长且永不回收。
  *
- * <p>子窗口的会话 id 按定义名固定：工具循环按会话 id 分桶存索引，而它每个请求都会新建实例
- * （{@code DefaultChatClient} 每轮 {@code copy().build()}），LRU 只在实例内生效，真正长期
- * 持有的是共享的 {@link ToolIndex}。每次委派生成新 id 会让桶按委派次数增长且永不回收，
- * 按定义名固定则桶数等于定义的个数。代价是同一份定义的两个并发委派共用一个桶，与同一个用户
- * 同时发两条消息是同一类情形。
- *
- * <p>工具集在这里才取，而且是 {@code Supplier}：装配期取会撞上循环依赖——本 Runner 是
- * {@code Task} 工具回调的依赖，而 {@code Task} 自己又是一个 {@code ToolCallback} bean，
- * {@code ObjectProvider} 在装配期展开就把自己也卷了进去。代价是白名单点名了一个没装上的工具
- * 时，失败发生在首次委派而不是启动时（见 {@link SubagentDefinition#selectTools}）。
+ * <p>工具集在这里才取，而且是 {@code Supplier}：装配期取会撞上循环依赖（本 Runner 是 {@code Task}
+ * 回调的依赖）。代价是白名单点名了没装上的工具时，失败发生在首次委派而不是启动时。
  */
 public final class SubagentRunner implements SubagentExecutor {
 
@@ -100,12 +80,7 @@ public final class SubagentRunner implements SubagentExecutor {
     /** 单工具上限，同样与父共享一份配置。 */
     private final int toolCallLimitPerTool;
 
-    /**
-     * 审计接缝（票 08）：子 Agent 那一轮的两条运行事件从这里写。
-     *
-     * <p>为 {@code null} 表示这个部署没装持久化那一层（或没开审计）：委派照常工作，只是不记账。
-     * 与父链同一个安排——记账不是执行的前置条件。
-     */
+        /** 审计接缝：子 Agent 那一轮的两条运行事件从这里写。 */
     private final ToolCallAudit audit;
 
     public SubagentRunner(ChatModel model,

@@ -28,28 +28,16 @@ public record RetrievalGold(String id, String question, String reference, List<S
     /** {@code gold_spans} 每一项里认得的键。 */
     private static final Set<String> SPAN_KEYS = Set.of("doc", "span");
 
-    /**
-     * span 归一化后的最短长度。
-     *
-     * <p>太短的片段没有区分度：一个"7 天"能命中几十段，算出来的 recall 是运气而不是检索能力。
-     */
+        /** span 归一化后的最短长度。 */
     private static final int MIN_SPAN_CHARS = 8;
 
-    /**
-     * 分片的最短长度。比整句那条松：分片只是"定位锚"，区分度靠 doc 过滤与上下文，
-     * 而"计息不滚入本金"这类短句正好 7 个字，卡在 8 上面就等于把跨块那一半丢掉。
-     */
+        /** 分片的最短长度。比整句那条松：分片只是"定位锚"，区分度靠 doc 过滤与上下文， 而"计息不滚入本金"这类短句正好 7 个字，卡在 8 上面就等于把跨块那一半丢掉。 */
     private static final int MIN_PIECE_CHARS = 6;
 
     /** 分片的标点：中文句读。切块在句中断开时，靠它把 span 拆成几片分别落段。 */
     private static final String PIECE_DELIMITERS = "，。；：、！？";
 
-    /**
-     * 一片要在一段里连续重合到多少比例才算命中。
-     *
-     * <p>0.3 是"有实质重叠"的下限：切块把词劈开时，边界两侧各能覆盖大半；
-     * 而只是同主题的两段通常只有几个字的重合，达不到这个比例。
-     */
+        /** 一片要在一段里连续重合到多少比例才算命中。 */
     private static final double COVERAGE_THRESHOLD = 0.3;
 
     public RetrievalGold {
@@ -218,16 +206,7 @@ public record RetrievalGold(String id, String question, String reference, List<S
         }
     }
 
-    /**
-     * 报错时附上该文档每段的边界。
-     *
-     * <p>片段落不到只有两种原因：span 抄错了，或者块边界正好切在这句话中间。
-     * 两种都得看到实际切块结果才能区分，所以把每段的开头与结尾一起报出来。
-     *
-     * @param doc    落不到的那份文档
-     * @param chunks 索引全集的段
-     * @return 给人看的诊断，接在异常消息后面
-     */
+        /** 报错时附上该文档每段的边界。 */
     private static String nearby(String doc, List<Chunk> chunks) {
         List<Chunk> sameDoc = chunks.stream().filter(chunk -> doc.equals(chunk.doc())).toList();
         if (sameDoc.isEmpty()) {

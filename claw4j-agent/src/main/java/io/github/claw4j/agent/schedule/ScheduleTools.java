@@ -295,12 +295,7 @@ public final class ScheduleTools implements ToolCallbackProvider {
 
     // ---- 一条工具调用的公共半截 ----
 
-    /**
-     * 定义、身份、参数解析，以及把参数错误变回一句话。
-     *
-     * <p>参数问题不抛出：模型把 cron 写成 5 段，换一个参数就能自救；抛出去会变成整个请求 500，
-     * 而在用户那边只是「助手坏了」。
-     */
+        /** 定义、身份、参数解析，以及把参数错误变回一句话。 */
     private abstract class BaseTool implements ToolCallback {
 
         private final ToolDefinition definition;
@@ -418,15 +413,7 @@ public final class ScheduleTools implements ToolCallbackProvider {
         };
     }
 
-    /**
-     * 结果推回哪儿：这一轮从哪个通道、哪个会话来的（ADR-0027）。
-     *
-     * <p>地址是这一轮的属性（工具上下文里的 {@code channel} 与 {@code chatRef}），不靠另一张表
-     * 登记。拿不到就是没地方推，任务照建，结果只能按 id 取。
-     *
-     * @param toolContext 工具上下文，可能为 null
-     * @return 推送地址；拿不到通道或会话时为空
-     */
+        /** 结果推回哪儿：这一轮从哪个通道、哪个会话来的（ADR-0027）。 */
     private static Optional<DeliveryTarget> addressOf(ToolContext toolContext) {
         if (toolContext == null) {
             return Optional.empty();

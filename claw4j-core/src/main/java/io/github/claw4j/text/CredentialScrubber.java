@@ -20,12 +20,7 @@ public final class CredentialScrubber {
     /** 掩码后的样子：整段替掉，不保留首尾——凭证的长度本身也是信息。 */
     static final String MASK = "***";
 
-    /**
-     * {@code Authorization: Bearer xxx} 与裸 {@code Bearer xxx}；头名保留，值抹掉。
-     *
-     * <p>认证方案那一段（{@code Basic} / {@code Digest} / {@code Bearer}）一起吃进去：
-     * 只吃 {@code Bearer} 的话，{@code Authorization: Basic dXNlcjpwYXNz} 会把口令留在原地。
-     */
+        /** {@code Authorization: Bearer xxx} 与裸 {@code Bearer xxx}；头名保留，值抹掉。 */
     private static final Pattern AUTHORIZATION = Pattern.compile(
             "(?i)(authorization\\s*[:=]\\s*)(?:[a-z][a-z0-9-]*\\s+)?([^\\s\"',;}\\]]+)");
 

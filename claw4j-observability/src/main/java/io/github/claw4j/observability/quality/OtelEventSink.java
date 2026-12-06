@@ -67,15 +67,7 @@ public class OtelEventSink implements QualityScoreSink {
                 .emit();
     }
 
-    /**
-     * 把一个分数还原成「被评估那次推理」的 Context。
-     *
-     * <p>两个 id 已经是十六进制串了，这里只做一次 {@link SpanContext#create}，不碰任何 live span——
-     * 那个 span 早就结束了，但它留下的 id 仍然有效。
-     *
-     * @param score 分数
-     * @return 带 span 的 Context
-     */
+        /** 把一个分数还原成「被评估那次推理」的 Context。 */
     private static Context contextOf(Score score) {
         SpanContext spanContext = SpanContext.create(score.traceId(), score.spanId(),
                 TraceFlags.getSampled(), TraceState.getDefault());

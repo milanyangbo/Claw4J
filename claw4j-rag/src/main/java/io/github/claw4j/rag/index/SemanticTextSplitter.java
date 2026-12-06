@@ -74,13 +74,7 @@ public class SemanticTextSplitter extends TextSplitter {
         return List.copyOf(chunks);
     }
 
-    /**
-     * 话题跃迁的断点。任何一步不对劲都返回空列表：只丢这一条判据，不让一次接口抖动变成
-     * "这份文档索引失败"。
-     *
-     * @param sentences 句子列表
-     * @return 断点位置；向量不可用时是空列表，表示"只按转折词切"
-     */
+        /** 话题跃迁的断点。任何一步不对劲都返回空列表：只丢这一条判据，不让一次接口抖动变成 "这份文档索引失败"。 */
     private List<Integer> semanticBreaks(List<String> sentences) {
         List<String> groups = ChunkPlanner.groups(sentences, ChunkPlanner.BUFFER_SIZE);
         List<float[]> vectors = new ArrayList<>(groups.size());

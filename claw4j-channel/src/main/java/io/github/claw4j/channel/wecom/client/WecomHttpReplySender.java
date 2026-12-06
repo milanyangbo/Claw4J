@@ -111,9 +111,7 @@ class WecomHttpReplySender implements WecomReplySender {
         }
     }
 
-    /**
-     * 拿一张能用的 token：没过期就用手上这张，过期（或还没有）就换。
-     */
+        /** 拿一张能用的 token：没过期就用手上这张，过期（或还没有）就换。 */
     private String accessToken() {
         String current = token;
         if (current != null && Instant.now().isBefore(tokenDeadline)) {
@@ -122,10 +120,7 @@ class WecomHttpReplySender implements WecomReplySender {
         return refreshToken();
     }
 
-    /**
-     * 本地判断"该换了"才换。{@code synchronized} + 进锁后再判一次：并发发消息时只换一次——
-     * 每天有取用上限，重复换是会被限流的。
-     */
+        /** 本地判断"该换了"才换。{@code synchronized} + 进锁后再判一次：并发发消息时只换一次—— 每天有取用上限，重复换是会被限流的。 */
     private synchronized String refreshToken() {
         String current = token;
         if (current != null && Instant.now().isBefore(tokenDeadline)) {

@@ -56,12 +56,7 @@ public class SlackChannel implements ChatChannel {
         log.info("Slack 通道关闭");
     }
 
-    /**
-     * 令牌只露前 5 位（就是 {@code xoxb-} 那一段）。
-     *
-     * <p>它比 {@code robotCode} 严重得多：钉钉那个只是标识，这个是能替应用说话的密钥。
-     * 完整串进过一次日志，就等于把工作区的发言权交出去了，而日志往往比密钥活得久。
-     */
+        /** 令牌只露前 5 位（就是 {@code xoxb-} 那一段）。 */
     private static String mask(String botToken) {
         if (botToken == null || botToken.length() <= 5) {
             return "****";

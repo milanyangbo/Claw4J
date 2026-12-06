@@ -39,12 +39,7 @@ public final class ChunkPlanner {
     /** 断点阈值：相邻组距离的百分位（LangChain 的 {@code percentile} 缺省 95）。 */
     public static final double BREAKPOINT_PERCENTILE = 95.0;
 
-    /**
-     * 短于这个字符数的片段并回前一句。
-     *
-     * <p>挡的是"然而。"这种被句号切出来的碎句——它单独成句会让转折词判定与向量都失去意义。
-     * 这不是按字数切块：它是切句这一步的碎片处理，块边界仍然只看语义。
-     */
+        /** 短于这个字符数的片段并回前一句。 */
     private static final int MIN_SENTENCE_CHARS = 8;
 
     /**

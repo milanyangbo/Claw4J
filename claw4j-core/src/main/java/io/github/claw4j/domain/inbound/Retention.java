@@ -6,28 +6,20 @@ import java.util.Objects;
 /**
  * 队列表的保留策略：按状态分档。
  *
- * <p>按状态分档而不是一刀切，因为三种行的寿命本来就是三件事：
- *
- * <ul>
- *   <li>{@code pending}：还没跑，按最后更新时间算。等太久的（比如某个通道一直没起来）
- *       不该永远占着位置；</li>
- *   <li>{@code completed}：它就是去重记录。留多久等于重推窗口有多长——删掉之后再来的重推
- *       会被当成新消息再跑一遍。这就是 tombstone 的代价，写在这里；</li>
- *   <li>{@code failed}：死信。它要留得比 completed 久（有人会去看为什么失败），
- *       但又不能无限长。</li>
- * </ul>
+ * <p>{@code pending} 按最后更新时间算，等太久（某个通道一直没起来）的不该永远占着位置；
+ * {@code completed} 就是去重记录，留多久等于重推窗口有多长——删掉之后重推会被当成新消息再跑一遍；
+ * {@code failed} 是死信，要留得比 completed 久，但不能无限长。
  *
  * <p>条数上限是给 completed 与 failed 兜底的：TTL 只保证"不会永远留"，不保证"量有界"。
  *
- * <p>{@code claimed} 的行不受任何一档影响：它正在被跑（或者被一个已经崩了的执行者占着），
- * 删掉它等于让那条消息永久消失。孤儿由 {@link InboundStore#recoverStaleClaims} 收回，
- * 不是由清理删掉。
+ * <p>{@code claimed} 的行不受任何一档影响：它正在被跑（或被一个已经崩了的执行者占着），删掉等于让
+ * 那条消息永久消失。孤儿由 {@link InboundStore#recoverStaleClaims} 收回，不是由清理删掉。
  *
- * @param pending       {@code pending} 行按 {@code updatedAt} 的保留期
- * @param completed     {@code completed} 行按 {@code completedAt} 的保留期
- * @param failed        {@code failed} 行按 {@code failedAt} 的保留期
- * @param maxCompleted  留多少条 completed（去重窗口的条数上限）
- * @param maxFailed     留多少条 failed
+ * @param pending {@code pending} 行按 {@code updatedAt} 的保留期
+ * @param completed {@code completed} 行按 {@code completedAt} 的保留期
+ * @param failed {@code failed} 行按 {@code failedAt} 的保留期
+ * @param maxCompleted 留多少条 completed（去重窗口的条数上限）
+ * @param maxFailed 留多少条 failed
  */
 public record Retention(Duration pending,
                         Duration completed,

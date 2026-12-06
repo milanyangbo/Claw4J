@@ -127,9 +127,7 @@ public class SectionExpander implements DocumentPostProcessor {
         return List.copyOf(expanded);
     }
 
-    /**
-     * 拼一个章节的父块。返回 null 表示这一组不聚合：库里只有一块，或者拼出来超长。
-     */
+        /** 拼一个章节的父块。返回 null 表示这一组不聚合：库里只有一块，或者拼出来超长。 */
     private Document parentOf(Document first) {
         String path = text(first, RagMetadata.PATH);
         String section = text(first, RagMetadata.SECTION);

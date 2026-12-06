@@ -51,13 +51,7 @@ public final class PrincipalDreamAdvisor implements BaseAdvisor {
 
     private final DreamTrigger dreamTrigger;
 
-    /**
-     * 每人一份：库那份把目录写在自己的字段里，所以一份只能服务一个人。
-     *
-     * <p>值是 {@link Optional} 而不是直接那个对象：目录建不出来时也要把这个"没有"记住，
-     * 否则每一轮都会去试一次、每次都打一条日志。空值是个决定（这个人这次进程里不整理），
-     * 不是"还没算过"。
-     */
+        /** 每人一份：库那份把目录写在自己的字段里，所以一份只能服务一个人。 */
     private final Map<String, Optional<AutoDreamAdvisor>> advisors = new ConcurrentHashMap<>();
 
     /**

@@ -25,10 +25,7 @@ import java.util.Map;
 @AutoConfiguration
 public class SystemStatusAutoConfiguration {
 
-    /**
-     * 工具名。权限表与档位表都按它登记，写两份字面量的后果是"其中一处改了、另一处没改"，
-     * 而档位那一处漏改的表现是启动失败：点名的名字与工具真实名字对不上。
-     */
+        /** 工具名。权限表与档位表都按它登记，写两份字面量的后果是"其中一处改了、另一处没改"， 而档位那一处漏改的表现是启动失败：点名的名字与工具真实名字对不上。 */
     private static final String TOOL_NAME = "systemStatus";
 
     /** 工具对象：默认采样器，不带任何测试替身。 */
@@ -40,8 +37,8 @@ public class SystemStatusAutoConfiguration {
     /**
      * 画像：全部（{@link ToolTier#all()}）。
      *
-     * <p>读的是本进程自己的指标，不碰业务数据、不出网、没有副作用，所以任何一个画像都该有它——
-     * "这个服务现在什么样"是连只做聊天的部署也会被问到的问题。
+     * <p>的是本进程自己的指标，不碰业务数据、不出网、没有副作用，
+     * 所以任何一个画像都该有它—— "这个服务现在什么样"是连只做聊天的部署也会被问到的问题。
      */
     @Bean
     public ToolTierRegistry systemStatusTierRegistry() {

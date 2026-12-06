@@ -65,12 +65,7 @@ public class HttpSignatureFilter extends OncePerRequestFilter {
 
     private static final String ALGORITHM = "HmacSHA256";
 
-    /**
-     * 秒级时间戳的位数上限，超过它按毫秒解释。
-     *
-     * <p>两种都认的成本是一行：网关侧用秒还是毫秒是不可控的，而认错的症状是<b>全部请求被拒</b>——
-     * 那时没人会先想到是单位问题。与 {@code DingtalkSignature} 同一个判据。
-     */
+        /** 秒级时间戳的位数上限，超过它按毫秒解释。 */
     private static final int SECONDS_DIGITS = 10;
 
     private final HttpSignatureProperties properties;
@@ -151,12 +146,7 @@ public class HttpSignatureFilter extends OncePerRequestFilter {
         }
     }
 
-    /**
-     * 时间戳是否在窗口内。<b>解析不出来也判非法</b>：一个看不懂的时间戳不能当作"大概是对的"。
-     *
-     * @param timestamp 毫秒（10 位及以下按秒认）
-     * @return 在窗口内为 {@code true}
-     */
+        /** 时间戳是否在窗口内。<b>解析不出来也判非法</b>：一个看不懂的时间戳不能当作"大概是对的"。 */
     private boolean withinWindow(String timestamp) {
         long value;
         try {
@@ -168,13 +158,7 @@ public class HttpSignatureFilter extends OncePerRequestFilter {
         return Math.abs(System.currentTimeMillis() - thenMillis) <= properties.maxSkew().toMillis();
     }
 
-    /**
-     * 回 401。消息只说哪一项没过，<b>不回显期望值</b>——那等于把答案递给攻击者。
-     *
-     * @param request  请求，只用来记日志
-     * @param response 响应
-     * @param reason   给调用方看的一句话
-     */
+        /** 回 401。消息只说哪一项没过，<b>不回显期望值</b>——那等于把答案递给攻击者。 */
     private void reject(HttpServletRequest request, HttpServletResponse response, String reason)
             throws IOException {
         log.warn("入口签名不通过，拒绝 {} {}：{}", request.getMethod(), request.getRequestURI(), reason);
@@ -196,11 +180,7 @@ public class HttpSignatureFilter extends OncePerRequestFilter {
         return value == null || value.isBlank();
     }
 
-    /**
-     * 把报文读进内存，之后 {@code getInputStream} / {@code getReader} 都从缓存给。
-     *
-     * <p>没有它，签名读掉了流，控制器读到空 body。
-     */
+        /** 把报文读进内存，之后 {@code getInputStream} / {@code getReader} 都从缓存给。 */
     private static final class CachedBodyRequest extends HttpServletRequestWrapper {
 
         private final byte[] body;

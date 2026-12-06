@@ -24,12 +24,7 @@ public final class TurnSlots {
     /** 拒绝计数。标签只有一个 {@code reason}，值有两个：{@code concurrency} 与 {@code quota}。 */
     public static final String REJECTED = "claw4j.turn.rejected";
 
-    /**
-     * 信号量；{@code null} 表示不限。
-     *
-     * <p>不限时不用一个"很大"的信号量顶替：那样既多一次 CAS，也会在 {@link #inFlight()} 上报出一个
-     * 假的上限——"从来没拒过"与"上限很大所以没拒过"是两件事。
-     */
+        /** 信号量；{@code null} 表示不限。 */
     private final Semaphore permits;
 
     /** 正在跑的轮数。不限时也要有数：排查时问的第一个问题就是"当时到底几轮在跑"。 */

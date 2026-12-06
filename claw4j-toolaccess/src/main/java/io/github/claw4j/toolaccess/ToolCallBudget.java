@@ -8,33 +8,27 @@ import org.springframework.ai.model.tool.ToolCallingManager;
 /**
  * 一轮对话的工具调用熔断（{@code claw4j.agent.tool-call-limit} / {@code tool-call-limit-per-tool}）。
  *
- * <p>它是止损，不是额度（ADR-0027 决定五）。额度回答「这件事能花多少」，挂在目标上
- * （{@code goal.token_budget}），用完进 {@code budget_limited}，由人决定要不要开新窗口；
- * 熔断回答「这一轮绕了多少次」，到点就停，不改任何持久状态。合成一个数，运维看到「停了」
- * 分不清该加预算还是该让模型收敛。
+ * <p>它是止损，不是额度：额度回答「这件事能花多少」，挂在目标上，用完进 {@code budget_limited}；熔断
+ * 回答「这一轮绕了多少次」，到点就停，不改任何持久状态。合成一个数，运维看到「停了」分不清该加预算还
+ * 是该让模型收敛。
  *
- * <p>需要它是因为没有 per-turn 超时。OpenClaw 用 {@code agents.defaults.timeoutSeconds} 给整轮一个
- * 期限；靠墙钟要等几十分钟才停，而一个只在工具里打转的循环，靠次数三跳就停。
+ * <p>需要它是因为没有 per-turn 超时：靠墙钟要等几十分钟才停，而一个只在工具里打转的循环，靠次数三跳
+ * 就停。默认值 8 / 20 的依据是两次实测——中止掉的都不是「模型在打转」，一次是一条消息里读 4 个文件
+ * 撞了单工具 3，一次是派单连发 2–3 次检索；并行批次按「每次调用」计数，单工具上限必须容得下一次正常
+ * 批次。它比框架默认（40 / 150）小得多，仍拦得住真正的原地打转。
  *
- * <p><b>默认值 8 / 20 的依据是两次实测</b>：中止掉的都不是「模型在打转」——一次是一条消息里读
- * 4 个文件，第 4 个撞了单工具 3；一次是派单连发 2–3 次检索。**并行批次按「每次调用」计数**，
- * 单工具上限必须容得下一次正常批次。它比框架默认（40 / 150）小得多，仍拦得住真正的原地打转。
+ * <p>超限必须是 {@code THROW}：{@code ToolCallingAdvisor} 会接住 {@code ToolCallLimitExceededException}
+ * 并把当前回答直接交给客户端。{@code RETURN_ERROR_RESPONSE} 把「超限」当工具结果喂回模型，模型再试
+ * 一次，上限等于没设。
  *
- * <p>超限必须是 {@code THROW}：{@code ToolCallingAdvisor} 会接住
- * {@code ToolCallLimitExceededException}，把当前回答直接交给客户端
- * （Spring AI {@code ToolCallingAdvisor}:184）。{@code RETURN_ERROR_RESPONSE} 把「超限」
- * 当工具结果喂回模型，模型再试一次，上限等于没设。
+ * <p>同时接上了「点名未披露工具」的兜底：模型有时会直接写出一个这一轮没披露的名字，框架默认抛
+ * {@code IllegalStateException}，整轮 500、用户拿到空回答。这里挂一个 {@link UndisclosedToolFallback}，
+ * 把它变成一条工具结果——模型下一轮能自己改道。只接占位回调、不接真工具：解析到真工具等于绕过披露与
+ * 准入闸（ADR-0039）。
  *
- * <p><b>同时接上了「点名未披露工具」的兜底</b>：模型有时会直接写出一个这一轮没披露的名字
- * （系统提示里见过的、或纯粹编的）。框架默认是抛 {@code IllegalStateException}，整轮 500、
- * 用户拿到空回答。这里挂一个 {@link UndisclosedToolFallback}，把它变成一条工具结果——
- * 「这个工具不在清单里，要就自己写 query 去检索一次」——模型下一轮能自己改道，而不是整轮作废。
- * 只接占位回调、不接真工具：解析到真工具等于绕过披露与准入闸（ADR-0039）。
- *
- * <p>数字写在代码里而不是 Spring AI 的 {@code spring.ai.tools.limits.*}：那套属性到不了这条链上。
- * 客户端由 {@code ChatClient.builder(chatModel, ...)} 自建，只有显式传入的
- * {@code ToolCallingManager} 生效；自动配置的那个只在使用 Boot 注入的 {@code ChatClient.Builder}
- * bean 时才被用上。哪天改成注入 bean，这两个数会静默退回 40/150，所以有单测钉着。
+ * <p>数字写在代码里而不是 {@code spring.ai.tools.limits.*}：那套属性到不了这条链上——客户端自建，只有
+ * 显式传入的 {@code ToolCallingManager} 生效。哪天改成注入 bean，这两个数会静默退回 40/150，所以有单
+ * 测钉着。
  */
 public final class ToolCallBudget {
 

@@ -91,15 +91,7 @@ class DingtalkMessageTranslator {
         }
     }
 
-    /**
-     * {@code createAt} 是<b>毫秒</b>。
-     *
-     * <p>这一点必须单独写出来：企业微信的 {@code CreateTime} 是<b>秒</b>，两个数字差三个数量级。
-     * 照抄那边的 {@code Instant.ofEpochSecond} 会得到一个五万年后的时间——
-     * 它只用于日志与耗时，不会让任何判定出错，所以这个错会安静地活很久。
-     *
-     * <p>取不到就用当前时间：宁可不准，也不要因为少一个字段丢掉一条消息。
-     */
+        /** {@code createAt} 是<b>毫秒</b>。 */
     private static Instant receivedAt(String createAt) {
         if (createAt.isBlank()) {
             return Instant.now();

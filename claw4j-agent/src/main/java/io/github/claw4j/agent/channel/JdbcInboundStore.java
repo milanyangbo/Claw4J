@@ -90,10 +90,7 @@ public class JdbcInboundStore implements InboundStore {
              where queue_name = ? and event_id = ? and claim_token = ? and status = 'claimed'
             """;
 
-    /**
-     * 回收超时的认领。不动 attempts：丢了一个认领人不算一次投递失败。
-     * 另外把 {@code claimed_at} 为空的坏行也收掉——它已经不可能被谁正常结算了。
-     */
+        /** 回收超时的认领。不动 attempts：丢了一个认领人不算一次投递失败。 另外把 {@code claimed_at} 为空的坏行也收掉——它已经不可能被谁正常结算了。 */
     private static final String RECOVER = """
             update claw4j_channel.inbound_event
                set status = 'pending', claim_token = null, claim_owner = null, claimed_at = null,

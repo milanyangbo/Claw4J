@@ -60,28 +60,14 @@ public class JdbcApprovals implements Approvals {
     /** 摘要的长度上限，与 {@code args_summary varchar(512)} 对齐；先脱敏再截断，顺序不能反。 */
     private static final int SUMMARY_LIMIT = 480;
 
-    /**
-     * 落结论，只在「还挂着、还没过期」的那一行上落得下来。
-     *
-     * <p>{@code expires_at > now()} 放进 where 而不是先查后判：先查后判留下一个窗口——查的时候
-     * 还在有效期内，写的时候已经过了，那个窗口里落下的 allowed 是一条"批得太晚但还是生效了"的记录。
-     */
+        /** 落结论，只在「还挂着、还没过期」的那一行上落得下来。 */
     private static final String CLAIM_SQL =
             "update claw4j_run.approval_request set status = ?, decision = ?,"
                     + " terminal_reason = 'user', resolved_at = now(), resolver_kind = ?,"
                     + " resolver_id = ?, reason = ?"
                     + " where id = ? and status = 'pending' and expires_at > now()";
 
-    /**
-     * 批准并当场消费：一条语句把「允许」和「用掉」写在一起（ADR-0053 裁决 2）。
-     *
-     * <p>分成两步会留下一个「批了、还没人兑」的窗口，而那个窗口正是「模型得原样重发才执行」的来源。
-     * 现在批准之后由框架照着冻结件自己跑，不存在第二个环节，所以这两件事就该是同一刻。
-     *
-     * <p>{@code consumed_by} 记的是<b>批准人</b>：这个模型里「用掉」这个动作就是批准本身。
-     * 列注释已按这个口径改过（{@code V1__schema.sql} 里 {@code consumed_by} 的列注释），
-     * 不再写成「谁兑现的」——那个人不存在，读库的人会一直去找。
-     */
+        /** 批准并当场消费：一条语句把「允许」和「用掉」写在一起（ADR-0053 裁决 2）。 */
     private static final String CLAIM_ALLOWED_SQL =
             "update claw4j_run.approval_request set status = ?, decision = ?,"
                     + " terminal_reason = 'user', resolved_at = now(), resolver_kind = ?,"
@@ -235,10 +221,7 @@ public class JdbcApprovals implements Approvals {
     /** 批准之后替模型执行那一趟（ADR-0053 裁决 2）。必填：没有它，批准之后什么都不会跑。 */
     private final ApprovedPlanRunner runner;
 
-    /**
-     * 执行用的线程池。虚拟线程：执行是 I/O（起进程、调 MCP），不占平台线程；
-     * 每任务一条，不排队，一个慢命令不会挡住别人。
-     */
+        /** 执行用的线程池。虚拟线程：执行是 I/O（起进程、调 MCP），不占平台线程； 每任务一条，不排队，一个慢命令不会挡住别人。 */
     private final Executor executor = Executors.newVirtualThreadPerTaskExecutor();
 
     /** 库读不出来的日志只打一次：每次工具调用都会走到这里。 */
@@ -374,16 +357,7 @@ public class JdbcApprovals implements Approvals {
         return new Result(ApprovalVerdict.GRANTED, ApprovalNotes.approvedText(decision, written));
     }
 
-    /**
-     * 跑冻结件，然后带着真实结果叫醒原对话。
-     *
-     * <p>执行走的是同一个工具回调（闸在里面），所以消费、审计里的 {@code approval_id}、
-     * 冻结件比对全都复用现成那条路。失败不吞：写进叫醒文案，让对话知道"没成、要再来一次得重新批"。
-     *
-     * @param row 审批行（冻结件与来处都在里面）
-     * @param decision 结论档位
-     * @param written 写进放行表的条数（只有 allow-always 会 &gt; 0）
-     */
+        /** 跑冻结件，然后带着真实结果叫醒原对话。 */
     private void executeThenWake(String approvalId, Row row, ApprovalChoice decision, int written) {
         String note;
         try {
@@ -466,15 +440,7 @@ public class JdbcApprovals implements Approvals {
         }
     }
 
-    /**
-     * 把这条请求推给「它自己那段对话」。
-     *
-     * <p>推给会话而不是名单上的每个人：那需要一张"人 → 会话"的地址表，而飞书那边还得知
-     * {@code chat_id}。卡片落回那段对话之后，名单里的人点得动，不在名单里的人点了会被拒。
-     *
-     * @param ask 刚登记的那条请求
-     * @param approvalId 审批编号
-     */
+        /** 把这条请求推给「它自己那段对话」。 */
     private void announce(Ask ask, String approvalId) {
         if (cards.isEmpty()) {
             return;
@@ -516,14 +482,7 @@ public class JdbcApprovals implements Approvals {
         return AgentExecApprovalPort.allowsAlways(exec, FrozenPlanJson.decode(frozenPlan));
     }
 
-    /**
-     * 把这一条批准变成一条持久放行，返回真正写下去的条数。
-     *
-     * <p>从审批行上的冻结件重建，不从内存里的请求对象：结论可能在另一个进程、另一天落的。
-     *
-     * @param row 审批行
-     * @return 写下去的条目数；一段表达不出来、或没有放行表时为 0
-     */
+        /** 把这一条批准变成一条持久放行，返回真正写下去的条数。 */
     private int remember(Row row) {
         if (allowlist == null) {
             log.warn("选了 allow-always，但这个部署没有装配 exec 的放行表：这一条只生效一次（tool={}）",
@@ -581,16 +540,7 @@ public class JdbcApprovals implements Approvals {
         }
     }
 
-    /**
-     * 回到发起请求的那段对话，开新一轮，把结论交给模型。
-     *
-     * <p>身份用发起人的快照，不用审批人的（基线）：用审批人的身份跑等于"我批了就能用我的权限干"。
-     * 没有来处就不跑——猜一个身份是提权，猜一段对话是回答落到别人那里。
-     *
-     * @param row 审批行
-     * @param note 要交给模型的那句话
-     * @return 说到了哪一步
-     */
+        /** 回到发起请求的那段对话，开新一轮，把结论交给模型。 */
     private Reached wake(Row row, String note) {
         if (agent == null) {
             return Reached.NO_AGENT;
@@ -620,27 +570,13 @@ public class JdbcApprovals implements Approvals {
         return Reached.DELIVERED;
     }
 
-    /**
-     * 这段会话要不要跳过投递。
-     *
-     * <p>照 OpenClaw 的 {@code isSubagentSessionKey || isCronSessionKey}，<b>只对拒绝生效</b>：
-     * 子 Agent 拿到的拒绝已经是它那一轮的工具结果；定时任务没有人正在读它。批准照常投，
-     * 那是"接着做"的入口。
-     *
-     * @param sessionKey 会话键，可以为 {@code null}
-     * @return 跳过投递时为 {@code true}
-     */
+        /** 这段会话要不要跳过投递。 */
     private static boolean silent(String sessionKey) {
         return sessionKey != null
                 && (sessionKey.contains("subagent:") || sessionKey.contains(SessionKeyFormat.CRON_PREFIX));
     }
 
-    /**
-     * 落不下来时，究竟是哪一种落不下来。
-     *
-     * @param row 审批行
-     * @return 结论与解释
-     */
+        /** 落不下来时，究竟是哪一种落不下来。 */
     private static Result explanationOf(Row row) {
         if ("expired".equals(row.status()) || ("pending".equals(row.status()) && row.expired())) {
             return new Result(ApprovalVerdict.EXPIRED,
@@ -653,12 +589,7 @@ public class JdbcApprovals implements Approvals {
         return new Result(ApprovalVerdict.ALREADY_DECIDED, "这条审批刚刚被别人定过结论了。");
     }
 
-    /**
-     * 拒掉的尾巴：说清「那段对话知道了」还是「没人可告知」。
-     *
-     * @param reached 说到了哪一步
-     * @return 追加在结论后面的那句
-     */
+        /** 拒掉的尾巴：说清「那段对话知道了」还是「没人可告知」。 */
     private static String denialTrailer(Reached reached) {
         return switch (reached) {
             case DELIVERED -> "那段对话已经收到这条结论。";
@@ -705,15 +636,7 @@ public class JdbcApprovals implements Approvals {
                 row.getString("principal_snapshot"), row.getString("frozen_plan"));
     }
 
-    /**
-     * 给人看的摘要：先脱敏，再截断。
-     *
-     * <p>顺序不能反。反过来的话，一个手机号会被截成两半，两半都不再匹配号码规则，于是掩码失效、
-     * 前半截原样进库。
-     *
-     * @param raw 原始文本，可以为 {@code null}
-     * @return 摘要；{@code null} 入参返回空串
-     */
+        /** 给人看的摘要：先脱敏，再截断。 */
     private static String summary(String raw) {
         String masked = PiiRedactor.mask(raw == null ? "" : raw);
         // 再剥一层不可见字符（票 07），然后才截断：长度预算要按"看得见的字"算，
@@ -767,10 +690,7 @@ public class JdbcApprovals implements Approvals {
         }
     }
 
-    /**
-     * 结论再说到了哪一步。四种结果对应四句完全不同的话——把「结论落了」与「说到了」混成一句
-     * 「已处理」，点按钮的人会以为那段对话知道，而它可能一无所知。
-     */
+        /** 结论再说到了哪一步。四种结果对应四句完全不同的话——把「结论落了」与「说到了」混成一句 「已处理」，点按钮的人会以为那段对话知道，而它可能一无所知。 */
     private enum Reached {
         /** 真的在那段对话里开了一轮。 */
         DELIVERED,

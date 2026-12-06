@@ -69,37 +69,29 @@ import java.util.regex.PatternSyntaxException;
 import java.util.Map;
 
 /**
- * 知识库的装配（P10）。
+ * 知识库的装配。
  *
- * <p>默认关（{@code matchIfMissing = false}）：知识库要一份文档目录与一次 embedding 调用，
- * 绝大多数部署没有这两样。这与 {@code claw4j.skills.directory} 那几个键同一条约定——
- * 不配就是没有这一层，而不是"配了一个空目录"。
+ * <p>默认关（{@code matchIfMissing = false}）：知识库要一份文档目录与一次 embedding 调用，多数部署
+ * 没有这两样。不配就是没有这一层，而不是"配了一个空目录"。
  *
- * <p>开着就必须能用：缺目录、目录不存在、目录里没有可索引的文件、embedding 算不出来，
- * 四种都让启动失败并点名，与 P09「未分档即失败」、P11「开着却清单为空即失败」同构。
- * 反过来（启动成功但库是空的）更糟：每次检索都答"没有相关资料"，而那与"这段确实没写"
+ * <p>开着就必须能用：缺目录、目录不存在、目录里没有可索引的文件、embedding 算不出来，四种都让启动
+ * 失败并点名。反过来（启动成功但库是空的）更糟：每次检索都答"没有相关资料"，而那与"这段确实没写"
  * 在用户看来完全一样。
  *
- * <p>检索由 {@link RetrievalAugmentationAdvisor} 在每轮请求里自动完成，不是模型自己决定调不调
- * （原来那个 {@code searchDocs} 工具已删除，留着就是每轮两次检索）。所以"开着知识库"等于
- * "这个部署是带知识库的助手"，每轮一次检索是它的预期成本。
+ * <p>检索由 {@link RetrievalAugmentationAdvisor} 在每轮请求里自动完成，不是模型自己决定调不调。所以
+ * "开着知识库"等于"这个部署是带知识库的助手"，每轮一次检索是它的预期成本。
  *
- * <p>三处默认行为要改（反编译 {@code before()} 与 {@code ContextualQueryAugmenter} 得到，
- * 见 {@code docs/design/knowledge-retrieval.md} 第三节）：
+ * <p>三处默认行为要改（反编译 {@code before()} 与 {@code ContextualQueryAugmenter} 得到，见
+ * {@code docs/design/knowledge-retrieval.md} 第三节）：默认模板会把用户消息整个换掉并要求"只按上下文
+ * 回答"——传自定义模板，无关就不引用；{@code allowEmptyContext} 默认 false，空检索时直接回"无法回
+ * 答"——设 true；{@code before()} 没有 try/catch，检索抛异常即整轮失败——接受，但重排必须在实现内部
+ * 吞掉。
  *
- * <ol>
- *   <li>默认模板会把用户消息整个换掉并要求"只按上下文回答"——传自定义模板，无关就不引用；
- *   <li>{@code allowEmptyContext} 默认 false，空检索时直接回"无法回答"——设 true；
- *   <li>{@code before()} 没有 try/catch，检索抛异常即整轮失败——接受（"库挂了"不该伪装成
- *       "文档没写"），但重排必须在实现内部吞掉。
- * </ol>
+ * <p>向量模型从 {@code EmbeddingAutoConfiguration} 来，不在这里装配：缓存与知识库共用同一个模型与同
+ * 一份凭据，两处各装一个的话，"用哪个模型"会有两个答案。
  *
- * <p>向量模型从 {@code EmbeddingAutoConfiguration} 来，不在这里装配：缓存与知识库共用同一个
- * 模型、同一份凭据，两处各装一个的话，"用哪个模型"会有两个答案。
- *
- * <p>索引在启动后跑一次（{@link ApplicationRunner}），不是每次提问都跑：目录是事实来源，
- * 进程生命周期内它不会变，要重新索引就重启。不提供"模型主动重建索引"的工具——写知识库是
- * 运维的事，让模型能写就是给它一个把提示注入落库的口子。
+ * <p>索引在启动后跑一次，不是每次提问都跑：目录是事实来源，要重新索引就重启。不提供"模型主动重建索
+ * 引"的工具——写知识库是运维的事，让模型能写就是给它一个把提示注入落库的口子。
  */
 @AutoConfiguration(afterName = {"io.github.claw4j.model.config.EmbeddingAutoConfiguration",
         "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration"},
@@ -146,13 +138,8 @@ public class RagAutoConfiguration {
     }
 
     /**
-     * 向量库：框架默认表名、余弦距离、不建向量索引。HNSW / IVFFlat 都是近似召回，漏掉真正相关的
-     * 那段不会以任何方式被看见，块数上万之后再单独一个迁移开。
-     *
-     * @param jdbc      JDBC 句柄
-     * @param embeddings 向量模型
-     * @param dimensions 向量维度，必须与表的 {@code vector(1024)} 一致
-     * @return 读写 {@code claw4j_rag.vector_store} 的向量库
+     * 向量库：框架默认表名、余弦距离、不建向量索引。HNSW / IVFFlat 都是近似召回，
+     * 漏掉真正相关的那段不会以任何方式被看见，块数上万之后再单独一个迁移开。
      */
     @Bean
     @ConditionalOnMissingBean(VectorStore.class)
@@ -181,17 +168,10 @@ public class RagAutoConfiguration {
     /**
      * 两路召回 + 融合。
      *
-     * <p>向量那一路是框架的 {@link VectorStoreDocumentRetriever}；全文那一路是实现同一个
-     * {@link DocumentRetriever} 的 {@link KeywordDocumentRetriever}；融合是实现
-     * {@code DocumentJoiner} 的 {@link WeightedScoreJoiner}（0.7 / 0.3，与 OpenClaw 同权重）。
-     *
-     * <p>{@code hybrid.enabled=false} 时不装全文那一路（传 null），而不是"装了不调用"——
-     * 后者会让"配置说关了、代码里还在跑"多一处藏身地。
-     *
-     * @param vectorStore 向量库
-     * @param jdbc        JDBC 句柄，给全文那一路用
-     * @param properties  知识库配置
-     * @return 两路检索器
+     * <p>量那一路是框架的 {@link VectorStoreDocumentRetriever}；
+     * 全文那一路是实现同一个 {@link DocumentRetriever} 的 {@link KeywordDocumentRetriever}；
+     * 融合是实现 {@code DocumentJoiner} 的 {@link WeightedScoreJoiner}（0.7 / 0.3，
+     * 与 OpenClaw 同权重）。
      */
     @Bean
     @ConditionalOnMissingBean(HybridDocumentRetriever.class)
@@ -288,22 +268,12 @@ public class RagAutoConfiguration {
     }
 
     /**
-     * 检索链路：召回 → 融合 → 重排 → 截断。这是<b>线上</b>那条链，advisor 直接拿它当
-     * {@code documentRetriever}，每轮对话都从这里过。
+     * 检索链路：召回 → 融合 → 重排 → 截断。这是<b>线上</b>那条链，
+     * advisor 直接拿它当 {@code documentRetriever}，每轮对话都从这里过。
      *
-     * <p>之所以单独一颗 bean 而不是在 advisor 里就地拼：链路是产品行为，得有个能命名、能单独验的
-     * 对象。写成一串 builder 调用时，把截断调到重排前面、或者漏掉重排，编译启动都不报错，也没有测试
-     * 会红（{@link KnowledgeRetrievalPipeline} 类注释）。
-     *
-     * <p>{@code @Primary}：容器里因此有两颗 {@link DocumentRetriever}（这条链与它内部的两路召回），
-     * 不指定首选的话，下一次有人写 {@code @Autowired DocumentRetriever} 就会撞上
-     * "expected single matching bean but found 2"。应用里"检索器"这个词指的就该是整条链。
-     *
-     * @param retriever 两路召回
-     * @param properties 知识库配置，取最终条数与父块开关
-     * @param jdbc       JDBC 句柄，父块回填要聚合同章节的块
-     * @param reranker  可选的重排器
-     * @return 检索链路
+     * <p>所以单独一颗 bean 而不是在 advisor 里就地拼：链路是产品行为，得有个能命名、能单独验的对象。
+     * 写成一串 builder 调用时，把截断调到重排前面、或者漏掉重排，编译启动都不报错，
+     * 也没有测试会红（{@link KnowledgeRetrievalPipeline} 类注释）。
      */
     @Bean
     @Primary
@@ -326,13 +296,7 @@ public class RagAutoConfiguration {
                 });
     }
 
-    /**
-     * 章节父块回填。默认关，所以这里返回 null 而不是"装了不调用"。
-     *
-     * @param properties 知识库配置
-     * @param jdbc       JDBC 句柄，聚合同章节的块要用
-     * @return 回填器；没开时是 null
-     */
+        /** 章节父块回填。默认关，所以这里返回 null 而不是"装了不调用"。 */
     private static SectionExpander sectionExpander(RagProperties properties, JdbcTemplate jdbc) {
         if (!properties.parent().enabled()) {
             return null;
@@ -343,17 +307,8 @@ public class RagAutoConfiguration {
     /**
      * 编排器。这是整个知识库能力的入口——没有它就只剩一条没人调的检索链。
      *
-     * <p>它注册成 {@link Advisor}：{@code AgentAutoConfiguration#chatClient} 用
-     * {@code ObjectProvider<Advisor>} 收容器里所有的 advisor，这里不点名任何 ChatClient。
-     *
-     * <p>检索那几步全在 {@link KnowledgeRetrievalPipeline} 里，这里只剩两件事：把它交给框架，
-     * 以及把读到的段落拼成提示词。所以下面的 joiner 必须是直通的——理由见
-     * {@link KnowledgeRetrievalPipeline#passThroughJoiner()}。
-     *
-     * @param pipeline   检索链路
-     * @param properties 知识库配置，这里只取 {@code answer} 那一段的"用法"规则
-     * @param rewriter   改写器（可能没有，改写默认关）
-     * @return 检索增强 advisor
+     * <p>注册成 {@link Advisor}：{@code AgentAutoConfiguration#chatClient} 用 {@code ObjectProvider<Ad
+     * visor>} 收容器里所有的 advisor，这里不点名任何 ChatClient。
      */
     @Bean
     @ConditionalOnMissingBean(RetrievalAugmentationAdvisor.class)
@@ -402,13 +357,10 @@ public class RagAutoConfiguration {
     }
 
     /**
-     * 改写保护层。两个正则都从配置来——代码里没有词表，因为"什么算数值、什么必须原样保留"在
-     * 售后合同、医疗指南、英文手册里是三套答案。
+     * 改写保护层。两个正则都从配置来——代码里没有词表，因为"什么算数值、什么必须原样保留"在售后合同、
+     * 医疗指南、英文手册里是三套答案。
      *
-     * <p>正则在这里编译：语法错在启动时就抛，不会等到第一次提问才暴露。
-     *
-     * @param properties 知识库配置
-     * @return 默认保护层
+     * <p>则在这里编译：语法错在启动时就抛，不会等到第一次提问才暴露。
      */
     @Bean
     @ConditionalOnMissingBean(RewriteGuard.class)
@@ -418,10 +370,7 @@ public class RagAutoConfiguration {
                 compile(config.keepPattern(), "keep-pattern"));
     }
 
-    /**
-     * 编译一个可选正则。空串与 null 都当"不做这道检查"，不报错——「不拦」是合法配置，
-     * 不是漏配。
-     */
+        /** 编译一个可选正则。空串与 null 都当"不做这道检查"，不报错——「不拦」是合法配置， 不是漏配。 */
     private static Pattern compile(String regex, String name) {
         if (regex == null || regex.isBlank()) {
             return null;
@@ -436,27 +385,13 @@ public class RagAutoConfiguration {
     }
 
     /**
-     * 检索改写器：框架的 {@code RewriteQueryTransformer} 加一层保护。没开就没有这颗 bean——
-     * 与重排、父块同一套写法（"不装"而不是"装了不调用"）。
+     * 检索改写器：框架的 {@code RewriteQueryTransformer} 加一层保护。没开就没有这颗 bean—— 与重排、
+     * 父块同一套写法（"不装"而不是"装了不调用"）。
      *
-     * <p><b>改写本身用框架的</b>：Spring AI 2.0.2 自带 {@code RewriteQueryTransformer}，提示词与
-     * 目标检索系统都能换，输出为空时也已回落原 query。自己再拼 Prompt、取 content 只是把它重写一遍。
-     * 本仓只补它没有的四件事：超时、跳过、校验、输出清洗（见 {@link GuardedQueryRewriter}），
- * 以及两条正则从配置读（见 {@link PatternGuard}）。
-     *
-     * <p><b>提示词在启动时校验</b>：缺 {@code {query}} 的自定义模板会让改写把提示词本身当查询发出去，
-     * 而模型照样回一段话——这种错不会自己暴露，所以宁可在启动时直接失败。
-     *
-     * <p>注册成 bean 而不是在 advisor 里就地 new：评测侧要挂同一个实例（导出绕过了 advisor，
-     * 直接调检索链路）。两处各自 new 一份，参数迟早会写成两套。
-     *
-     * <p>真正的 transformer 用 {@code Supplier} 延迟构造：本类排在模型那一层之前，bean 创建时
-     * 解析模型会引入一条没有必要的启动顺序约束，而第一轮检索时才需要它。
-     *
-     * @param properties 知识库配置
-     * @param chatModel  模型，第一次改写时取
-     * @param guard      保护层
-     * @return 带保护的改写器
+     * <p>b>改写本身用框架的</b>：Spring AI 2.0.2 自带 {@code RewriteQueryTransformer}，
+     * 提示词与目标检索系统都能换，输出为空时也已回落原 query。自己再拼 Prompt、
+     * 取 content 只是把它重写一遍。 本仓只补它没有的四件事：超时、跳过、校验、
+     * 输出清洗（见 {@link GuardedQueryRewriter}）， 以及两条正则从配置读（见 {@link PatternGuard}）。
      */
     @Bean
     @ConditionalOnProperty(value = "claw4j.rag.rewrite.enabled", havingValue = "true")
@@ -639,14 +574,6 @@ public class RagAutoConfiguration {
 
     /**
      * 索引器。只装配，不做同步——同步由 {@link #knowledgeIndexRunner} 在启动后触发。
-     *
-     * @param jdbc         JDBC 句柄
-     * @param vectorStore  向量库
-     * @param embeddings   向量模型，切块时也要用它算句子向量
-     * @param properties   知识库配置
-     * @param model        向量模型名，进索引身份（与 {@code claw4j.model.embedding.model} 同一份）
-     * @param dimensions   向量维度，进索引身份
-     * @return 目录同步器
      */
     @Bean
     @ConditionalOnMissingBean(KnowledgeIndexer.class)
@@ -669,10 +596,8 @@ public class RagAutoConfiguration {
     /**
      * 同步到哪一步了。请求过滤器与健康检查都读它，所以它必须独立于同步任务存在。
      *
-     * <p>只在知识库打开（{@code claw4j.rag.enabled=true}）时装配：没开就没有同步，
+     * <p>在知识库打开（{@code claw4j.rag.enabled=true}）时装配：没开就没有同步，
      * 也就没有"未就绪"这回事，请求过滤器据"这个 bean 在不在"直接放行。
-     *
-     * @return 初始为 {@code SYNCING} 的状态
      */
     @Bean
     @ConditionalOnMissingBean(KnowledgeIndexState.class)
@@ -683,35 +608,7 @@ public class RagAutoConfiguration {
     /**
      * 启动后：先建这一路要用的索引，再同步一次目录。
      *
-     * <p>索引在这里建，是因为 {@code vector_store} 由框架建，迁移跑的时候它还不存在，所以 V5 只建
-     * 扩展。
-     *
-     * <p>两种引擎建不同索引，且失败的处理<b>故意不一样</b>：
-     *
-     * <ul>
-     *   <li>trigram 建不出来只 WARN——它影响的是速度，结果一样；
-     *   <li>bm25 建不出来直接抛，启动失败——没有索引时查询会报错，不是变慢。
-     *       那个异常的消息里带了两条出路（换镜像 / 设回 substring）。
-     * </ul>
-     *
-     * <p>{@code hybrid.enabled=false} 时两种都不建：全文那一路根本没装，建出来的索引没人用。
-     *
-     * <p><b>同步跑在哪由 {@code claw4j.rag.sync.mode} 决定</b>（票 17）：
-     * {@code background}（默认）提交到 {@code applicationTaskExecutor} 后立即返回，
-     * 启动不再被那 177 秒的冷启动重建拖住；{@code blocking} 就是这里原来的行为。
-     *
-     * <p>失败的处理两条路不一样，但结论一样——空知识库不该被当成"正常启动"：
-     * 同步跑时直接抛、启动失败；后台跑时记 ERROR、把状态置 {@code FAILED}、再
-     * {@link SpringApplication#exit} 把进程收掉。不做静默降级：那会让"索引没建成"
-     * 与"知识库确实没这段"分不开。
-     *
-     * @param indexer    目录同步器
-     * @param jdbc       JDBC 句柄，用来建索引
-     * @param properties 知识库配置，决定建哪一种索引、同步跑在哪
-     * @param state      同步状态，完成或失败都要置位
-     * @param executor   Boot 的 applicationTaskExecutor；按名字取，容器里还有一个 taskScheduler
-     * @param context    后台失败时用它收进程
-     * @return 启动后跑一次的任务
+     * <p>引在这里建，是因为 {@code vector_store} 由框架建，迁移跑的时候它还不存在，所以 V5 只建扩展。
      */
     @Bean
     public ApplicationRunner knowledgeIndexRunner(KnowledgeIndexer indexer, JdbcTemplate jdbc,

@@ -25,38 +25,26 @@ import java.util.function.Supplier;
 /**
  * 重排：调重排端点（默认通义的 {@code qwen3-rerank}），写回分数，按阈值剔除。
  *
- * <p>模型名、端点、超时、候选数、阈值全部来自 {@link Settings}（{@code claw4j.rag.rerank.*}），
- * 这个类里不写死任何一个：换模型是配置的事，不是改代码的事。
+ * <p>模型名、端点、超时、候选数、阈值全部来自 {@link Settings}，这个类里不写死任何一个：换模型是配置
+ * 的事，不是改代码的事。
  *
- * <p>直接调 HTTP，是因为 Spring AI 2.0.2 没有 rerank 类型：BOM 里没有模块，jar 里也没有
- * {@code RerankModel} 这样的接口。所以"实现框架的 rerank 接口"这条路不成立，只能在框架留的
- * {@link DocumentPostProcessor} 槽位里自己发请求。这是本项目唯一一处"框架没有、直接调 HTTP"
- * 的能力，记账在 {@code docs/design/knowledge-retrieval.md} 第六节。
+ * <p>直接调 HTTP，是因为框架没有 rerank 类型：BOM 里没有模块，jar 里也没有 {@code RerankModel}，所以
+ * 只能占框架留的 {@link DocumentPostProcessor} 槽位自己发请求（记账在
+ * {@code docs/design/knowledge-retrieval.md} 第六节）。用 JDK 的 {@code HttpClient} 而不是
+ * RestClient：{@code claw4j-agent} 的 classpath 上没有 {@code spring-web}。
  *
- * <p>用 JDK 的 {@code HttpClient} 而不是 RestClient：{@code claw4j-agent} 的 classpath 上没有
- * {@code spring-web}，为一个调用引一整个 web 模块不值得，而 Jackson 本来就在。
+ * <p>写回与剔除在同一个类里，因为剔除的依据只有一个：这次服务到底给分了没有，而那是重排器的内部事
+ * 实。拆成两个类就得靠调用方转述"这一轮有没有分"，而转述错的表现是拿融合分去撞重排分的阈值——一次
+ * 端点抖动让检索整批消失，日志里只有一行 WARN。所以 {@code process()} 的每条路径自己决定剔不剔：只
+ * 有走到"拿到分数"那一条才写回、才剔；中断与失败按 {@code on-failure} 处理；没有凭据是"这个部署没
+ * 开重排"，不是故障。
  *
- * <h2>为什么写回与剔除在同一个类里（ADR-0060）</h2>
+ * <p>失败默认抛：一旦它承担筛选（{@code min-score > 0}），退回原顺序就意味着"该剔的没剔"——同一份
+ * 部署，端点正常时注入 3 段相关段落，抖动时注入 10 段、其中 7 段不相关，而回答仍然长得像模像样。要
+ * "宁可降级也要答"的部署配 {@code claw4j.rag.rerank.on-failure=fallback}。
  *
- * <p>剔除的依据只有一条：<b>这次服务到底给分了没有</b>。那是重排器的内部事实。拆成两个类就得靠
- * 调用方转述"这一轮有没有分"，而转述错的表现是拿融合分去撞重排分的阈值——一次端点抖动让检索
- * 整批消失，日志里只有一行 WARN。
- *
- * <p>所以 {@code process()} 的每条路径自己决定剔不剔：只有走到"拿到分数"那一条才写回、才剔；
- * 中断与失败按 {@code on-failure} 处理；没有凭据是"这个部署没开重排"，不是故障。
- *
- * <h2>失败为什么默认抛</h2>
- *
- * <p>上一版是"失败一律原样返回"，理由是重排是排序优化、挂掉时结果必须还在。那个理由只在
- * <b>重排只排序</b>时成立。一旦它承担了筛选（{@code min-score > 0}），失败就意味着"该剔的没剔"：
- * 同一份部署，端点正常时注入 3 段相关段落，端点抖动时注入 10 段、其中 7 段不相关——而回答仍然
- * 长得像模像样。这是典型的静默降级，正是 ADR-0058 想消掉的那类形状。
- *
- * <p>代价是明确的：重排是外部服务，它抖动时这一轮对话会失败。要"宁可降级也要答"的部署，把
- * {@code claw4j.rag.rerank.on-failure} 配成 {@code fallback}，那时退回原顺序、不写回、不剔。
- *
- * <p>上限：它是专用 reranker，给的是 query 与文档的相关性分，可解释、可截断，但不判断"这段能不能
- * 回答问题"——段落写得含糊、缺前提条件，它照样可能给高分。所以回答仍要带出处，让人回去看原文。
+ * <p>上限：它是专用 reranker，给的是 query 与文档的相关性分，可解释、可截断，但不判断"这段能不能回
+ * 答问题"——段落写得含糊、缺前提条件，它照样可能给高分。所以回答仍要带出处。
  */
 public class RerankDocumentPostProcessor implements DocumentPostProcessor {
 

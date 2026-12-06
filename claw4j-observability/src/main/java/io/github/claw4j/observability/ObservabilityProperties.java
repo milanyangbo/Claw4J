@@ -16,41 +16,35 @@ import java.util.OptionalDouble;
 import java.util.TreeSet;
 
 /**
- * trace 导出的配置（P14）：通用的一个 OTLP HTTP 出口，加一组关于怎么导的旋钮，外加可选的 Langfuse 出口。
+ * trace 导出的配置：通用的一个 OTLP HTTP 出口，加一组关于怎么导的旋钮，外加可选的 Langfuse 出口。
  *
- * <p>默认全关：{@link #enabled} 的默认值是 false。观测的成本不只是几条 span，而是一个连接池、一个
- * batch 线程、以及一条可能的跨网络出站——这三样都该由部署的人明确说「我要」。默认打开还会让「没配
- * 端点」变成本地的一堆重试。
+ * <p>默认全关：观测的成本不只是几条 span，而是一个连接池、一个 batch 线程、一条可能的跨网络出站，
+ * 这三样都该由部署的人明确说「我要」。默认打开还会让「没配端点」变成本地的一堆重试。
  *
- * <p><b>两个出口是并列的，配了哪个用哪个</b>：{@link #endpoint} 是通用 OTLP（Jaeger / Collector），
- * {@link #langfuse} 是 Langfuse。两个都配就两条出口同时收，只配一个就只有一条，一个都不配连 provider
- * 都不建（见 {@code SinkConfiguredCondition}）。它们各有独立队列，一条挂掉不拖累另一条。
- *
- * <p>键名见 {@code application.yml} 的 {@code claw4j.observability} 段。
+ * <p>两个出口并列，配了哪个用哪个：{@link #endpoint} 是通用 OTLP（Jaeger / Collector），
+ * {@link #langfuse} 是 Langfuse。两个都配就两条同时收，一个都不配连 provider 都不建
+ * （{@code SinkConfiguredCondition}）。它们各有独立队列，一条挂掉不拖累另一条。
  *
  * @param enabled 总开关。关着时不建 provider、不建 exporter、不建线程
- * @param endpoint 通用 OTLP HTTP 的 base，例如 {@code http://localhost:4318}。带了 {@code /v1/traces}
+ * @param endpoint 通用 OTLP HTTP 的 base，如 {@code http://localhost:4318}；带了 {@code /v1/traces}
  *     也认（不会拼成两遍）
- * @param serviceName resource 上的 {@code service.name}。后端按它分组，默认 {@code claw4j}
- * @param sampleRatio 采样比例，0..1。用 ParentBased(TraceIdRatioBased) 而不是裸 ratio，否则子 span
- *     可能被单独丢掉（见装配类里那段注释）
- * @param timeout 单次导出的超时。默认 10 秒：collector 不在同机时留出一次重试的余量
+ * @param serviceName resource 上的 {@code service.name}，默认 {@code claw4j}
+ * @param sampleRatio 采样比例，0..1。用 ParentBased(TraceIdRatioBased)，否则子 span 可能被单独丢掉
+ * @param timeout 单次导出的超时，默认 10 秒：collector 不在同机时留出一次重试的余量
  * @param maxQueueSize batch 队列上限。满了会丢，丢的时候 OTel 自己打日志
- * @param serviceVersion resource 上的 {@code service.version}。为空时取本包的实现版本
- * @param environment resource 上的 {@code deployment.environment.name}（{@code prod} / {@code staging} /
- *     本机不填）。多环境共用一个后端时，没有它就分不出这条 trace 来自哪
- * @param captureContent 要不要把提示词、思维链、工具入参与返回写进 span。默认开——本项目的排障
- *     完全依赖它们；生产上它们是业务数据，部署方应当按合规要求关掉
- * @param langfuse Langfuse 出口。不给就是关，见 {@link Langfuse}
- * @param providerName 标准指标里 {@code gen_ai.provider.name} 的值。必填，且必须是标准枚举里的一个
- *     （{@code deepseek} / {@code openai} / {@code anthropic} …）
- * @param pricing 各模型的单价（{@code $/1M tokens}），用来算 {@code gen_ai.usage.cost}。填的是**标价**
- *     （高峰档），时段折扣见 {@link #pricingWindows}。空表示不算成本——宁可没有，也不写一个编出来的价
- * @param pricingWindows 折扣时段（ADR-0047）：命中哪个窗口，这一轮的单价就整体乘它的因子。空 = 不分时段
- * @param logsEndpoint OTel 事件（logs）的出口。空 = 不发：今天没有一个后端收 logs
- * @param quality 质量评估：1% 采样的相关性与忠实度判定，见 {@link Quality}
- * @param consoleSpans 要不要把每条 span 打到控制台。默认开——它是本机排障最省事的一条路：
- *     不用起 Jaeger、不用等批量导出，一轮对话下来直接在日志里看见谁慢、调了什么。
+ * @param serviceVersion resource 上的 {@code service.version}；为空时取本包的实现版本
+ * @param environment resource 上的 {@code deployment.environment.name}。多环境共用一个后端时，没有
+ *     它就分不出这条 trace 来自哪
+ * @param captureContent 要不要把提示词、思维链、工具入参与返回写进 span。默认开——排障完全依赖它们，
+ *     生产上它们是业务数据，部署方应按合规要求关掉
+ * @param langfuse Langfuse 出口。不给就是关
+ * @param providerName 标准指标里 {@code gen_ai.provider.name} 的值，必填且必须是标准枚举之一
+ * @param pricing 各模型的单价（{@code $/1M tokens}），算 {@code gen_ai.usage.cost} 用。填标价，时段
+ *     折扣见 {@link #pricingWindows}。空表示不算成本——宁可没有，也不写一个编出来的价
+ * @param pricingWindows 折扣时段：命中哪个窗口，这一轮的单价就整体乘它的因子。空 = 不分时段
+ * @param logsEndpoint OTel 事件（logs）的出口。空 = 不发
+ * @param quality 质量评估：1% 采样的相关性与忠实度判定
+ * @param consoleSpans 要不要把每条 span 打到控制台。默认开——本机排障最省事的一条路
  */
 @ConfigurationProperties("claw4j.observability")
 public record ObservabilityProperties(Boolean enabled,
@@ -205,13 +199,7 @@ public record ObservabilityProperties(Boolean enabled,
         return 1.0;
     }
 
-    /**
-     * 价格表里的模型名，排序后拼成一句。报错时读的人要能一眼看出"我拼的是哪个、有的是哪些"；
-     * 排序是为了同一条错配每次都打印同一句话，日志里能直接 grep。
-     *
-     * @param pricing 价格表
-     * @return 可读的模型名列表
-     */
+        /** 价格表里的模型名，排序后拼成一句。报错时读的人要能一眼看出"我拼的是哪个、有的是哪些"； 排序是为了同一条错配每次都打印同一句话，日志里能直接 grep。 */
     private static String knownModels(Map<String, ModelPrice> pricing) {
         return pricing.isEmpty() ? "（空）" : String.join("、", new TreeSet<>(pricing.keySet()));
     }

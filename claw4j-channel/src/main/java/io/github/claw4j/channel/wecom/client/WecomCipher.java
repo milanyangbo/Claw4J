@@ -148,10 +148,7 @@ public class WecomCipher {
         return message;
     }
 
-    /**
-     * 四段排序后拼接再取 SHA-1。排序是协议的一部分，不是顺手排一下：
-     * 平台那边就是按字典序拼的，这里少排一次，签名永远对不上。
-     */
+        /** 四段排序后拼接再取 SHA-1。排序是协议的一部分，不是顺手排一下： 平台那边就是按字典序拼的，这里少排一次，签名永远对不上。 */
     private String signatureOf(String timestamp, String nonce, String encrypted) {
         String[] parts = {token, timestamp.strip(), nonce.strip(), encrypted.strip()};
         Arrays.sort(parts);

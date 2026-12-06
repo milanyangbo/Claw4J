@@ -147,16 +147,7 @@ public class Bm25KeywordDocumentRetriever implements DocumentRetriever {
         }
     }
 
-    /**
-     * 构造"引擎不可用"的启动错误。
-     *
-     * <p>消息里带两条出路，原因写在 {@link #ensureIndex} 上：这是部署级错误，
-     * 读它的人需要的是"现在能做什么"，不是一条 Postgres 原文。
-     *
-     * @param what  具体哪里不对
-     * @param cause 原始异常，没有时为 null
-     * @return 启动失败用的异常
-     */
+        /** 构造"引擎不可用"的启动错误。 */
     private static IllegalStateException notParadeDb(String what, RuntimeException cause) {
         String message = "claw4j.rag.keyword.engine=bm25，但" + what + "。两条出路："
                 + "① 数据库换成 ParadeDB 镜像（paradedb/paradedb:pg16）；"
@@ -164,12 +155,7 @@ public class Bm25KeywordDocumentRetriever implements DocumentRetriever {
         return cause == null ? new IllegalStateException(message) : new IllegalStateException(message, cause);
     }
 
-    /**
-     * 与 {@link KeywordDocumentRetriever} 的 mapper 同口径：六个 metadata 键、分数取 {@code hits}。
-     *
-     * <p>没有共用一份实现，因为两个类要保持可以各自删掉——但这份该与那边一起改：
-     * metadata 少读一个键的症状是"出处是空串"，不报错。
-     */
+        /** 与 {@link KeywordDocumentRetriever} 的 mapper 同口径：六个 metadata 键、分数取 {@code hits}。 */
     private static final RowMapper<Document> MAPPER = (rs, rowNum) -> Document.builder()
             .id(rs.getString("id"))
             .text(rs.getString("content"))

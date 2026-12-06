@@ -39,37 +39,26 @@ import java.util.function.Function;
 /**
  * 入站编排：一条事件进来之后要发生的全部事情，且都在平台的回调线程之外。
  *
- * <p>它与平台无关。进来的是 {@link InboundEvent}（五个字符串加一个时间戳），出去的是
- * {@link ReplySender}（发一段文本）。飞书、Telegram、Slack 在这两层上是同一个形状：几秒的
- * 回调窗口、带不变幂等键的重推、单条长度上限、能认人的用户标识。
+ * <p>它与平台无关：进来的是 {@link InboundEvent}（五个字符串加一个时间戳），出去的是
+ * {@link ReplySender}。飞书、Telegram、Slack 在这两层上是同一个形状：几秒的回调窗口、带不变幂等键
+ * 的重推、单条长度上限、能认人的用户标识。
  *
- * <p>存在的理由是一条硬约束：平台几秒内没处理完就重推，而一次 Text-to-SQL 可能十几秒。
- * 正确的形状不是"把 Agent 调快"，而是立刻 ACK → 异步编排 → 主动回推。顺序固定为
- * 落库 → 返回（ACK）→ 认领 → 执行 → 结算（票 04）：
+ * <p>存在的理由是一条硬约束：平台几秒内没处理完就重推，而一次 Text-to-SQL 可能十几秒。正确的形状
+ * 不是"把 Agent 调快"，而是立刻 ACK → 异步编排 → 主动回推。顺序固定为落库 → 返回 → 认领 → 执行 →
+ * 结算：重复投递直接返回；认领按 {@code (到达时间, eventId)} 取最早一条并跳过正在跑的车道；认不出
+ * 人就回一句"没有权限"并完成，重试不会让这个人变成已登记。
  *
- * <ol>
- *   <li>落库：{@link InboundStore#enqueue}。重复投递直接返回，不执行、不发回执。</li>
- *   <li>认领：按 {@code (到达时间, eventId)} 取最早一条，跳过正在跑的车道——同一条会话上
- *       同时只有一条在跑，这是"不越过未提交的一轮"在代码里的样子。</li>
- *   <li>认人：{@code senderId} → {@link Principal}。认不出就回一句"没有权限"并记 WARN，
- *       然后完成：重试不会让这个人变成已登记。</li>
- *   <li>执行与结算：成功 {@code complete}；未到上限 {@code release}（回待处理），到上限
- *       {@code fail} 并回一句失败说明。</li>
- * </ol>
+ * <p>状态机落在一张表上，而不是"内存去重表 + 直接投线程池"：消息只在内存里的话，进程一退用户的话
+ * 就永久消失，而平台已经收到 ACK、不会重投。
  *
- * <p>状态机落在一张表上，而不是"内存去重表 + 直接投线程池"：消息只在内存里的话，进程一退
- * 用户的话就永久消失，而平台已经收到 ACK、不会重投。内存去重表解决的是多实例之间不重复，
- * 那件事在单实例形态下（ADR-0009 的长连接不支持广播）本来就不成立。
+ * <p>落不了库就把异常抛出去，这是本类唯一允许抛的地方：与 OpenClaw 一致，Feishu WebSocket 事件落
+ * 不了库时它关掉那条 socket，"instead of continuing past an uncommitted turn"
+ * （{@code docs/channels/feishu/setup.md:45}）。代价是库挂了入站全停。
  *
- * <p>落不了库就把异常抛出去，这是本类唯一允许抛的地方。与 OpenClaw 一致：Feishu WebSocket
- * 事件落不了库时它关掉那条 socket，"instead of continuing past an uncommitted turn"
- * （docs/channels/feishu/setup.md:45）。抛出去之后通道会让平台重推，代价是库挂了入站全停。
+ * <p>至少一次，不是恰好一次：结算写不进去时租约到期后这条会再跑一遍，会话里可能出现两条一样的回答。
+ * 这个窗口比消息永久丢失小得多。
  *
- * <p>至少一次，不是恰好一次：结算写不进去时，租约到期后这条会再跑一遍，会话里可能出现两条
- * 一样的回答。这个窗口比消息永久丢失小得多。
- *
- * <p>这一层只认 JDK 类型与自己那几个接口，用假 store + 假发送 + 可控 executor 就能断言上面
- * 每一条，不需要任何平台的凭据。
+ * <p>这一层只认 JDK 类型与自己那几个接口，用假 store + 假发送 + 可控 executor 就能断言上面每一条。
  */
 public class InboundDispatcher {
 
@@ -117,13 +106,7 @@ public class InboundDispatcher {
     /** 消息审计（ADR-0037 票 04）。默认空实现：没有审计设施时调用方不必判空。 */
     private final MessageAudit audit;
 
-    /**
-     * 交互提问的登记表（票 02）。默认是「一律不支持」：没有提问设施时，那条消息照常走一轮。
-     *
-     * <p>它只在这一处被用到：{@link #accept} 的最前面。放在那儿是因为一条「答复」在语义上不属于
-     * 新的入站事件——它要回到<b>正在等它的那一轮</b>上去，而不是排进车道再开一轮。排在车道后面的话，
-     * 同一段对话的车道正被那一轮占着，答复会被当成"忙"跳过，等它的那一轮永远等不到。
-     */
+        /** 交互提问的登记表。默认是「一律不支持」：没有提问设施时，那条消息照常走一轮。 */
     private final QuestionGate questions;
 
     /**
@@ -151,31 +134,16 @@ public class InboundDispatcher {
     private final AtomicBoolean drainAgain = new AtomicBoolean();
 
     private final AtomicBoolean started = new AtomicBoolean();
-    /**
-     * 认不出人时的答复。说清"找谁"比说"无权访问"有用——后者会被当成系统故障。
-     *
-     * <p>带平台名的只有这一处：各平台的账号体系不同，说"你的 Telegram 账号"才对。
-     */
+        /** 认不出人时的答复。说清"找谁"比说"无权访问"有用——后者会被当成系统故障。 */
     private final String noPermissionReply;
 
-    /**
-     * 本通道的标识（{@code feishu} / {@code telegram}），与
-     * {@code OutboundDelivery#channel()} 同口径。
-     *
-     * <p>它只有一个用途：告诉 Agent "这条消息从哪个通道来"，于是这件事的结果
-     * 知道以后该送回哪儿（A05）。
-     */
+        /** 本通道的标识（{@code feishu} / {@code telegram}），与 {@code OutboundDelivery#channel()} 同口径。 */
     private final String channel;
 
-    /**
-     * 认出人之后先推的一句"收到了"。null 表示这个通道不回执（飞书就是这样）。
-     */
+        /** 认出人之后先推的一句"收到了"。null 表示这个通道不回执（飞书就是这样）。 */
     private final String receipt;
 
-    /**
-     * 定时扫描（回收租约 + 重试）。守护线程：关不掉的线程会让 JVM 停不下来，
-     * 那比"某条消息晚几十秒"更坏。
-     */
+        /** 定时扫描（回收租约 + 重试）。守护线程：关不掉的线程会让 JVM 停不下来， 那比"某条消息晚几十秒"更坏。 */
     private volatile ScheduledExecutorService sweeper;
 
     /**
@@ -559,10 +527,7 @@ public class InboundDispatcher {
         }
     }
 
-    /**
-     * 跑一条：认人、回执、Agent、回推，最后结算。异常都在这里收口——
-     * 这条任务在线程池里，抛出去只会变成一行没人看的堆栈，而会话里则是永远的沉默。
-     */
+        /** 跑一条：认人、回执、Agent、回推，最后结算。异常都在这里收口—— 这条任务在线程池里，抛出去只会变成一行没人看的堆栈，而会话里则是永远的沉默。 */
     private void handle(ClaimedInbound claimed) {
         boolean settled;
         try {
@@ -622,12 +587,7 @@ public class InboundDispatcher {
         return completeQuietly(claimed, null);
     }
 
-    /**
-     * 一条没跑完：未到上限放回队列，到上限进死信并回一句失败说明。
-     *
-     * <p>中间几次失败不说话：每次失败都回一句"没成功，稍后再试"的话，一次库抖动会让群里刷出
-     * 五条同样的道歉。到上限才说，那时它真的不会再试了。
-     */
+        /** 一条没跑完：未到上限放回队列，到上限进死信并回一句失败说明。 */
     private boolean failed(ClaimedInbound claimed, Throwable error) {
         QueuedInbound queued = claimed.event();
         String reason = reasonOf(error);
@@ -650,10 +610,7 @@ public class InboundDispatcher {
                 claimed.event());
     }
 
-    /**
-     * 结算写不进去只记日志，不把这一轮翻成失败：回答已经发出去了，
-     * 把它再跑一遍只会在会话里多一条一样的回答。
-     */
+        /** 结算写不进去只记日志，不把这一轮翻成失败：回答已经发出去了， 把它再跑一遍只会在会话里多一条一样的回答。 */
     private boolean settleQuietly(BooleanSupplier action, String what,
                                   QueuedInbound queued) {
         try {
@@ -688,12 +645,7 @@ public class InboundDispatcher {
         }
     }
 
-    /**
-     * 平台没给 eventId 时生成一个。
-     *
-     * <p>生成的代价说清：这条的去重失效，重推会拿到一个新 id，于是跑第二遍。宁可重复回答一次，
-     * 也不能因为少一个字段把用户的话丢掉。
-     */
+        /** 平台没给 eventId 时生成一个。 */
     private static String eventIdOf(InboundEvent event) {
         String eventId = event.eventId();
         if (eventId != null && !eventId.isBlank()) {
@@ -704,10 +656,7 @@ public class InboundDispatcher {
         return generated;
     }
 
-    /**
-     * 按段发送。一段发不出去就不再往下发：后续段落单独看是"后半截"，发出去只会更乱，
-     * 所以停在这里并记 ERROR——会话里会缺内容，但日志里能查到缺在哪一条。
-     */
+        /** 按段发送。一段发不出去就不再往下发：后续段落单独看是"后半截"，发出去只会更乱， 所以停在这里并记 ERROR——会话里会缺内容，但日志里能查到缺在哪一条。 */
     private void sendAnswer(String conversationId, String text) {
         List<String> parts = MessageSplitter.split(text, MessageSplitter.DEFAULT_MAX_CHARS);
         if (parts.isEmpty()) {

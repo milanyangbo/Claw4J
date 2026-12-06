@@ -53,20 +53,13 @@ public class SalesExampleAutoConfiguration {
     private static final String REFUND_TOOL_NAME = "refundStatusBreakdown";
 
     /**
-     * 真实的数据源实现：只读事务加行上限。没有 {@code JdbcClient} 就不注册，让没配数据库表现为
-     * 没有工具可调，而不是启动时炸在一个没人看得懂的地方。
+     * 真实的数据源实现：只读事务加行上限。没有 {@code JdbcClient} 就不注册，
+     * 让没配数据库表现为没有工具可调，而不是启动时炸在一个没人看得懂的地方。
      *
-     * <p>{@code afterName} 是必须的：自动配置按类名排序，{@code io.github.claw4j.*} 排在
-     * {@code org.springframework.*} 前面，于是本类的条件会在 Boot 自己的 {@code JdbcClient} bean
-     * 注册之前求值，{@code @ConditionalOnBean(JdbcClient.class)} 永远为假，真实执行器永远不注册，
-     * 工具静默消失，排查时看到的是模型没有可用工具。
-     *
-     * <p>{@code @ConditionalOnMissingBean} 是给测试留的位置：Agent 侧的循环测试要塞一个替身进来，
-     * 那些测试就不需要 Docker。
-     *
-     * @param jdbc 容器里的 JDBC 客户端
-     * @param transactionManager 事务管理器，只读标记挂在它开的事务上
-     * @return 只读执行器
+     * <p>@code afterName} 是必须的：自动配置按类名排序，{@code io.github.claw4j.*} 排在 {@code org.spr
+     * ingframework.*} 前面，于是本类的条件会在 Boot 自己的 {@code JdbcClient} bean 注册之前求值，
+     * {@code @ConditionalOnBean(JdbcClient.class)} 永远为假，真实执行器永远不注册， 工具静默消失，
+     * 排查时看到的是模型没有可用工具。
      */
     @Bean
     @ConditionalOnMissingBean(ReadOnlySqlExecutor.class)
@@ -79,18 +72,10 @@ public class SalesExampleAutoConfiguration {
     /**
      * 工具来源：一个 provider 就是这一层有哪些工具。
      *
-     * <p>不写 {@code @ConditionalOnMissingBean(ToolCallbackProvider.class)}：那条条件会在容器里
-     * 已有 provider 时让位，于是 MCP、别的插件一旦先注册，{@code querySales} 就静默消失，
-     * 模型手上没这个工具，于是它开始编答案。容器里本来就该有多个来源，让位等于随机少一种。
-     *
-     * <p>条件改成本层能不能成立，即有没有可用的执行器，多个来源各交各的。
-     *
-     * <p>{@code tool-filter} 排掉它时（票 07），这里交出一个空清单：过滤发生在"工具变成工具"
-     * 之前，所以它不进权限与画像登记，{@code allow} 也加不回来。
-     *
-     * @param executor 本层用的只读执行器
-     * @param properties 插件配置，取 {@code tool-filter}
-     * @return 只含存活工具的来源
+     * <p>写 {@code @ConditionalOnMissingBean(ToolCallbackProvider.class)}：
+     * 那条条件会在容器里已有 provider 时让位，于是 MCP、别的插件一旦先注册，
+     * {@code querySales} 就静默消失， 模型手上没这个工具，于是它开始编答案。容器里本来就该有多个来源，
+     * 让位等于随机少一种。
      */
     @Bean
     @ConditionalOnBean(ReadOnlySqlExecutor.class)
@@ -111,19 +96,10 @@ public class SalesExampleAutoConfiguration {
     /**
      * 画像：{@code {CODING, MESSAGING}}，并按<b>外部工具</b>登记（ADR-0030 裁决一）。
      *
-     * <p>业务工具与 OpenClaw 的 {@code bundle-mcp} 同等待遇：{@code coding} 与 {@code messaging}
-     * 都含它、{@code minimal} 不含。查数既不是"碰机器"也不是"自主行动"，所以它不该被关在
-     * coding 里；但它也不是地基，所以 minimal 看不见它。
-     *
-     * <p>登记成 {@code external} 而不是 {@code sameFor}：{@code group:plugins} 要靠它把业务工具一次点名，
-     * 否则 {@code deny: [group:plugins]} 关不掉业务工具，而"装了模块就有、要关得逐个写名字"
-     * 正是这套机制要避免的事。
-     *
-     * <p>这一段也是给第三方模块作者的示范：新增工具必须同时登记权限与画像。少了画像不是默认
-     * 最宽，是启动失败并点名这个工具，因为工具出现在哪个画像应当是一个被人做过的决定。
-     *
-     * @param properties 插件配置，取 {@code tool-filter}
-     * @return 把 {@code querySales} 登记成外部工具的画像表；工具被排掉时是空表
+     * <p>务工具与 OpenClaw 的 {@code bundle-mcp} 同等待遇：
+     * {@code coding} 与 {@code messaging} 都含它、{@code minimal} 不含。
+     * 查数既不是"碰机器"也不是"自主行动"，所以它不该被关在 coding 里；但它也不是地基，
+     * 所以 minimal 看不见它。
      */
     @Bean
     @ConditionalOnBean(ReadOnlySqlExecutor.class)

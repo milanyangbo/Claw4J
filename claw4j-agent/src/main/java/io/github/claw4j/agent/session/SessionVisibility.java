@@ -3,30 +3,19 @@ package io.github.claw4j.agent.session;
 import java.util.Locale;
 
 /**
- * 会话工具能看见哪些会话（票 05，照 OpenClaw 的 {@code tools.sessions.visibility}）。
+ * 会话工具能看见哪些会话，照 OpenClaw 的 {@code tools.sessions.visibility}。
  *
- * <p>四个值是 {@code self} / {@code tree} / {@code agent} / {@code all}，与它的定义逐字对应
- * （{@code docs/gateway/config-tools/sessions-and-subagents.md:128-133}）。照它抄的好处是排查时
- * 可以直接对着它的文档读本仓库的配置。
+ * <p>四个值 {@code self} / {@code tree} / {@code agent} / {@code all} 与它逐字对应
+ * （{@code docs/gateway/config-tools/sessions-and-subagents.md:128-133}），排查时可以直接对着它的
+ * 文档读本仓库的配置。
  *
- * <p>默认 {@link #ALL}，这也是它的默认值（"Default: {@code all} (every session on the Gateway,
- * including other agents' and other users' transcripts)"，
- * {@code docs/gateway/config-tools/sessions-and-subagents.md:110}）。不因为"安全一点"就默认收窄：
- * 默认值一变，部署就从"配错才出事"变成"配了才可用"。
+ * <p>默认 {@link #ALL}，也是它的默认值。不因为"安全一点"就默认收窄：默认值一变，部署就从"配错才
+ * 出事"变成"配了才可用"。代价写在明处——默认 {@code all} 意味着一个 {@code read-only} 身份可以
+ * 召回另一个用户的会话内容。安全位在配置项本身，不在默认值上。
  *
- * <p>代价写在明处：默认 {@code all} 意味着一个 {@code read-only} 身份可以召回另一个用户的会话
- * 内容。它清楚这一层（{@code docs/concepts/session-search.md:31-35} 写着 "including other
- * users' conversations"），仍然把 {@code all} 定成默认——安全位在配置项本身，不在默认值上。
- * 本仓库对齐这一点，另加两件它没有的（启动日志一行、yml 与 README 写明多角色部署必须配
- * {@code self}），见 {@link SessionVisibilityProperties}。
- *
- * <p>{@code tree} 与 {@code self} 今天完全同行为：子 Agent 会话不落会话库
- * （{@code SubagentRunner} 用的是 {@code ToolIndex} 的桶，不是 {@code ai_session}），
- * 所以"当前会话 + 它派生的会话"退化成"只有当前会话"。差集今天为空，等子 Agent 会话落库之后
- * 再改这一处。
- *
- * <p>{@code agent} 与 {@code all} 今天也同行为：只有一个 agent 命名空间，"本 agent 的全部会话"
- * 与"本部署的全部会话"是同一个集合。它们的差集要等第二个 agent 出现才成立。
+ * <p>{@code tree} 与 {@code self} 今天同行为（子 Agent 会话不落会话库），{@code agent} 与
+ * {@code all} 也同行为（只有一个 agent 命名空间）。差集要等子 Agent 会话落库与第二个 agent 出现
+ * 才成立。
  */
 public enum SessionVisibility {
 

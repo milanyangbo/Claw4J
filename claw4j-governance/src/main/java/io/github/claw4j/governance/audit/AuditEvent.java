@@ -13,11 +13,11 @@ import java.util.HexFormat;
 import java.util.UUID;
 
 /**
- * 一条审计事件（ADR-0027 决定二）。
+ * 一条审计事件。
  *
- * <p>它是元数据，不是内容：这里没有提示词、没有消息体、没有工具参数、没有工具结果、没有原始错误。
- * 这不是「暂时没加」，是这张表存在的条件——审计要回答「谁在什么时候让谁做了什么、成没成」，
- * 答那个问题不需要内容，而带上内容就等于给业务数据做了第二份副本。
+ * <p>它是元数据，不是内容：这里没有提示词、没有消息体、没有工具参数、没有工具结果。这不是「暂时没
+ * 加」，是这张表存在的条件——审计要回答「谁在什么时候让谁做了什么、成没成」，答那个问题不需要内容，
+ * 而带上内容就等于给业务数据做了第二份副本。
  *
  * <p>拆成 {@link Scope} 与事件本身：一次运行里会有很多条事件，它们共享同一份「谁、在哪段会话、从哪个
  * 通道来」。合成一个扁平 record 之后，每造一条事件都要把七个相同字段再抄一遍，而抄错一格不会有任何
@@ -27,27 +27,22 @@ import java.util.UUID;
  * @param action 四类之一
  * @param status 闭合词表里的结局
  * @param errorCode 归一化错误码（{@link AuditErrorCode}），不是异常消息原文
- * @param toolCallId 这次调用在模型侧的编号，**落库形状是 {@code sha256:<64 hex>}**（票 06）：
- *     原值只在 {@code ToolContext} 里流转，进账本前哈希，照 OpenClaw 的
- *     {@code auditToolCallId}（provider 的字节不进我们的档案）。只有工具类事件有值；
- *     取不到时为空。它标识「这一次」调用，而 {@code argsDigest} 标识「这组参数」
+ * @param toolCallId 这次调用在模型侧的编号，落库形状是 {@code sha256:<64 hex>}：原值只在
+ *     {@code ToolContext} 里流转，进账本前哈希（同 OpenClaw 的 {@code auditToolCallId}）。它标识
+ *     「这一次」调用，而 {@code argsDigest} 标识「这组参数」
  * @param toolName 工具名；运行类事件为空
  * @param argsDigest 参数指纹；运行类事件为空
  * @param approvalId 放行这次调用的审批编号；没有审批时为空
  * @param sourceId 来源键：同一件事的多次投递共用它（{@code exec:<executionId>} 或
- *     {@code tool:<executionId>:<工具>:<指纹>}）。与 {@code sourceSequence} 组成唯一键，
- *     重复投递靠 {@code on conflict do nothing} 只留第一行（OpenClaw 同名同义，
- *     {@code audit-event-store.ts:81-116}）
+ *     {@code tool:<executionId>:<工具>:<指纹>}）。与 {@code sourceSequence} 组成唯一键，重复投递靠
+ *     {@code on conflict do nothing} 只留第一行（{@code audit-event-store.ts:81-116}）
  * @param sourceSequence 来源内序号：1 = started，2 = finished
  * @param message 消息专有的那一组（方向、结果、假名引用）；运行与工具事件为空
- * @param occurredAt 这件事**发生**的时刻，由工厂在构造时取（票 12）：入站消息是"到达那一刻"
- *     （{@code now - durationMs}，那个字段量的就是处理耗时），其余是构造那一刻。它与
- *     OpenClaw 的 {@code occurred_at} 同一个语义——绑的是事件自己的时钟，
- *     {@code audit-event-store.ts:89} 直接拿 {@code input.occurredAt} 落库。写成"落库时刻"的话，
- *     一条处理了八秒的消息会显示成"八秒之后才发生"，而 30 天保留期也按落库时刻算
- * @param detail 这次变更说了什么（ADR-0068）：目前只有 {@code elevated.changed} 用它，
- *     格式 {@code <from>-><to> until <ISO-8601>}。其余动作一律空——详情不该挤进
- *     {@code reason_code}（那是消息行的闭集）或 {@code args_digest}（那是参数指纹）
+ * @param occurredAt 这件事发生的时刻，不是落库时刻：入站消息取 {@code now - durationMs}，其余取构造
+ *     那一刻。写成落库时刻的话，一条处理了八秒的消息会显示成"八秒之后才发生"，30 天保留期也按落库
+ *     时刻算
+ * @param detail 这次变更说了什么：目前只有 {@code elevated.changed} 用它，格式
+ *     {@code <from>-><to> until <ISO-8601>}。详情不该挤进 {@code reason_code} 或 {@code args_digest}
  */
 public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
                          AuditErrorCode errorCode, String toolCallId, String toolName,
@@ -311,12 +306,7 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
                 null, null, null, null, sourceId, 1, message, arrivalOf(message), null);
     }
 
-    /**
-     * 入站那条消息的到达时刻。
-     *
-     * @param message 消息那一组
-     * @return {@code now - durationMs}
-     */
+        /** 入站那条消息的到达时刻。 */
     private static Instant arrivalOf(Message message) {
         Integer duration = message == null ? null : message.durationMs();
         return Instant.now().minusMillis(duration == null || duration < 0 ? 0 : duration);

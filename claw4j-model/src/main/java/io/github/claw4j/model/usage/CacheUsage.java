@@ -34,12 +34,7 @@ public final class CacheUsage {
         return deepseekCachedTokens(usage);
     }
 
-    /**
-     * DeepSeek 把命中数放在原生 usage 里，框架的 {@code getCacheReadInputTokens()} 不会填。
-     *
-     * @param usage 框架的 usage
-     * @return 命中数；不是 DeepSeek 的响应或字段缺失时为 null
-     */
+        /** DeepSeek 把命中数放在原生 usage 里，框架的 {@code getCacheReadInputTokens()} 不会填。 */
     private static Long deepseekCachedTokens(Usage usage) {
         if (usage.getNativeUsage() instanceof org.springframework.ai.deepseek.api.DeepSeekApi.Usage deep) {
             var details = deep.promptTokensDetails();

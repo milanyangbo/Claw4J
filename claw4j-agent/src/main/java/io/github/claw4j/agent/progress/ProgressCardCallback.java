@@ -106,12 +106,7 @@ public final class ProgressCardCallback implements ToolCallback {
         return delegate.call(toolInput, toolContext);
     }
 
-    /**
-     * 从工具上下文里取这一段会话。
-     *
-     * @param toolContext 工具上下文，可为 null
-     * @return 会话 id；没有时返回 null
-     */
+        /** 从工具上下文里取这一段会话。 */
     private static String sessionIdOf(ToolContext toolContext) {
         if (toolContext == null) {
             return null;
@@ -157,12 +152,7 @@ public final class ProgressCardCallback implements ToolCallback {
         return steps;
     }
 
-    /**
-     * 工具的状态词是 {@code pending} / {@code in_progress} / {@code completed}（小写）。
-     *
-     * @param raw 原始值
-     * @return 对应状态；不认识的值当待办，不因此整份拒收
-     */
+        /** 工具的状态词是 {@code pending} / {@code in_progress} / {@code completed}（小写）。 */
     private static ProgressCards.Status statusOf(String raw) {
         String value = raw == null ? "" : raw.strip().toLowerCase(java.util.Locale.ROOT);
         return switch (value) {

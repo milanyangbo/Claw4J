@@ -97,12 +97,7 @@ public record ToolFilter(List<String> include, List<String> exclude) {
         return name.matches(regexOf(pattern));
     }
 
-    /**
-     * 通配 → 正则：字面量分段 {@code Pattern.quote}，每段之间是 {@code .*}。
-     *
-     * <p>不自己拼字符类：工具名里可能出现正则元字符（{@code $}、{@code (}），
-     * 拼错一处就是一个永远匹配不上的配置，而它看起来完全正常。
-     */
+        /** 通配 → 正则：字面量分段 {@code Pattern.quote}，每段之间是 {@code .*}。 */
     private static String regexOf(String pattern) {
         StringBuilder regex = new StringBuilder();
         int from = 0;

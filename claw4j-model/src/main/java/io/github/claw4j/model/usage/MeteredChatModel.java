@@ -118,13 +118,7 @@ public class MeteredChatModel implements ChatModel {
         calls(outcome, null);
     }
 
-    /**
-     * 记一次调用。失败时多一个 {@code reason} 标签：冷却与准入闸都要按原因决定"这家什么时候能再用"，
-     * 只有 outcome 的话它们没有输入。
-     *
-     * @param outcome {@code ok} 或 {@code error}
-     * @param failure 失败原因，成功时为 null
-     */
+        /** 记一次调用。失败时多一个 {@code reason} 标签：冷却与准入闸都要按原因决定"这家什么时候能再用"， 只有 outcome 的话它们没有输入。 */
     private void calls(String outcome, Throwable failure) {
         Counter.Builder builder = Counter.builder(CALLS)
                 .description("模型调用次数")

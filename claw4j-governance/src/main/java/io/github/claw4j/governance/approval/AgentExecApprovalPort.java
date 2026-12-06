@@ -45,10 +45,7 @@ public class AgentExecApprovalPort implements ExecApprovalPort {
 
     private final JdbcExecAllowlist allowlist;
 
-    /**
-     * exec 的配置，用来判"这个请求接不接受以后都放行"。可以为 null：没有装配 exec 的部署里，
-     * 这个端口本来也不会被问到。
-     */
+        /** exec 的配置，用来判"这个请求接不接受以后都放行"。可以为 null：没有装配 exec 的部署里， 这个端口本来也不会被问到。 */
     private final ExecProperties properties;
 
     /** 审计落点，可以为 null：不带审计的链路（单测）里只跳过那一次配对。 */
@@ -156,12 +153,7 @@ public class AgentExecApprovalPort implements ExecApprovalPort {
         allowlist.remember(request.plan());
     }
 
-    /**
-     * 这条请求从哪段对话来。没有会话键时为 {@code null}——那时结论落得下来，但没有"接着做"。
-     *
-     * @param context 这次调用的上下文
-     * @return 来处
-     */
+        /** 这条请求从哪段对话来。没有会话键时为 {@code null}——那时结论落得下来，但没有"接着做"。 */
     private static Approvals.Origin originOf(ExecCallContext context) {
         if (context.sessionKey() == null) {
             return null;

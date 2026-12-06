@@ -168,45 +168,32 @@ public class ScheduleScanner {
         }
     }
 
+        /** 这条任务的主人。库里那一列是唯一来源，读不出来就是读不出来——不回落到任何默认身份。 */
+    private static Principal ownerOf(ScheduleStore.Due task) {
+        String userId = task.userId();
+        return userId == null || userId.isBlank() ? null : new Principal(userId);
+    }
+
     /**
      * 组装交给 Agent 的那一条提问。
      *
-     * <p>{@code executionId} 是 null：每次到点都是新的一件，而不是接着上一件，定时任务的每一步
-     * 都该是一份独立的记录。
+     * <p>{@code executionId} 是 null：每次到点都是新的一件，不是接着上一件，定时任务的每一步都该是
+     * 一份独立记录。
      *
-     * <p>两个 id 是两件事（ADR-0026 决定三）：{@code chatId} 是「结果送到哪儿」，审批卡片、
-     * 续跑、通知策略全走它；{@code conversationId} 是「这是哪段对话」。只传前者的话，
-     * 定时任务会跑在创建者那段对话里——问答出现在用户的聊天记录中、继承私聊的上下文作答、
-     * 还吃掉用户那份预算。
+     * <p>两个 id 是两件事：{@code chatId} 是结果送到哪儿，审批卡片与通知策略都走它；
+     * {@code conversationId} 是这是哪段对话。只传前者的话，定时任务会跑在创建者那段对话里——问答出现
+     * 在用户的聊天记录中、继承私聊的上下文作答、还吃掉用户那份预算。
      *
-     * <p>会话标识带本次触发时刻：每次运行天然是一个新段，不需要走指针（{@code session_entry}
-     * 的段只服务「人」这条路，那里才有「上次说到哪儿」）。形状与 OpenClaw 的
-     * {@code cron:<jobId>} 同源（{@code src/cron/isolated-agent/run-prepare.ts:190}），
-     * 一眼能看出这不是人的对话。
-     *
-     * <p>会话键在这里<b>算好</b>，由 {@code sessionId} 交出去，而不是让编排层从
-     * {@code conversationId} 猜。交给它猜的代价是那条路上必须有一个"自带会话身份"的隐式分支，
-     * 而分支的判据（{@code conversationId} 是否为空）借的是另一个字段的语义——任何通道哪天填了它，
-     * 就会被静默踢出 dmScope 规则。OpenClaw 那边也是这个形状：cron 的键由
-     * {@code resolveEventSessionKey} 按键本身识别（{@code src/routing/session-key.ts}），
-     * 不由"哪个字段为空"推断。
+     * <p>会话标识带本次触发时刻：每次运行天然是一个新段，形状与 OpenClaw 的 {@code cron:<jobId>} 同源
+     * （{@code src/cron/isolated-agent/run-prepare.ts:190}）。会话键在这里算好由 {@code sessionId} 交
+     * 出去，不让编排层从 {@code conversationId} 猜：猜的代价是那条路上要有一个「自带会话身份」的隐式
+     * 分支，而它的判据借的是另一个字段的语义。
      *
      * @param task 本轮要跑的任务
      * @param owner 任务主人此刻的身份
      * @param now 本次触发时刻
      * @return 交给 {@link TaskLauncher} 的消息
      */
-    /**
-     * 这条任务的主人。库里那一列是唯一来源，读不出来就是读不出来——不回落到任何默认身份。
-     *
-     * @param task 本轮认领到的任务
-     * @return 主人身份；{@code owner_user_id} 为空时是 {@code null}
-     */
-    private static Principal ownerOf(ScheduleStore.Due task) {
-        String userId = task.userId();
-        return userId == null || userId.isBlank() ? null : new Principal(userId);
-    }
-
     private static InboundMessage message(ScheduleStore.Due task, Principal owner, Instant now) {
         String chatId = task.channelRef() == null ? task.id() : task.channelRef();
         // 对话身份：只到任务，不带触发时刻。它要跨触发稳定——目标是跨触发的一份状态，

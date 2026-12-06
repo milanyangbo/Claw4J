@@ -10,26 +10,17 @@ import java.time.ZoneId;
 /**
  * 这个部署是哪个 agent：人设目录、用哪一个、以及它的时间按哪口钟算。
  *
- * <p>三个键各自回答一件事，缺一不可：
- * <ul>
- *   <li>{@code directory}：人设从哪来。不配就用内置的那份最小人设（{@link BuiltinPersona}）。
- *   <li>{@code default}：目录里用哪一个。目录里只有一份时可以不写，多份不写就启动失败。
- *   <li>{@code zone}：今天按哪个时区算。
- * </ul>
+ * <p>三个键各自回答一件事：{@code directory} 是人设从哪来（不配用内置的 {@link BuiltinPersona}），
+ * {@code default} 是目录里用哪一个（多份不写就启动失败），{@code zone} 是今天按哪个时区算。
  *
- * <p>时区是这里的一等公民，不是顺手取系统默认：{@code ZoneId.systemDefault()} 在容器里通常是
- * UTC，差八小时意味着每天晚上八点之后，模型看到的今天已经是明天，而它会照常回答，没有任何
- * 异常。调度那边 {@code ScheduleStore.zoneOf} 的兜底是同一个形状。
+ * <p>时区是一等公民，不顺手取系统默认：{@code ZoneId.systemDefault()} 在容器里通常是 UTC，差八
+ * 小时意味着晚上八点之后模型看到的今天已经是明天，而它会照常回答，没有任何异常。
  *
- * <p>默认 {@code Asia/Shanghai} 是业务口径，不是技术默认。海外部署要显式写自己的。
- *
- * <p>{@code tool-call-limit} 是一轮里最多调几次工具（默认 6，见
- * {@link io.github.claw4j.toolaccess.ToolCallBudget}）。它不是额度：额度是目标上的 token 预算
- * （ADR-0027 决定五）。放在这里是因为它是「这个部署的 Agent 怎么跑」的一个数。
+ * <p>{@code tool-call-limit} 是一轮里最多调几次工具，不是额度：额度是目标上的 token 预算。
  *
  * @param directory 人设目录；空表示用内置人设
  * @param defaultName 目录里用哪一份；空表示目录只有一份时自动选
- * @param zone 业务时区
+ * @param zone 业务时区，默认 {@code Asia/Shanghai}
  * @param laneWait 同一段对话等上一位说完的最长时长
  * @param toolCallLimit 一轮的工具调用次数上限（所有工具合计）
  * @param toolCallLimitPerTool 同一个工具在一轮里最多被调用几次；{@code 0} 表示用默认值

@@ -46,9 +46,7 @@ public final class UntrustedToolCallback implements ToolCallback {
 
     private final boolean withWarning;
 
-    /**
-     * 计数用；为 {@code null} 表示这个装配没接度量（测试、只跑工具的 CLI）：只打日志，照常工作。
-     */
+        /** 计数用；为 {@code null} 表示这个装配没接度量（测试、只跑工具的 CLI）：只打日志，照常工作。 */
     private final MeterRegistry meters;
 
     private UntrustedToolCallback(ToolCallback delegate, ExternalContent.Source source, boolean withWarning,
@@ -131,14 +129,7 @@ public final class UntrustedToolCallback implements ToolCallback {
         return ExternalContent.wrap(result, source, withWarning);
     }
 
-    /**
-     * 把可疑度记下来：计数进指标，分档决定日志级别。**不改变返回值**（ADR-0050 裁决三）。
-     *
-     * <p>0 分不打日志：那是绝大多数调用，每次工具往返写一行"没有可疑"只是噪声，
-     * 而噪声会让真正的 warn 被淹没。
-     *
-     * @param suspicion 打分结果
-     */
+        /** 把可疑度记下来：计数进指标，分档决定日志级别。**不改变返回值**（ADR-0050 裁决三）。 */
     private void report(Suspicion suspicion) {
         if (suspicion.score() == 0) {
             return;

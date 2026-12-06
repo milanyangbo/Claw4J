@@ -62,13 +62,12 @@ public class ExecAutoConfiguration {
     public static final List<String> TOOL_NAMES = List.of("Bash", "BashOutput", "KillShell");
 
     /**
-     * 宿主上的执行后端：库的 {@code LocalExecBackend}，工作目录取配置里的 workspace；目录不存在就启动失败。
+     * 宿主上的执行后端：库的 {@code LocalExecBackend}，工作目录取配置里的 workspace；
+     * 目录不存在就启动失败。
      *
-     * <p>三样由这里定死：工作目录（就是 workspace，换目录由模型在命令里 {@code cd} 表达）、
-     * 环境（整份清空后只放进程自己的那份 —— {@code cleanEnvironment(true)} 加 {@code environment(..)}）、
-     * 解释器（显式给 {@code sh}，不用库默认的 bash：ADR-0002 的口径是不绑定 bash 专有语法）。
-     *
-     * <p>超时上限不在这里：{@code ExecSpec} 自己 clamp（默认 2 分钟、封顶 10 分钟）。
+     * <p>样由这里定死：工作目录（就是 workspace，换目录由模型在命令里 {@code cd} 表达）、
+     * 环境（整份清空后只放进程自己的那份 —— {@code cleanEnvironment(true)} 加 {@code environment(..)
+     * }）、 解释器（显式给 {@code sh}，不用库默认的 bash：ADR-0002 的口径是不绑定 bash 专有语法）。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -92,14 +91,10 @@ public class ExecAutoConfiguration {
     /**
      * 容器后端：沙箱关着时是 {@code null}。
      *
-     * <p>单独一个 bean 而不是在 {@link #shellTools} 里就地造：库把
-     * {@link DockerCliExecBackend#workspace()} 放在这个实现类上，文件/搜索工具要的那份
-     * {@link Workspace} 只能从这里拿。就地造的话，要么再造一个容器（{@code build()} 会真的起容器），
-     * 要么自己拼一个 {@code Workspace}——后者是自研。
-     *
-     * @param properties {@code claw4j.tools.exec} 的配置，取工作区
-     * @param sandboxProperties 沙箱配置，可能不存在
-     * @return 容器后端；{@code mode=off} 时为 {@code null}
+     * <p>独一个 bean 而不是在 {@link #shellTools} 里就地造：库把 {@link DockerCliExecBackend#workspace
+     * ()} 放在这个实现类上，文件/搜索工具要的那份 {@link Workspace} 只能从这里拿。就地造的话，
+     * 要么再造一个容器（{@code build()} 会真的起容器）， 要么自己拼一个 {@code Workspace}——后者是自
+     * 研。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -113,20 +108,9 @@ public class ExecAutoConfiguration {
     /**
      * 工具对象：库的 {@link ShellTools}，执行后端换成带了判定的这一份。
      *
-     * <p>审批端口与复核器从容器里取（票 05）：端口实现在 agent 侧（它要落库、要发卡片），
-     * 这里只认接口。取不到时后端退到 {@link ExecApprovalPort#denyAll()}——需要人批的命令
-     * 这一轮拿不到结论，按 {@code askFallback} 处置（默认拒）。
-     *
-     * <p>执行位置由 {@code claw4j.tools.exec.host} 决定（票 06）：{@code auto} 在有沙箱时进容器、
-     * 否则落宿主；{@code sandbox} 必须进容器；{@code gateway} / {@code node} 今天就是本机。
-     * 容器后端由 {@link SandboxBackends} 给——{@code mode=off} 时为 {@code null}。
-     *
-     * @param properties {@code claw4j.tools.exec} 的配置
-     * @param execHostBackend 宿主上的执行后端
-     * @param approvals 审批端口，可能不存在
-     * @param reviewer 复核器，可能不存在
-     * @param sandboxProperties {@code claw4j.tools.sandbox} 的配置，可能不存在
-     * @return 库的工具对象
+     * <p>批端口与复核器从容器里取：端口实现在 agent 侧（它要落库、要发卡片）， 这里只认接口。
+     * 取不到时后端退到 {@link ExecApprovalPort#denyAll()}——需要人批的命令这一轮拿不到结论，
+     * 按 {@code askFallback} 处置（默认拒）。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -154,12 +138,9 @@ public class ExecAutoConfiguration {
     /**
      * 把 {@link ShellTools} 的三个方法暴露成工具，并给每个工具绑一层调用上下文。
      *
-     * <p>上下文（谁在问、哪段对话）只在框架的 {@code ToolContext} 上有，而审批要它来落一条请求；
+     * <p>下文（谁在问、哪段对话）只在框架的 {@code ToolContext} 上有，而审批要它来落一条请求；
      * 判定发生在后端的 {@code run} 里，那里拿不到 {@code ToolContext}。所以包在这一层，
      * 见 {@link ExecContextToolCallback}。
-     *
-     * @param shellTools 库的工具对象
-     * @return 绑了上下文的三个工具
      */
     @Bean
     public ToolCallbackProvider execToolCallbackProvider(ShellTools shellTools) {
@@ -172,7 +153,7 @@ public class ExecAutoConfiguration {
     /**
      * 档位：{@link ToolTier#CODING}，与 {@code run_script} 同档。
      *
-     * <p>这一档存在的理由就是 {@code MESSAGING} 能把"跑代码"整类拿掉——exec 属于那一类，
+     * <p>一档存在的理由就是 {@code MESSAGING} 能把"跑代码"整类拿掉——exec 属于那一类，
      * 放进 {@code MESSAGING} 就等于给"只做消息"的部署开了一个 shell。
      */
     @Bean

@@ -77,13 +77,7 @@ public final class PromptBudget {
         return new Result(fitted, original, fitted.stable().length() + fitted.variable().length());
     }
 
-    /**
-     * 把一段裁到上限，超了加固定提示。
-     *
-     * @param text 原文
-     * @param max  上限
-     * @return 裁过的文本
-     */
+        /** 把一段裁到上限，超了加固定提示。 */
     private static String clip(String text, int max) {
         if (text == null) {
             return "";

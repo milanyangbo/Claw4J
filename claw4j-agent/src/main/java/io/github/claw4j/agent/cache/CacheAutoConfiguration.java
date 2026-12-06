@@ -57,9 +57,6 @@ public class CacheAutoConfiguration {
 
     /**
      * 缓存实例的客户端。jedis 7 的 {@code RedisClient.create(URI)} 接受 {@code redis://} 形式的地址。
-     *
-     * @param properties 缓存配置，取 {@code redis-uri}
-     * @return Redis 客户端，上下文关闭时随之关闭
      */
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean(RedisClient.class)
@@ -70,18 +67,9 @@ public class CacheAutoConfiguration {
     /**
      * 框架的 Redis 实现，外面包一层只数命中与写入的壳（ADR-0071）。
      *
-     * <p>{@code afterPropertiesSet} 必须手动调：{@code DefaultSemanticCache} 内部是
-     * {@code new RedisVectorStore(...)}，而索引创建写在 {@code RedisVectorStore#afterPropertiesSet}
-     * 里，Spring 生命周期管不到那个对象。不调就是"索引不存在"，第一次读写直接报错。
-     *
-     * <p>包在返回处而不是包成另一个 bean：命中判定仍由框架的 {@code get} 决定，这里只数它的返回；
-     * 两个 bean 并存会让注入方拿到未计数的那一个。
-     *
-     * @param cacheRedisClient Redis 客户端
-     * @param embeddings       向量模型，判断"问过没有"
-     * @param properties       缓存配置，取相似度阈值
-     * @param meters           指标注册表；没开观测时拿不到，那时返回原对象
-     * @return 语义缓存（计数版）
+     * <p>@code afterPropertiesSet} 必须手动调：{@code DefaultSemanticCache} 内部是 {@code new RedisVec
+     * torStore(...)}，而索引创建写在 {@code RedisVectorStore#afterPropertiesSet} 里，
+     * Spring 生命周期管不到那个对象。不调就是"索引不存在"，第一次读写直接报错。
      */
     @Bean
     @ConditionalOnMissingBean(SemanticCache.class)
@@ -97,13 +85,10 @@ public class CacheAutoConfiguration {
     }
 
     /**
-     * 框架的缓存 Advisor。注册成 bean 就会被 {@code AgentAutoConfiguration#chatClient} 的
-     * {@code defaultAdvisors} 收走，调用方不需要知道有缓存这回事。
+     * 框架的缓存 Advisor。注册成 bean 就会被 {@code AgentAutoConfiguration#chatClient} 的 {@code defau
+     * ltAdvisors} 收走，调用方不需要知道有缓存这回事。
      *
-     * <p>order 见 {@link AdvisorOrder#SEMANTIC_CACHE}：比记忆大、比工具循环与脱敏小。
-     *
-     * @param cache 语义缓存
-     * @return 命中即返回上次答案的 advisor
+     * <p>rder 见 {@link AdvisorOrder#SEMANTIC_CACHE}：比记忆大、比工具循环与脱敏小。
      */
     @Bean
     @ConditionalOnMissingBean(SemanticCacheAdvisor.class)
@@ -146,12 +131,7 @@ public class CacheAutoConfiguration {
         return owner + "|" + sha256(system.toString());
     }
 
-    /**
-     * SHA-256 的十六进制串。
-     *
-     * @param text 原文
-     * @return 64 位十六进制
-     */
+        /** SHA-256 的十六进制串。 */
     private static String sha256(String text) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");

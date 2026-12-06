@@ -35,58 +35,31 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
     /** span 上带前几段的分数。取 5 与默认 top-k 同量级，信号够用、又不让 span 变长几倍。 */
     private static final int SCORES_IN_SPAN = 5;
 
-    /**
-     * 两路召回。收具体类型而不是 {@link DocumentRetriever}：这一层的语义就是「向量 + 全文 + 加权融合」，
-     * 换掉等于换掉这个类，而不是塞一个别的实现进来。
-     */
+        /** 两路召回。收具体类型而不是 {@link DocumentRetriever}：这一层的语义就是「向量 + 全文 + 加权融合」， 换掉等于换掉这个类，而不是塞一个别的实现进来。 */
     private final HybridDocumentRetriever retriever;
 
     /** 融合（{@link WeightedScoreJoiner} 在检索器内部跑，这一步只做按 id 去重与按融合分排序）。 */
     private final DocumentJoiner joiner;
 
-    /**
-     * 重排。没装时为 null——重排可关，截断不可关。
-     *
-     * <p>它换顺序、把重排分写回 {@code score}，并在配了 {@code rerank.min-score} 时剔掉分数不够的
-     * 段落（ADR-0060）。所以这一步之后池子可能变小，{@code top-k} 才接着截——两件事的判据不同：
-     * 一个判"够不够相关"，一个判"最多给几段"。
-     *
-     * <p>收 {@link DocumentPostProcessor} 而不是 {@link RerankDocumentPostProcessor}：这一层只要求
-     * 「给一个处理过的列表」，收具体类的话，验这条链就得真发一次 HTTP。
-     */
+        /** 重排。没装时为 null——重排可关，截断不可关。 */
     private final DocumentPostProcessor reranker;
 
-    /**
-     * 章节父块回填，没装时为 null。挂在重排之后：先按子块排序，再把最相关的换成父块。
-     *
-     * <p>它可关（{@code claw4j.rag.parent.enabled}，默认关）：开它等于用 token 换上下文完整度，
-     * 段数会变少而每段变长，和 top-k 是两个方向的调整。
-     */
+        /** 章节父块回填，没装时为 null。挂在重排之后：先按子块排序，再把最相关的换成父块。 */
     private final DocumentPostProcessor expander;
 
-    /**
-     * 唯一截断点。它不跟着重排走：重排可关，「注入几段」不可选（见 {@link TopKDocumentPostProcessor}）。
-     */
+        /** 唯一截断点。它不跟着重排走：重排可关，「注入几段」不可选（见 {@link TopKDocumentPostProcessor}）。 */
     private final DocumentPostProcessor truncation;
 
     /** 观测注册表。没开观测时是 {@link ObservationRegistry#NOOP}，这条链照常跑。 */
     private final ObservationRegistry observations;
 
-    /**
-     * 指标注册表，没装时为 null。与 span 分开：span 回答「这一次召回了什么」，
-     * 指标回答「这一小时命中率掉了没有」——后者要的是趋势与告警，逐条点开看不了。
-     */
+        /** 指标注册表，没装时为 null。与 span 分开：span 回答「这一次召回了什么」， 指标回答「这一小时命中率掉了没有」——后者要的是趋势与告警，逐条点开看不了。 */
     private final MeterRegistry meters;
 
     /** 最终留几段。只用于打在 span 上——读 trace 的人要能一眼看出"配的是 10 段"。 */
     private final int topK;
 
-    /**
-     * 索引是哪一版。为 null 时这条属性不写——不知道就不要写，写个空串会被读成"索引是空的"。
-     *
-     * <p>为什么用 {@link java.util.function.Supplier} 而不是直接收一个值：索引在启动后台同步，
-     * 装配这一刻还没同步完，收值只能收到"还没好"。
-     */
+        /** 索引是哪一版。为 null 时这条属性不写——不知道就不要写，写个空串会被读成"索引是空的"。 */
     private final java.util.function.Supplier<String> indexIdentity;
 
     /**
@@ -259,14 +232,7 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
         return out.toString();
     }
 
-    /**
-     * 这次检索看到的是哪一版索引。
-     *
-     * <p>不写时留空，不写 {@code unknown}：那个词会被聚合当成一种取值，而"没装"与"不知道"
-     * 是两件事——前者是这个部署没有这一层，后者是该有却没有。
-     *
-     * @param observation 检索的 observation
-     */
+        /** 这次检索看到的是哪一版索引。 */
     private void tagIndexIdentity(Observation observation) {
         if (indexIdentity == null) {
             return;
@@ -377,12 +343,7 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
         return run(query).pool();
     }
 
-    /**
-     * 走一遍召回 → 融合 → 重排 → 回填，把中间态一起带出来。
-     *
-     * @param query 本次查询
-     * @return 召回条数与候选池
-     */
+        /** 走一遍召回 → 融合 → 重排 → 回填，把中间态一起带出来。 */
     private Stage run(Query query) {
         Objects.requireNonNull(query, "query");
         List<Document> hits = retriever.retrieve(query);

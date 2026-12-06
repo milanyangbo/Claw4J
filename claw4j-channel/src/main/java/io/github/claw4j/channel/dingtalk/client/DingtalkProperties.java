@@ -21,25 +21,21 @@ import java.util.Set;
  *   <tr><td>{@code client-id}</td><td>开发者后台 → 应用 → 凭证与基础信息 → Client ID（AppKey）</td>
  *       <td>换不到 token，发送全失败</td></tr>
  *   <tr><td>{@code client-secret}</td><td>同一页 → Client Secret（AppSecret）</td>
- *       <td>换不到 token；验签也全失败（回调一律被拒）</td></tr>
+ *       <td>换不到 token；验签也全失败</td></tr>
  *   <tr><td>{@code robot-code}</td><td>机器人配置页 → RobotCode（通常与 Client ID 同值）</td>
  *       <td>token 换得到，消息发不出去</td></tr>
  * </table>
  *
- * <p>三样之外还有一样不在配置里：回调地址。它要在开发者后台手填
- * （机器人 → 消息接收地址），与本文件对不上时表现为"钉钉那边保存不了"或
- * "保存了但一条也没进来"，两种都很安静。地址写在 {@code DingtalkCallbackController#PATH}。
+ * <p>三样之外还有一样不在配置里：回调地址。它要在开发者后台手填（机器人 → 消息接收地址），与本文件
+ * 对不上时表现为"钉钉那边保存不了"或"保存了但一条也没进来"。地址写在
+ * {@code DingtalkCallbackController#PATH}。
  *
- * <p>这里只登记"谁是谁"，"角色能看什么"只有一份，在 {@code claw4j.channel.http.roles}：
- * 一张表写在三个地方，迟早改一处漏两处。
+ * <p>这里只登记"谁是谁"，"角色能看什么"只有一份，在 {@code claw4j.channel.http.roles}：一张表写在
+ * 三个地方，迟早改一处漏两处。没有默认角色，认不出就拒绝（ADR-0007），{@code roles.*.users} 填的
+ * 是企业内 userId（{@code senderStaffId}）。
  *
- * <p>没有默认角色，认不出就拒绝（ADR-0007）。{@code roles.*.users} 填的是企业内 userId
- * （{@code senderStaffId}），没登记的人不该拿到任何一张表。
- *
- * <p>凭据是环境变量占位，不是 P08 的 {@code secret:} 句柄：解析句柄的
- * {@code PropertySecretResolver} 在 {@code claw4j-core}，本模块直接用它
- * （{@code ChannelBoundaryTest} 钉着这条边）。要让通道也用句柄，得先把
- * {@code SecretResolver} 接口下沉到 core，那是另一件事。
+ * <p>凭据是环境变量占位，不是 {@code secret:} 句柄：解析句柄的 {@code PropertySecretResolver} 在
+ * {@code claw4j-core}，本模块直接用它（{@code ChannelBoundaryTest} 钉着这条边）。
  */
 @ConfigurationProperties(prefix = "claw4j.channel.dingtalk")
 public class DingtalkProperties {
@@ -52,33 +48,16 @@ public class DingtalkProperties {
     /** 企业内部应用的 AppKey，来自 {@code DINGTALK_CLIENT_ID}。 */
     private String clientId = "";
 
-    /**
-     * 企业内部应用的 AppSecret，来自 {@code DINGTALK_CLIENT_SECRET}，不进仓库。
-     *
-     * <p>它同时是换 token 的凭据<b>与验签的密钥</b>——这两件事在钉钉是同一个秘密。
-     * 所以配错它有两个症状：发不出消息，以及所有回调被拒。
-     */
+        /** 企业内部应用的 AppSecret，来自 {@code DINGTALK_CLIENT_SECRET}，不进仓库。 */
     private String clientSecret = "";
 
     /** 机器人的 RobotCode，来自 {@code DINGTALK_ROBOT_CODE}。 */
     private String robotCode = "";
 
-    /**
-     * 接口地址。写成可改的是为了本地能拿一个假的钉钉跑通"换 token → 发消息"这条链路
-     * （{@code DingtalkChannelTest} 的用例就是这么做的）。
-     */
+        /** 接口地址。写成可改的是为了本地能拿一个假的钉钉跑通"换 token → 发消息"这条链路 （{@code DingtalkChannelTest} 的用例就是这么做的）。 */
     private String apiBase = "https://api.dingtalk.com";
 
-    /**
-     * 谁可以用这条通道：企业内 userId（{@code senderStaffId}）。
-     *
-     * <p>空的含义是<b>谁都不能</b>，不是"谁都能"——这是"任何能往通道里发消息的人都能触发这个
-     * agent"的唯一一道门。默认写成空，忘了配的表现是所有人都收到「不在白名单里」，而反向的
-     * 默认（空＝全放）会让一次漏配变成对外裸奔。{@code ["*"]} 是显式写下的"谁都行"。
-     *
-     * <p>原来这里按角色分组（{@code roles.<角色>.users}），角色再指向一张共用授权表。那套授权
-     * 随权限登记表在 ADR-0030 里整块下线：进来之后能看见什么由工具清单与审批决定。
-     */
+        /** 谁可以用这条通道：企业内 userId（{@code senderStaffId}）。 */
     private Set<String> users = new LinkedHashSet<>();
 
     /** 三样齐了才算配好。半配（只给了 client-id）等同于没配：装配条件不成立。 */

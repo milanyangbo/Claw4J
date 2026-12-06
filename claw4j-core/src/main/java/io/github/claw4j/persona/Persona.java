@@ -14,34 +14,25 @@ import java.util.Set;
 /**
  * 一个人设：这个部署是谁、怎么说话、从哪份口径来、允许多宽的工具。
  *
- * <p>它解决的是"同一份代码两次部署只改配置"里最硬的那一半：系统提示词若留在
- * {@code AgentAutoConfiguration} 里当一个 Java 常量，改一个字就要重新编译发版，而"销售助手"
- * 与"运维助手"的差别首先就长在那三行里。
+ * <p>它解决的是"同一份代码两次部署只改配置"里最硬的那一半：系统提示词若留在装配类里当一个 Java
+ * 常量，改一个字就要重新编译发版，而"销售助手"与"运维助手"的差别首先就长在那三行里。
  *
- * <p>形状与子 Agent 的定义同源（{@code SubagentDefinition}）：一份 markdown，front matter 是
- * 配置、正文是它做事时用的系统提示词。这不是为了整齐——两套形状意味着两套解析与两套失败姿势，
- * 而同一份写错的 front matter 在一处报错、在另一处静默的后果，在这个项目里每次都一样：配置
- * 看着生效了，实际没生效。
+ * <p>形状与子 Agent 的定义同源：一份 markdown，front matter 是配置、正文是系统提示词。两套形状意味着
+ * 两套解析与两套失败姿势，而同一份写错的 front matter 在一处报错、在另一处静默，后果一样。
  *
- * <p>只覆盖档位，不覆盖 allow / deny：{@code tier} 回答"这个 agent 允许多宽"（销售助手永远
- * 不该跑脚本，哪怕部署的全局档位是 full），而 allow / deny 回答"这套部署额外排除什么"——
- * 后者是部署级的事实，跟着 agent 走会让"同一个 agent 换个部署就少了几个工具"，那正是 per-agent
- * 配置最容易变得说不清的地方。
+ * <p>只覆盖档位，不覆盖 allow / deny：{@code tier} 回答"这个 agent 允许多宽"（销售助手永远不该跑
+ * 脚本），allow / deny 回答"这套部署额外排除什么"——后者是部署级事实，跟着 agent 走会让"同一个 agent
+ * 换个部署就少了几个工具"。
  *
- * <p>口径是引用，不是内容：{@code glossary} 里写的是文件路径，不是把口径抄进每一份人设。
- * 抄进去的后果可预见：两份 agent 的口径各写一遍，改一处必漏一处，而漏掉的那处会让两个助手对
- * 同一个数字给出两种说法。
+ * <p>口径是引用，不是内容：{@code glossary} 写的是文件路径。抄进去的后果可预见——两份 agent 各写一遍，
+ * 改一处必漏一处，而漏掉的那处会让两个助手对同一个数字给出两种说法。
  *
- * <p>同一条理由也落在 {@code sections} 上：怎么接活、怎么用工具、边界在哪，这些与岗位无关的规矩
- * 只该写一遍。它与 {@code glossary} 的区别只有落点——口径拼成独立的一节带「出处」，共享段直接接在
- * 正文后面，不标出处（它是这个人设本来就有的规矩，不是外来的资料）。
- *
- * @param name         配置里点名它用的名字（{@code claw4j.agent.default}）
- * @param description  一句话说明它是干什么的。选不到 agent 时要靠它列候选，所以不能空
+ * @param name 配置里点名它用的名字（{@code claw4j.agent.default}）
+ * @param description 一句话说明它是干什么的。选不到 agent 时要靠它列候选，所以不能空
  * @param systemPrompt 正文。这个 agent 与别人不一样的那部分全写在这里
- * @param sections     通用段落的引用（相对人设目录或绝对路径），按声明顺序接在正文之后；空表示全写在正文里
- * @param tier         覆盖全局 {@code claw4j.tools.profile}；空表示用全局那份
- * @param glossary     口径文件的引用（相对人设目录或绝对路径）；空表示这个 agent 没有额外口径
+ * @param sections 通用段落的引用，按声明顺序接在正文之后；空表示全写在正文里
+ * @param tier 覆盖全局 {@code claw4j.tools.profile}；空表示用全局那份
+ * @param glossary 口径文件的引用；空表示这个 agent 没有额外口径
  */
 public record Persona(String name,
                       String description,
@@ -111,12 +102,7 @@ public record Persona(String name,
                 frontMatter.items("glossary"));
     }
 
-    /**
-     * {@code tier} 这一节：没写就是"用全局那份"，写了必须能认出来。
-     *
-     * <p>写错一个字母（{@code messging}）在这里失败而不是落回默认值——
-     * 落回默认的表现是"配了 messaging 档却照样能跑脚本"，而日志里那一行看起来是对的。
-     */
+        /** {@code tier} 这一节：没写就是"用全局那份"，写了必须能认出来。 */
     private static Optional<ToolTier> tier(FrontMatter frontMatter, Path file) {
         if (!frontMatter.has("tier")) {
             return Optional.empty();

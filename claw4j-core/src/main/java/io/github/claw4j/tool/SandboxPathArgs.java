@@ -117,12 +117,7 @@ public final class SandboxPathArgs implements ToolCallback {
         return changed ? root.toString() : toolInput;
     }
 
-    /**
-     * 一条路径：等于前缀就是工作区根，前缀加斜杠就剥掉，其余原样。
-     *
-     * @param path 模型给的路径
-     * @return 相对工作区的路径
-     */
+        /** 一条路径：等于前缀就是工作区根，前缀加斜杠就剥掉，其余原样。 */
     private String stripOne(String path) {
         if (path.equals(prefix)) {
             return ".";

@@ -150,16 +150,7 @@ public class JdbcMessageAudit implements MessageAudit {
         return deliveryKind;
     }
 
-    /**
-     * 失败的阶段：失败与"不知道"都必须说清卡在哪一段（{@code audit-activity.ts:380,388}）。
-     *
-     * <p>通道没给时写 {@code unknown}——那也是它闭集里的一个值。"不知道卡在哪"与"没记"在读的人
-     * 那里是两件事，留空会把后者当成前者。
-     *
-     * @param outcome 结果
-     * @param failureStage 通道给的阶段，可为 null
-     * @return 落库的写法
-     */
+        /** 失败的阶段：失败与"不知道"都必须说清卡在哪一段（{@code audit-activity.ts:380,388}）。 */
     private static String failureStageOf(MessageOutcome outcome, String failureStage) {
         if (outcome != MessageOutcome.FAILED && outcome != MessageOutcome.UNKNOWN) {
             return failureStage;

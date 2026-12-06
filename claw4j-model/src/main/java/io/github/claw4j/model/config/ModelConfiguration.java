@@ -74,13 +74,6 @@ public class ModelConfiguration {
 
     /**
      * 按 {@code api} 把每一家都建出来。
-     *
-     * @param properties  模型配置（表里每一家都建）
-     * @param environment 用来解析凭据句柄
-     * @param observationRegistries 观测注册表。有它模型层才会产出 observation（那段 span 才画得出来），
-     *     没有时退回 {@link ObservationRegistry#NOOP}，只是少一段，不影响调用
-     * @return id → 模型
-     * @throws IllegalStateException 某一家缺钥匙、缺端点或 {@code api} 不认识
      */
     @Bean
     public ProviderModels providerChatModels(ModelProperties properties, Environment environment,
@@ -269,16 +262,7 @@ public class ModelConfiguration {
                 .build();
     }
 
-    /**
-     * 配置缺一半就启动失败，并且说清去哪配。静默拿空端点、空模型名去请求，表现出来的是
-     * "调用成功但回答为空"，极难排查。
-     *
-     * <p>句柄在这里探一次真值（P08）：只问在不在，不取值。一个跑起来之后才在第 200 次请求上失败
-     * 的系统，比起不来的系统更难查。
-     *
-     * @param config  这一家的配置
-     * @param secrets 密钥解析器
-     */
+        /** 配置缺一半就启动失败，并且说清去哪配。静默拿空端点、空模型名去请求，表现出来的是 "调用成功但回答为空"，极难排查。 */
     private static void requireConfigured(ModelProperties.Provider config, SecretResolver secrets) {
         if (config.requiresCredential()) {
             if (config.apiKey().isAbsent()) {
@@ -298,13 +282,7 @@ public class ModelConfiguration {
         }
     }
 
-    /**
-     * 用了哪份协议、哪个端点、哪把钥匙必须在日志里看得见。打的是句柄名，不是真值——
-     * 日志会被转发、会被贴进工单。
-     *
-     * @param config 这一家的配置
-     * @param label  适配器名，写进日志
-     */
+        /** 用了哪份协议、哪个端点、哪把钥匙必须在日志里看得见。打的是句柄名，不是真值—— 日志会被转发、会被贴进工单。 */
     private static void logModel(ModelProperties.Provider config,
                                  io.github.claw4j.model.catalog.ModelRow row, String label) {
         log.info("已装配 {}：id={}, baseUrl={}, model={}, 窗口={}, 凭据={}, connectTimeout={}, readTimeout={}",

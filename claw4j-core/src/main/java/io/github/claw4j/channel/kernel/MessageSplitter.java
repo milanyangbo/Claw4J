@@ -110,10 +110,7 @@ final class MessageSplitter {
         }
     }
 
-    /**
-     * 按"能不能独立渲染"切块。空行只作分隔，不单独成块——否则整段文本会被切成一行一块，
-     * 后面的打包没有意义。
-     */
+        /** 按"能不能独立渲染"切块。空行只作分隔，不单独成块——否则整段文本会被切成一行一块， 后面的打包没有意义。 */
     private static List<Block> blocks(String body) {
         String[] lines = body.split("\n", -1);
         List<Block> blocks = new ArrayList<>();
@@ -183,10 +180,7 @@ final class MessageSplitter {
 
     // ---------------------------------------------------------------- 切块内
 
-    /**
-     * 块自己超过上限时的切法。三种块的开头不一样：
-     * 代码块每段要重新开头围栏、重新收尾；表格每段要重放表头与分隔行；普通段落什么都不用补。
-     */
+        /** 块自己超过上限时的切法。三种块的开头不一样： 代码块每段要重新开头围栏、重新收尾；表格每段要重放表头与分隔行；普通段落什么都不用补。 */
     private static List<String> splitOversized(Block block, int limit) {
         String opening = "";
         String closing = "";

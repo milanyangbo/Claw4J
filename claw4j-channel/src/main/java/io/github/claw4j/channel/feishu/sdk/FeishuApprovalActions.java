@@ -86,12 +86,7 @@ class FeishuApprovalActions {
                 settles(result.verdict()) ? cardAfter(click.approvalId()) : null);
     }
 
-    /**
-     * 这次点击有没有让那条请求的结论落定。
-     *
-     * <p>只有落定、已定过、已过期才换卡片。没资格的那几种（不是审批人、自批）什么都不改：
-     * 换成待批的样子是白换，换成别的样子与实际状态不符——那条请求还在等人批。
-     */
+        /** 这次点击有没有让那条请求的结论落定。 */
     private static boolean settles(ApprovalVerdict verdict) {
         return switch (verdict) {
             case GRANTED, DENIED, EXPIRED, ALREADY_DECIDED -> true;

@@ -8,36 +8,27 @@ import org.springframework.core.Ordered;
 /**
  * 整条 Advisor 链的顺序：谁在谁里层，只有这一份。
  *
- * <p>在这之前它散在七个类里，用了三种基准（{@code HIGHEST_PRECEDENCE}、
- * {@code DEFAULT_CHAT_MEMORY_PRECEDENCE_ORDER}、以及互相之间的 {@code +1}）——每一次「脱敏到底在
- * 循环里面还是外面」「缓存为什么不进哈希键」都要读七个文件、比较七个数字才答得出来，而答错的表现
- * 不是报错：是某条防线在流式入口上静默失效。
- *
- * <p>order <b>越小越靠外</b>（Spring AI 的 {@code reOrder()} 按升序排，先执行的是 before，后执行的
- * 是 after）。所以下面这张表从外到内，也就是「一次回答的旅行的顺序」：
+ * <p>order 越小越靠外（Spring AI 的 {@code reOrder()} 按升序排，先执行的是 before，后执行的是
+ * after）。下面这张表从外到内，也就是一次回答的旅行顺序：
  *
  * <pre>
- * 外 ┌ GUARD             入站拦截：命中就整轮拒答，连 token 都不花；记忆在它里层，看不到这一轮
+ * 外 ┌ GUARD             入站拦截：命中就整轮拒答，连 token 都不花；记忆在它里层
  *    │ SESSION_TURN      一轮的边界：开始前补没答完的工具调用，结束后判一次压缩
- *    │ AGENT_CONTEXT     拼系统提示词：人设 + 口径 + 现在的时间（必须在缓存之前，见该类注释）
+ *    │ AGENT_CONTEXT     拼系统提示词：人设 + 口径 + 现在的时间（必须在缓存之前）
  *    │ PRINCIPAL_MEMORY  长期记忆：把库的 AutoMemoryToolsAdvisor 按人分发
  *    │ PRINCIPAL_DREAM   记忆整理：带外跑，before 什么都不改
  *    │ PII_REDACTION     出站脱敏：在工具循环之外，整通对话只做一次
- *    │ SEMANTIC_CACHE    语义缓存：把整份系统提示词当哈希键，所以必须在 AGENT_CONTEXT 之后
+ *    │ SEMANTIC_CACHE    语义缓存：把整份系统提示词当哈希键
  *    │ TOOL_LOOP         工具循环（渐进式披露）：它自己会递归调链上后面的一切
- *    │ SESSION_MEMORY    会话记忆：在循环里，每轮各落一次（读历史 + 写这一轮）
- * 内 └ …                 每一轮真正发给模型的东西、{@code SimpleLoggerAdvisor}（框架默认 0 = 最内层）
+ *    │ SESSION_MEMORY    会话记忆：在循环里，每轮各落一次
+ * 内 └ …                 每一轮真正发给模型的东西、{@code SimpleLoggerAdvisor}（框架默认 0）
  * </pre>
  *
- * <p><b>这些数字要改就改在这里</b>，不要在装配类里另写一个 {@code +1}：两个来源之间没有编译期联系，
- * 挪了其中一个，另一个仍然「看起来对」。
+ * <p>这些数字要改就改在这里，不要在装配类里另写一个 {@code +1}：两个来源之间没有编译期联系，
+ * 挪了其中一个，另一个仍然看起来对。
  *
- * <p>每轮另挂的那条墙钟（{@code InterruptAdvisor}）不在这张表里：它的截止时刻每轮现算，所以是
- * per-request 的 advisor，order 用库的默认值（工具循环内层），见 {@code ChatClientAgentPort}。
- *
- * <p>名字不叫 {@code AdvisorChain}：那个名字是框架的链接口（{@code
- * org.springframework.ai.chat.client.advisor.api.AdvisorChain}），而
- * {@code PrincipalMemoryAdvisor} 这类分发壳的签名里就带着它，同名会逼出全限定名。
+ * <p>每轮另挂的墙钟（{@code InterruptAdvisor}）不在这张表里：它的截止时刻每轮现算，order 用库的
+ * 默认值，见 {@code ChatClientAgentPort}。
  */
 public final class AdvisorOrder {
 

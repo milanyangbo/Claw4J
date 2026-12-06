@@ -182,12 +182,7 @@ public interface ProgressCards {
         return List.copyOf(cleaned);
     }
 
-    /**
-     * 去掉不可见字符与双向控制字符，换行压成空格。
-     *
-     * @param text 原文，可为 null
-     * @return 清洗后的文本，绝不为 null
-     */
+        /** 去掉不可见字符与双向控制字符，换行压成空格。 */
     private static String clean(String text) {
         if (text == null) {
             return "";

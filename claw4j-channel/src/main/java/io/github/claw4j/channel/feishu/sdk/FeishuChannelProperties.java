@@ -41,24 +41,10 @@ public class FeishuChannelProperties {
     /** 自建应用的 App Secret，来自环境变量 {@code FEISHU_APP_SECRET}，不进仓库。 */
     private String appSecret = "";
 
-    /**
-     * 握手超时：{@code start()} 之后等长连接就绪的上限。
-     *
-     * <p>SDK 连不上时会自己重连，没有这个上限就判不出到底连上没有，应用会带着一个
-     * 收不到消息的通道看起来在跑，比启动失败难查。
-     */
+        /** 握手超时：{@code start()} 之后等长连接就绪的上限。 */
     private Duration readyTimeout = Duration.ofSeconds(15);
 
-    /**
-     * 谁可以用这条通道：飞书 {@code open_id}。
-     *
-     * <p>空的含义是<b>谁都不能</b>，不是"谁都能"——这是"任何能往通道里发消息的人都能触发这个
-     * agent"的唯一一道门。默认写成空，忘了配的表现是所有人都收到「不在白名单里」，而反向的
-     * 默认（空＝全放）会让一次漏配变成对外裸奔。{@code ["*"]} 是显式写下的"谁都行"。
-     *
-     * <p>原来这里按角色分组（{@code roles.<角色>.users}），角色再指向一张共用授权表。那套授权
-     * 随权限登记表在 ADR-0030 里整块下线：进来之后能看见什么由工具清单与审批决定。
-     */
+        /** 谁可以用这条通道：飞书 {@code open_id}。 */
     private Set<String> users = new LinkedHashSet<>();
 
     /** 凭据是否齐全。半配（只给了 app-id）等同于没配：装配条件不成立。 */

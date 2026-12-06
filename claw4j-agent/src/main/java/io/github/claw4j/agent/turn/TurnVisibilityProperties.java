@@ -108,12 +108,7 @@ public record TurnVisibilityProperties(String reasoning, String toolProgress) {
                 + String.join(" 与 ", allowed) + "（" + hintOf(key) + "）");
     }
 
-    /**
-     * 给一句"为什么没有那个值"。
-     *
-     * @param key 配置项名
-     * @return 一句解释
-     */
+        /** 给一句"为什么没有那个值"。 */
     private static String hintOf(String key) {
         if (REASONING_KEY.equals(key)) {
             return "on 要把推理作为独立消息存进历史，本仓还没做；不写就是 stream";

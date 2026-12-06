@@ -26,18 +26,10 @@ final class TurnRecorder {
 
     private static final Logger log = LoggerFactory.getLogger(TurnRecorder.class);
 
-    /**
-     * 审计规则层（ADR-0027）：这一轮开始与结束各一条事件。
-     *
-     * <p>为 null 时一行都不写。它不是可选优化——没开审计的部署本来就该零写入，造一个空实现去假装
-     * 它在，会让「审计到底有没有生效」没有答案。
-     */
+        /** 审计规则层（ADR-0027）：这一轮开始与结束各一条事件。 */
     private final ToolCallAudit audit;
 
-    /**
-     * 结果投递与回收（A05）。可以为 null：没有 run 存储就没有「送到哪儿」这回事，那是能力不在场，
-     * 同样不造空实现。
-     */
+        /** 结果投递与回收（A05）。可以为 null：没有 run 存储就没有「送到哪儿」这回事，那是能力不在场， 同样不造空实现。 */
     private final ConversationDelivery delivery;
 
     /**

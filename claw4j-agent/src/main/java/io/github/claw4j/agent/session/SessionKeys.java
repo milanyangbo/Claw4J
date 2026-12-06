@@ -12,38 +12,23 @@ import java.util.Objects;
 /**
  * 会话 id 的拼法。
  *
- * <p>{@link #ownerOf} 是归属键：现在是裸 {@code userId}（ADR-0030 下线了权限指纹）。run 的 owner、
- * 审计、定时任务的归属都用它，回答"这是谁的东西"。
+ * <p>{@link #ownerOf} 是归属键：裸 {@code userId}。run 的 owner、审计、定时任务的归属都用它，回答
+ * "这是谁的东西"。
  *
  * <p>{@code sessionIdOf} 是会话键：{@code claw4j:user:<owner>:<peer>}，同时也是记忆 Advisor 的
- * sessionId（ADR-0026 修订）：没有"段"这层后缀，"哪条对话"与"哪一段话"是同一个字符串。
+ * sessionId——"哪条对话"与"哪一段话"是同一个字符串。
  *
- * <p>曾经有过第三个成分"段"（第几世：跨天、空闲、{@code /new} 各换一个）。它解决的问题是
- * "一段对话怎么结束"；下线之后这件事没有了，代价是用户不再有"开新对话"的手段、上下文只能靠
- * 压缩控制——记在 ADR-0026 修订与 ADR-0029 修订里。
+ * <p>两者仍然分开：同一个人在网页私聊里问到的数字，十分钟后在二十人的项目群里被念一次，就是一次没
+ * 人复核的泄露。peer 段挡住这一层，owner 只回答"谁"。
  *
- * <p>归属键与会话键仍然分开：同一个人在网页私聊里问到的数字，十分钟后在二十人的项目群里被念一次，
- * 就是一次没人复核的泄露。会话键里的 peer 段挡住这一层——它区分"哪个地址"，而 owner 只回答"谁"。
+ * <p>peer 段由 {@code direct} 与两个 scope 决定，判定在 {@link SessionScopeProperties}：私聊默认落
+ * {@code main}（一个人的所有私聊算同一段），群聊默认按通道 + 群 id。形状与 OpenClaw 的 session key
+ * 同构（{@code src/routing/session-key.ts:94}）。
  *
- * <p>节点键的 peer 段由 {@code direct} 与两个 scope 决定（ADR-0029），判定在
- * {@link SessionScopeProperties}：私聊默认落 {@code main}（一个人的所有私聊算同一段），
- * 群聊默认按通道 + 群 id。形状与 OpenClaw 的 session key 同构
- * （{@code agent:<agentId>:<peer>}，{@code src/routing/session-key.ts:94}），
- * 对应它的 {@code session.dmScope: main} / {@code groupScope: per-group}
- * （{@code docs/concepts/session.md:158-166}）。
+ * <p>代价要认清：{@code dm-scope: main} 下网页里问到的数字，飞书私聊里的模型也看得见；多人可及的
+ * 部署必须显式配成 {@code per-channel-peer}。
  *
- * <p>代价要认清：{@code dm-scope: main} 下一个人的所有私聊共用一个会话——网页里问到的数字，
- * 飞书私聊里的模型也看得见；这在一人一台机器上是便利，多人可及的部署里是串话。
- * 那一档必须显式配成 {@code per-channel-peer}，代价才是"同一个人换个通道要重讲一遍"。
- * 它把跨通道共享做成显式配置 {@code session.identityLinks}
- * （{@code docs/concepts/session.md:172-176}），本仓库把"共享"做成了默认、"隔离"做成配置。
- *
- * <p>权限指纹曾经在对话键里：记忆是把上一次的答案原样带进下一次提示词，而掺进指纹之后
- * "权限变了就是另一段会话"，降权前查出的数字因此不会被念出来。ADR-0030 把权限指纹整块
- * 下线（身份只剩 {@code userId}），这条保护也随之消失——<b>降权不重置会话</b>是它明码标价的
- * 代价（ADR 代价第 3 条）。第二步重建细粒度权限时，得同时想清楚"记忆里的旧数字怎么办"。
- *
- * <p>前缀不是装饰：会话表里还可能存别的命名空间（按工具、按技能），裸 id 进去就分不清了。
+ * <p>前缀不是装饰：会话表里还会存别的命名空间（按工具、按技能），裸 id 进去就分不清了。
  */
 public final class SessionKeys {
 

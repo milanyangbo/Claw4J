@@ -31,11 +31,6 @@ public class SkillToolAutoConfiguration {
 
     /**
      * 技能工具。审批标记是<b>默认要求</b>的：没有它就不加载，启动日志点名是哪个技能、标记该放哪。
-     *
-     * @param directory 技能目录
-     * @param reviewDirectory 审批标记目录；空表示技能目录下的 {@code .review}
-     * @param requireApproval 是否要求审批。关掉只该用于"本地随手试一份做法"
-     * @return 名为 {@code Skill} 的工具
      */
     @Bean
     public ToolCallback skillToolCallback(@Value("${claw4j.skills.directory}") String directory,
@@ -48,9 +43,10 @@ public class SkillToolAutoConfiguration {
     /**
      * 画像：只有 {@code coding}。
      *
-     * <p>技能读的是本地 {@code SKILL.md}，看起来"不执行代码、不出网"，但它有两个性质让 OpenClaw
-     * 把 {@code skill_workshop} 只放进 {@code coding}：一是正文<b>当指令读进上下文</b>，等于临时扩权；
-     * 二是路径落在部署的文件系统上。前者是理由的主干——{@code messaging} 的承诺是碰不到机器，
+     * <p>能读的是本地 {@code SKILL.md}，看起来"不执行代码、不出网"，
+     * 但它有两个性质让 OpenClaw 把 {@code skill_workshop} 只放进 {@code coding}：
+     * 一是正文<b>当指令读进上下文</b>，等于临时扩权； 二是路径落在部署的文件系统上。
+     * 前者是理由的主干——{@code messaging} 的承诺是碰不到机器，
      * 而"读一个部署自己写的文件"就是碰机器。
      */
     @Bean

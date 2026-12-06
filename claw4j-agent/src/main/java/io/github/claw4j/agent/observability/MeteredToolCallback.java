@@ -24,30 +24,19 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * 给一个工具加计量、一段 span 与两条审计事件：被调了几次、成没成、花了多久（P07 / P14）。
+ * 给一个工具加计量、一段 span 与两条审计事件。
  *
- * <p>包在 {@code ToolCallback} 上，不包在 {@code ToolCallingManager} 上：一次
- * {@code executeToolCalls} 可能执行零个、一个或多个工具调用（模型一次要三个是常事），计在 manager
- * 上数的是「轮次」而不是「工具调用」。而「哪个工具被问得多」正是按工具算才有用，它决定下一个该优化
- * 谁、哪个该收权限。span 同理：一段 {@code tool.<名字>} 的 duration 只有挂在这里才是一次真实调用的
- * 耗时。
+ * <p>包在 {@code ToolCallback} 上而不是 {@code ToolCallingManager}：一次 {@code executeToolCalls}
+ * 可能执行零个、一个或多个调用，计在 manager 上数的是轮次而不是调用，而「哪个工具被问得多」只有
+ * 按工具算才有用。三件事放在一个类里，因为事实同源——计数的前提是这次调用真的发生了。
  *
- * <p>三件事放在一个类里，因为事实同源：计数的前提是「这次调用真的发生了」，审计要落的
- * （{@link ToolCallAudit}，P07）也是同一件事。分成几个
- * 包装类会多几层对象，还会让「只包了计量那层」的路径悄悄漏掉另外几件——工具清单只收 provider、不收
- * 单个 callback，就是这样漏的。
+ * <p>扣额度不在这里：额度是目标上的 token 预算，按轮记账，而「这一轮绕了太多次」的止损由 Spring AI
+ * 的工具循环执行。把成本控制与失控保护合成一个数，两者就只能由同一个人处理。
  *
- * <p>扣额度不在这里（ADR-0027 决定五）：额度是目标的 token budget，按轮记账
- * （{@code ChatClientAgentPort#closeTurn}），而「这一轮绕了太多次」的止损由 Spring AI 的工具循环
- * 执行。把成本控制与失控保护合成一个数，两者就只能由同一个人处理。
+ * <p>没有 registry 时照样包：装不装 actuator 只影响指标报不报得出去。
  *
- * <p>没有 registry 时照样包：计数与审计都与有没有装 actuator 无关，装不装只影响指标报不报得出去。
- *
- * <p>这里看不到 {@code denied}：被拦下的调用根本没被执行，走不到这个 {@code call} 里——看不见的
- * 工具进不了清单，要人批的工具在触发前就被审批闸拦下（ADR-0030 之后，拒绝只剩审批那一处）。
- *
- * <p>两个 {@code call} 重载都覆写：带 {@code ToolContext} 的那个在 Spring AI 里是 default 方法，
- * 但它未必转调单参那个（不同实现不一样）。只包一个的话，走另一个重载的调用就漏计了。
+ * <p>这里看不到 {@code denied}：被拦下的调用根本没被执行，走不到这个 {@code call} 里。两个
+ * {@code call} 重载都要覆写——带 {@code ToolContext} 的那个是 default 方法，但它未必转调单参那个。
  */
 public class MeteredToolCallback implements ToolCallback {
 
@@ -60,21 +49,10 @@ public class MeteredToolCallback implements ToolCallback {
     private final String toolName;
     private final MeterRegistry registry;
 
-    /**
-     * 审计（P07）。可以为 null：没有 run 存储时就没有可写的落点。
-     *
-     * <p>审计写在工具回调上，是因为这里是「这次调用真的发生了」唯一的落点。鉴权 Advisor 那一侧只
-     * 知道「允许执行」，而允许与发生之间还隔着一次真实的调用（它可能抛异常、也可能根本没被调起来）。
-     */
+        /** 审计（P07）。可以为 null：没有 run 存储时就没有可写的落点。 */
     private final ToolCallAudit audit;
 
-    /**
-     * 观测注册表，只用来读「当前这次调用是哪个 {@code toolCallId}」（票 06）。
-     *
-     * <p>它必须是<b>框架那个</b>注册表：{@code DefaultToolCallingManager} 调工具之前会先建
-     * {@code ToolCallingObservationContext} 并把它推进 scope（Spring AI 2.0.2 `:313-328`），
-     * 换一个注册表就读不到。为 {@link ObservationRegistry#NOOP} 时等于关闭这个能力。
-     */
+        /** 观测注册表，只用来读「当前这次调用是哪个 {@code toolCallId}」。 */
     private final ObservationRegistry observations;
 
     /**
@@ -220,13 +198,7 @@ public class MeteredToolCallback implements ToolCallback {
     }
 
     
-    /**
-     * 写开始那条审计事件。写不写得上与这次调用无关——审计缺一行不该把工具打成失败。
-     *
-     * @param scope 审计作用域
-     * @param toolInput 工具参数原文，只用来算指纹
-     * @param toolCallId 这次调用的编号，可为 null
-     */
+        /** 写开始那条审计事件。写不写得上与这次调用无关——审计缺一行不该把工具打成失败。 */
     private void toolStarted(AuditEvent.Scope scope, String toolInput, String toolCallId) {
         if (audit != null) {
             audit.toolStarted(scope, toolName, toolInput, toolCallId);

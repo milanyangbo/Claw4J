@@ -25,12 +25,7 @@ import java.util.List;
  */
 final class CronSchedule {
 
-    /**
-     * 一分钟一步的求解上限：四年。
-     *
-     * <p>够覆盖"2 月 30 日"这类永远不成立的写法——它会走满上限然后返回空，调用方据此报
-     * "四年内没有匹配"，而不是把线程挂死。
-     */
+        /** 一分钟一步的求解上限：四年。 */
     private static final int MAX_MINUTES = 366 * 24 * 60 * 4;
 
     private final BitSet minutes;

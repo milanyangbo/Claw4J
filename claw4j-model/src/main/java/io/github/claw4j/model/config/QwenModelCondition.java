@@ -72,13 +72,7 @@ public class QwenModelCondition extends SpringBootCondition {
         return bound;
     }
 
-    /**
-     * 这一家的句柄能不能换出真值（P08）。只问在不在，不保留值。
-     *
-     * @param value   凭据句柄
-     * @param secrets 密钥解析器
-     * @return 能换出真值为 true
-     */
+        /** 这一家的句柄能不能换出真值（P08）。只问在不在，不保留值。 */
     private static boolean resolvable(SecretValue value, SecretResolver secrets) {
         if (value.isAbsent()) {
             return false;

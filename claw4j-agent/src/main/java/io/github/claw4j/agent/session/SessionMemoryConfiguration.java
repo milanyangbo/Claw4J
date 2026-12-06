@@ -87,10 +87,6 @@ public class SessionMemoryConfiguration implements DisposableBean {
 
     /**
      * 会话存储。返回类型是接口 {@link SessionRepository}，装配的是 JDBC 实现。
-     *
-     * @param dataSource 主连接池的配置，用来派生会话池
-     * @param properties 会话存储的可调项
-     * @return JDBC 会话仓储，读写会话 schema 下的两张表
      */
     @Bean
     @ConditionalOnMissingBean(SessionRepository.class)
@@ -114,14 +110,10 @@ public class SessionMemoryConfiguration implements DisposableBean {
     }
 
     /**
-     * 会话服务。这一份顶掉 starter 自带的那份（靠类名排序先注册），只为把 schema 与别名的
-     * 配置接到我们那个池上；行为是 {@link DefaultSessionService} 自己的，不包任何降级：
-     * 存储不可用就是这一轮不可用——记忆与回答走同一条链，假装"这一轮没有记忆"只会让排障
-     * 从"库挂了"变成"机器人突然失忆"。
-     *
-     * @param repository 会话仓储
-     * @param properties starter 的会话配置项
-     * @return 会话服务
+     * 会话服务。这一份顶掉 starter 自带的那份（靠类名排序先注册），
+     * 只为把 schema 与别名的配置接到我们那个池上；行为是 {@link DefaultSessionService} 自己的，
+     * 不包任何降级： 存储不可用就是这一轮不可用——记忆与回答走同一条链，
+     * 假装"这一轮没有记忆"只会让排障从"库挂了"变成"机器人突然失忆"。
      */
     @Bean
     @ConditionalOnMissingBean(SessionService.class)
@@ -136,19 +128,11 @@ public class SessionMemoryConfiguration implements DisposableBean {
     }
 
     /**
-     * 记忆 Advisor。它在容器的 Advisor 集合里，就会被
-     * {@code AgentAutoConfiguration#chatClient} 的 {@code defaultAdvisors} 收走，
-     * 调用方不需要知道有记忆这回事。
+     * 记忆 Advisor。它在容器的 Advisor 集合里，就会被 {@code AgentAutoConfiguration#chatClient} 的 {@c
+     * ode defaultAdvisors} 收走， 调用方不需要知道有记忆这回事。
      *
-     * <p>2.1 起它只做记忆：{@code before} 把历史拼进提示词，{@code after} 把这一轮的事件落库。
+     * <p>.1 起它只做记忆：{@code before} 把历史拼进提示词，{@code after} 把这一轮的事件落库。
      * 压缩不再挂在这里，而是 {@link #sessionTurnAdvisor}（见那个方法的说明）。
-     *
-     * <p>order 见 {@link AdvisorOrder#SESSION_MEMORY}：**在工具循环里**，每轮各跑一次（ADR-0075）。
-     * 排在外层时落进去的只有"用户消息 + 最后一轮回答"，工具结果属于下一次请求，看不到——那正是
-     * "调用有、结果无"的成因。
-     *
-     * @param sessionService 会话服务
-     * @return 记忆 Advisor
      */
     @Bean
     @ConditionalOnMissingBean(SessionMemoryAdvisor.class)
@@ -161,23 +145,10 @@ public class SessionMemoryConfiguration implements DisposableBean {
     /**
      * 轮次 Advisor（2.1 新增）：一轮的开始与收尾、没答完的工具调用怎么补，以及压缩。
      *
-     * <p>为什么压缩搬到这里：2.1 把"记忆"与"轮次"拆成两个 advisor，{@code compactionTrigger}
-     * 只留在轮次那个上。这不是换个名字——轮次 advisor 知道"这一轮结束了没有"，压缩本来就该在
-     * 那个时刻判；挂在记忆上时，它要么在工具循环中途压，要么靠"这一轮有没有工具调用"猜。
-     *
-     * <p>策略换成 {@link WindowCompactionStrategy}：0.10 的
-     * {@code RecursiveSummarizationCompactionStrategy} 在 2.1 里没有对应类，窗口式是官方给的
-     * 等价物——保留最近 {@code eventsToKeep} 条，更早的交给 {@link ChatModelSummarizer} 折成摘要。
-     * 摘要失败只记日志（与本仓库原来的口径一致）：压不动就这一轮不压，不影响回答。
-     *
-     * <p>order 见 {@link AdvisorOrder#SESSION_TURN}：比记忆更外层，与官方两个
-     * {@code DEFAULT_ORDER} 的相对关系同向。
-     *
-     * @param sessionService 会话服务
-     * @param properties 压缩参数：窗口、阈值比例、保留条数
-     * @param chatModel 生成摘要用的模型
-     * @param catalog 模型目录，可能为 null（这个部署没装配模型层）
-     * @return 轮次 Advisor
+     * <p>什么压缩搬到这里：2.1 把"记忆"与"轮次"拆成两个 advisor，
+     * {@code compactionTrigger} 只留在轮次那个上。
+     * 这不是换个名字——轮次 advisor 知道"这一轮结束了没有"，压缩本来就该在那个时刻判；挂在记忆上时，
+     * 它要么在工具循环中途压，要么靠"这一轮有没有工具调用"猜。
      */
     @Bean
     @ConditionalOnMissingBean(SessionTurnAdvisor.class)
@@ -206,12 +177,9 @@ public class SessionMemoryConfiguration implements DisposableBean {
     }
 
     /**
-     * 侧边栏读侧（票 02）：列表与逐轮都走框架那两个读入口，不新增存储。
+     * 侧边栏读侧：列表与逐轮都走框架那两个读入口，不新增存储。
      *
-     * <p>端口在 core、实现在这里、入口在通道，与审计那条线同一个安排（ADR-0010）。
-     *
-     * @param sessions 会话服务
-     * @return 只读查询
+     * <p>口在 core、实现在这里、入口在通道，与审计那条线同一个安排（ADR-0010）。
      */
     @Bean
     @ConditionalOnMissingBean(SessionQuery.class)
@@ -222,11 +190,8 @@ public class SessionMemoryConfiguration implements DisposableBean {
     /**
      * 会话的写入口：改名与删除。
      *
-     * <p>与 {@link #sessionQuery} 同一个包、同一份归属判据，但两个 bean：只读那一层
-     * 不该为了让这里多一个方法而变成"可以写"。
-     *
-     * @param repository 会话仓储，框架装配的是 JDBC 实现
-     * @return 写入口
+     * <p>{@link #sessionQuery} 同一个包、同一份归属判据，但两个 bean：
+     * 只读那一层不该为了让这里多一个方法而变成"可以写"。
      */
     @Bean
     @ConditionalOnMissingBean(io.github.claw4j.domain.port.SessionAdmin.class)
@@ -235,11 +200,8 @@ public class SessionMemoryConfiguration implements DisposableBean {
     }
 
     /**
-     * 过期会话清理的调度入口（票 01）。判据在框架那一侧（{@code expires_at}），
+     * 过期会话清理的调度入口。判据在框架那一侧（{@code expires_at}），
      * 这里只负责"什么时候跑"——删掉自己那套判据之后，如果连调度也不留，TTL 就只是一列没人读的时间。
-     *
-     * @param sessions 会话服务
-     * @return 清理任务
      */
     @Bean
     @ConditionalOnMissingBean(SessionExpirySweep.class)
@@ -247,13 +209,7 @@ public class SessionMemoryConfiguration implements DisposableBean {
         return new SessionExpirySweep(sessions);
     }
 
-    /**
-     * 当次生效的上下文窗口：目录优先，会话配置兜底。
-     *
-     * @param catalog  模型目录，可能为 null（这个部署没装配模型层）
-     * @param fallback 会话配置里的那个数
-     * @return token 数
-     */
+        /** 当次生效的上下文窗口：目录优先，会话配置兜底。 */
     private static int contextWindowOf(ModelCatalog catalog, int fallback) {
         if (catalog == null) {
             return fallback;
@@ -263,20 +219,11 @@ public class SessionMemoryConfiguration implements DisposableBean {
     }
 
     /**
-     * 跨会话检索（票 05）：{@code visibility=agent|all} 时召回走这一条。
+     * 跨会话检索：{@code visibility=agent|all} 时召回走这一条。
      *
-     * <p>用主连接池、表名写全限定：与会话状态行、会话目标同一类理由——框架那条路要另开一个池
-     * 把 {@code currentSchema} 指过去（见 {@link SessionSchema}），而本仓库自己的 SQL 带上
-     * schema 就不依赖连接的 {@code search_path}。
-     *
-     * <p>schema 从 {@link SessionMemoryProperties#schema()} 取，不写字面量：
-     * {@code claw4j.advisor.session.schema} 可配，写死的话改配之后这条 SQL 会报
-     * {@code BadSqlGrammarException}，而那一档的异常被降级成"没找到"。
-     * 会话状态行、会话目标、清理任务三处都从同一个键取。
-     *
-     * @param jdbc    JDBC 句柄，走主连接池
-     * @param session 会话存储配置，取 schema
-     * @return 跨会话检索实现
+     * <p>主连接池、表名写全限定：与会话状态行、会话目标同一类理由——框架那条路要另开一个池把 {@code c
+     * urrentSchema} 指过去（见 {@link SessionSchema}），
+     * 而本仓库自己的 SQL 带上 schema 就不依赖连接的 {@code search_path}。
      */
     @Bean
     @ConditionalOnMissingBean(CrossSessionEvents.class)
@@ -285,27 +232,11 @@ public class SessionMemoryConfiguration implements DisposableBean {
     }
 
     /**
-     * 召回工具（M3-03）：在会话历史里按关键词回查，范围由
-     * {@code claw4j.tools.sessions.visibility} 决定（票 05）。
+     * 召回工具（M3-03）：在会话历史里按关键词回查，范围由 {@code claw4j.tools.sessions.visibility} 决
+     * 定。
      *
-     * <p>注册成 {@code ToolCallback} 就会被 {@code AgentAutoConfiguration#chatClient} 收进清单，
+     * <p>册成 {@code ToolCallback} 就会被 {@code AgentAutoConfiguration#chatClient} 收进清单，
      * 调用方不需要知道有"回忆"这个能力。工具检索开着时它一样会先被索引。
-     *
-     * <p>工具是单例，身份与会话都不是：这个 bean 上没有绑定任何人、也没绑定哪一段对话，
-     * 每次调用都从 {@code ToolContext} 里取当前身份与会话 id（见 {@link RecallSessionTool}）。
-     * 把身份或会话绑在 bean 上，等于所有人的上下文里都装着第一个人的历史。
-     *
-     * <p>库挂的时候这里会抛：没有一层把它翻译成"没找到"。见 {@link SessionRecallScope#events}。
-     *
-     * <p>启动日志要说出生效范围：默认 {@code all} 意味着 {@code read-only} 身份可以召回别人的
-     * 会话。不写这一行的话，"现在到底是哪一档"只能靠翻 yml，而 yml 里的值可能被环境变量覆盖。
-     * OpenClaw 对应的检查要求"两个以上 agent 且解析成 all"（{@code docs/cli/security.md:39}），
-     * 本仓库只有一个 agent 命名空间，那条永远不触发，所以改用启动日志兜底。
-     *
-     * @param sessionService 会话服务，已包降级
-     * @param across         跨会话检索
-     * @param properties     可见性配置
-     * @return 召回工具
      */
     @Bean
     @ConditionalOnMissingBean(RecallSessionTool.class)
@@ -328,10 +259,8 @@ public class SessionMemoryConfiguration implements DisposableBean {
     /**
      * 召回工具的画像：全部（{@link ToolTier#all()}）。
      *
-     * <p>它读的是"我自己刚才说过什么"，不出网、不碰业务表，与读进程状态同一类。任何画像里
-     * 少掉它都会让长对话丢掉连贯性，而那不是一项业务能力——是地基。
-     *
-     * @return 把 {@code recall_session} 归到全部画像的登记表
+     * <p>读的是"我自己刚才说过什么"，不出网、不碰业务表，与读进程状态同一类。
+     * 任何画像里少掉它都会让长对话丢掉连贯性，而那不是一项业务能力——是地基。
      */
     @Bean
     public ToolTierRegistry recallSessionTierRegistry() {

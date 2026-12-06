@@ -55,9 +55,9 @@ public class FeishuChannelAutoConfiguration {
     /**
      * 认人：本通道的登记表加两个通道共用的授权表。
      *
-     * <p>角色名对不上时它自己让启动失败，这里不加兜底——兜底等于把配置写错变成那群人没有权限。
-     * 放在 {@code ChannelConfiguration} 之外，因为它不需要凭据；放进去意味着没配凭据时
-     * 写错的角色名一路无声，等凭据配好那天才发现。
+     * <p>色名对不上时它自己让启动失败，这里不加兜底——兜底等于把配置写错变成那群人没有权限。
+     * 放在 {@code ChannelConfiguration} 之外，因为它不需要凭据；
+     * 放进去意味着没配凭据时写错的角色名一路无声，等凭据配好那天才发现。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -99,15 +99,11 @@ public class FeishuChannelAutoConfiguration {
         }
 
         /**
-         * 入站编排（票 04）：先落库、再 ACK。
+         * 入站编排：先落库、再 ACK。
          *
-         * <p>{@code store} 可以为空：没有 DataSource 的部署用内存实现，行为与不落库时一致
-         * （重启后没跑完的那条不会有人接着跑），并自己 WARN 一句。有库时它拿
-         * {@code claw4j_channel.inbound_event}，重启不丢、同对话串行。
-         *
-         * <p>生命周期交给容器：{@code start()} 做启动恢复（收回上一个进程留下的 {@code claimed}）
-         * 并起定时扫描，{@code stop()} 停掉它。不交给容器，这两步都得靠人手调，
-         * 漏调的表现是重启之后没人接着跑，正是这一票要修的那件事。
+         * <p>@code store} 可以为空：没有 DataSource 的部署用内存实现，
+         * 行为与不落库时一致 （重启后没跑完的那条不会有人接着跑），并自己 WARN 一句。
+         * 有库时它拿 {@code claw4j_channel.inbound_event}，重启不丢、同对话串行。
          */
         @Bean(initMethod = "start", destroyMethod = "stop")
         @ConditionalOnMissingBean(name = "feishuInboundDispatcher")
@@ -129,13 +125,9 @@ public class FeishuChannelAutoConfiguration {
         /**
          * 主动投递：结果回到飞书那个会话（A05）。
          *
-         * <p>只在凭据配齐时才有这个 bean（外层那条 {@code @Conditional}）。没有凭据就拿不到发送器，
+         * <p>在凭据配齐时才有这个 bean（外层那条 {@code @Conditional}）。没有凭据就拿不到发送器，
          * 而「有一个什么都不做的 send」比「这个通道不支持推」难查得多。没有它时结果仍留在对话与审计里，
          * 只是没有人被主动通知。
-         *
-         * <p>条件写名字而不是类型：{@code @ConditionalOnMissingBean(OutboundDelivery.class)}
-         * 会让第二个能推的通道（企微）永远注册不上——两者 bean 类型相同，谁先装配谁赢，
-         * 而先后取决于自动配置排序。表现是库里登记了一行地址、却没有实现能送。
          */
         @Bean
         @ConditionalOnMissingBean(name = "feishuOutboundDelivery")
@@ -146,10 +138,8 @@ public class FeishuChannelAutoConfiguration {
         /**
          * 审批卡片（P03）：这个通道把一条待批请求画出来并推回会话的能力。
          *
-         * <p>注册成 {@link ApprovalCards} 而不是只在通道内部用：Agent 侧的审批门按 {@code channel()}
-         * 找实现，它与飞书没有编译期关系（ADR-0010）。
-         *
-         * <p>条件写名字而不是类型，理由同上：按类型判会让第二个能画卡片的通道永远注册不上。
+         * <p>册成 {@link ApprovalCards} 而不是只在通道内部用：Agent 侧的审批门按 {@code channel()
+         * } 找实现，它与飞书没有编译期关系（ADR-0010）。
          */
         @Bean
         @ConditionalOnMissingBean(name = "feishuApprovalCards")

@@ -182,13 +182,7 @@ public class FeishuLongConnectionChannel implements ChatChannel {
         }
     }
 
-    /**
-     * 建一条连接，成功才替换掉当前那条。
-     *
-     * <p>失败时必须关掉这一次开出来的连接：SDK 的 {@code close()} 会把 {@code userClosed} 置真，
-     * 它自己的自动重连随之停下。不关就会留一条 SDK 在后台悄悄重连的连接，与本类的重连叠在一起，
-     * 同一条消息被两条连接各收一次。
-     */
+        /** 建一条连接，成功才替换掉当前那条。 */
     private void connect(EventDispatcher events) throws Exception {
         FeishuConnection opening = connectionFactory.open(events);
         try {
@@ -213,12 +207,7 @@ public class FeishuLongConnectionChannel implements ChatChannel {
         scheduler.schedule(() -> reconnect(events, attempt), delay.toMillis(), TimeUnit.MILLISECONDS);
     }
 
-    /**
-     * 丢掉当前连接，排一次重连。
-     *
-     * <p>不就地重试一次：一条刚证明收不下事件的连接，下一次多半也收不下；重建要重新走握手与鉴权，
-     * 那段代码与启动时的失败处理是同一处（{@link #scheduleReconnect}），不必写第二份。
-     */
+        /** 丢掉当前连接，排一次重连。 */
     private void dropAndReconnect() {
         FeishuConnection closing = this.connection;
         this.connection = null;
@@ -339,12 +328,7 @@ public class FeishuLongConnectionChannel implements ChatChannel {
         }
     }
 
-    /**
-     * 卡片按钮的回调（P03）：返回的对象就是「就地换卡片加一句提示」。
-     *
-     * <p>不抛，理由同 {@link #onMessage}：抛出去平台会重推同一个点不动的按钮。
-     * 但这里多一层考虑——点击是人在等回音（toast 会转圈），失败也要回一句，不能安静地什么都不做。
-     */
+        /** 卡片按钮的回调（P03）：返回的对象就是「就地换卡片加一句提示」。 */
     private P2CardActionTriggerResponse onCardAction(P2CardActionTrigger event) {
         try {
             return responseOf(approvals.on(clickOf(event)));
@@ -373,10 +357,7 @@ public class FeishuLongConnectionChannel implements ChatChannel {
         return value == null ? null : String.valueOf(value);
     }
 
-    /**
-     * 结果转成飞书的响应体。{@code type=raw} 表示这一整张卡片换成给定的结构，
-     * 于是同一条消息就地变了，群里不会出现第二条自相矛盾的卡片。
-     */
+        /** 结果转成飞书的响应体。{@code type=raw} 表示这一整张卡片换成给定的结构， 于是同一条消息就地变了，群里不会出现第二条自相矛盾的卡片。 */
     private static P2CardActionTriggerResponse responseOf(FeishuApprovalActions.Outcome outcome) {
         P2CardActionTriggerResponse response = new P2CardActionTriggerResponse();
         CallBackToast toast = new CallBackToast();

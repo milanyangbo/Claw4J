@@ -188,14 +188,7 @@ final class MarkdownOutline {
         return name.replace('-', ' ').replace('_', ' ').strip();
     }
 
-    /**
-     * 取栈里最深的至多三级，用 {@code ›} 连起来。
-     *
-     * <p>跳过一级标题：它就是文档标题，{@link #prefix} 已经拼在最前面了。不跳的话会得到
-     * {@code 【售后政策 › 售后政策 › 第二章】}——同一份文档名出现两次，读起来像 bug。
-     *
-     * <p>只剩一级标题时返回空串，前缀退化成"只有文档标题"，那正是对的：这篇文档没有分章。
-     */
+        /** 取栈里最深的至多三级，用 {@code ›} 连起来。 */
     private static String pathOf(List<Heading> stack) {
         List<Heading> sections = stack.stream().filter(heading -> heading.level() > 1).toList();
         int from = Math.max(0, sections.size() - MAX_PATH_DEPTH);
@@ -209,15 +202,7 @@ final class MarkdownOutline {
         return path.toString();
     }
 
-    /**
-     * 扫出所有 ATX 标题，跳过围栏代码块。
-     *
-     * <p>按 {@code \n} 切并保留空行（{@code -1}），这样下标与原文一致——块是靠
-     * {@code content.indexOf(块文本)} 定位的，下标差一个字符，章节就会整体错位一章。
-     *
-     * <p>换行符按 {@code \n} 一个字符计：CRLF 文件里 {@code \r} 留在行尾，被 {@code strip()} 去掉，
-     * 但 {@code line.length()} 含它，所以下标仍然对得上。
-     */
+        /** 扫出所有 ATX 标题，跳过围栏代码块。 */
     private static List<Heading> headings(String content) {
         List<Heading> headings = new ArrayList<>();
         if (content == null || content.isEmpty()) {

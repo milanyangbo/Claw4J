@@ -64,13 +64,7 @@ final class TraceIdMdcHandler implements ObservationHandler<Observation.Context>
         return true;
     }
 
-    /**
-     * 写回一个值：null 表示这一段之前没有它，那就删掉——留一个空串会让「没有 traceId」
-     * 与「traceId 是空」在日志里长得一样。
-     *
-     * @param key 占位符名
-     * @param value 要写的值，可为 null
-     */
+        /** 写回一个值：null 表示这一段之前没有它，那就删掉——留一个空串会让「没有 traceId」 与「traceId 是空」在日志里长得一样。 */
     private static void put(String key, String value) {
         if (value == null || value.isBlank()) {
             MDC.remove(key);

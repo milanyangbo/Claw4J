@@ -5,30 +5,17 @@ import java.time.Instant;
 /**
  * 一条已经解析出来的入站消息，与平台无关。
  *
- * <p>它是编排层的入口类型：平台的事件（JSON、protobuf、事件对象）在到达这里之前，
- * 必须已经被压成这五个字段。压不出来的部分——原始事件里的附件、表情、引用块——
- * 留在通道自己那里，编排层不认识它们。
+ * <p>平台的事件在到达这里之前必须已经被压成这五个字段。压不出来的部分——附件、表情、引用块——留在
+ * 通道自己那里，编排层不认识它们。
  *
- * <p>五个字段各自对应编排层的一个动作，去掉任何一个都会让某个动作失准：
+ * <p>五个字段各对应编排层的一个动作，去掉任何一个都会让某个动作失准：{@link #eventId()} 去重（没有
+ * 它，平台重推一次群里就出现两条一样的回答）、{@link #conversationId()} 回推目标、{@link #senderId()}
+ * 认人（否则只能匿名放行或整条丢弃）、{@link #text()} 交给 Agent、{@link #receivedAt()} 算排队等了
+ * 多久。
  *
- * <table border="1">
- *   <caption>字段与它服务的动作</caption>
- *   <tr><th>字段</th><th>编排层拿它做什么</th><th>没有它会怎样</th></tr>
- *   <tr><td>{@link #eventId()}</td><td>去重</td>
- *       <td>平台重推一次，群里出现两条一样的回答</td></tr>
- *   <tr><td>{@link #conversationId()}</td><td>回推的目标</td>
- *       <td>算完了不知道发回哪儿</td></tr>
- *   <tr><td>{@link #senderId()}</td><td>认人</td>
- *       <td>只能匿名放行，或整条丢弃</td></tr>
- *   <tr><td>{@link #text()}</td><td>交给 Agent</td><td>—</td></tr>
- *   <tr><td>{@link #receivedAt()}</td><td>日志与耗时</td>
- *       <td>只能记"处理完了"，算不出排队等了多久</td></tr>
- * </table>
- *
- * <p>三个平台在这五列上形状一致，差别只在参数名：飞书的 {@code event_id} /
- * {@code chat_id} / {@code open_id}、Telegram 的 {@code update_id} / {@code chat.id} /
- * {@code from.id}、Slack 的 {@code event_id} / {@code channel} / {@code user}。
- * 跨通道复用就建立在这五列逐个对得上，不靠"大概差不多"。
+ * <p>三个平台在这五列上形状一致，差别只在参数名：飞书是 {@code event_id} / {@code chat_id} /
+ * {@code open_id}，Telegram 是 {@code update_id} / {@code chat.id} / {@code from.id}，Slack 是
+ * {@code event_id} / {@code channel} / {@code user}。跨通道复用就建立在这五列逐个对得上。
  */
 public interface InboundEvent {
 

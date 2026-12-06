@@ -189,13 +189,7 @@ public class ApprovalRequiredToolCallback implements ToolCallback {
                 .append("向用户说明这个动作在等谁批准。").toString();
     }
 
-    /**
-     * 这条请求从哪段对话来。没有会话键时为 {@code null}——那时结论落得下来，但没有"接着做"。
-     *
-     * @param toolContext 工具上下文，可以为 {@code null}
-     * @param principal 发起人
-     * @return 来处
-     */
+        /** 这条请求从哪段对话来。没有会话键时为 {@code null}——那时结论落得下来，但没有"接着做"。 */
     private static Approvals.Origin originOf(ToolContext toolContext, Principal principal) {
         String sessionKey = text(toolContext, ChatMemory.CONVERSATION_ID);
         if (sessionKey == null) {

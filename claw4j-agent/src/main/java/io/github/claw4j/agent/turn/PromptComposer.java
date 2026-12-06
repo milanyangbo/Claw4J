@@ -90,13 +90,7 @@ final class PromptComposer {
 
     private final ChatClient chatClient;
 
-    /**
-     * 这一轮该给模型看哪些工具。
-     *
-     * <p>它必须在这里而不是靠 {@code ChatClient} 的默认 provider：provider 展开时<b>拿不到</b>
-     * "这一轮谁在问、用的哪个模型"，而按发送者与按模型那几层正需要它（ADR-0030 裁决二）。
-     * 没有它时清单按"只有全局层"解析——安全但不精确，所以装配时一定会传。
-     */
+        /** 这一轮该给模型看哪些工具。 */
     private final ToolCatalog catalog;
 
     /** 当前模型的供应商名，用于"按模型"那一层。降级到备模型时清单不重算，见 ADR 缺口。 */
@@ -105,29 +99,13 @@ final class PromptComposer {
     /** 这一段会话的提权档（票 06）；没有时为 {@code null}，等同于"这一族命令没开"。 */
     private final Elevations elevations;
 
-    /**
-     * 进度卡（票 01）。为 null 表示没装配会话存储：工具清单原样给。
-     *
-     * <p>它在这里而不是在 {@code ToolCatalog} 里：卡属于会话，而 catalog 属于能力层，
-     * 能力层不认识"会话"这件事。
-     */
+        /** 进度卡。为 null 表示没装配会话存储：工具清单原样给。 */
     private final ProgressCards progressCards;
 
-    /**
-     * 事件条件意图（票 02）。为 null 表示没装配会话存储：不做匹配。
-     *
-     * <p>匹配放在这一层而不是 Advisor：Advisor 的 before 拿到的是已经被记忆拼过历史的 prompt，
-     * 而意图该匹配的是<b>用户这一句</b>——历史里出现过的词不该让提醒反复触发。
-     */
+        /** 事件条件意图。为 null 表示没装配会话存储：不做匹配。 */
     private final StandingIntents intents;
 
-    /**
-     * 一轮最多跑多久；{@link Duration#ZERO} 表示不设墙钟。
-     *
-     * <p>它兜的是次数管不住的那种：单次工具调用卡住时，{@code tool-call-limit} 还没数到，
-     * 这一轮就永远不回来。判定在库的 {@code InterruptAdvisor} 里做（每次工具往返之后重查一遍），
-     * 这里只负责算截止时刻。
-     */
+        /** 一轮最多跑多久；{@link Duration#ZERO} 表示不设墙钟。 */
     private final Duration turnTimeout;
 
     /** 算截止时刻的钟。测试注入固定值，跑起来是系统钟。 */

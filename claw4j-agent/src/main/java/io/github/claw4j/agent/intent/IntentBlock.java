@@ -57,12 +57,7 @@ public final class IntentBlock {
         return out.toString();
     }
 
-    /**
-     * 单条截断，超了加省略号。
-     *
-     * @param text 原文
-     * @return 截断后的文本
-     */
+        /** 单条截断，超了加省略号。 */
     private static String shorten(String text) {
         String flat = text == null ? "" : text.replace('\n', ' ').strip();
         return flat.length() <= MAX_ITEM_CHARS ? flat : flat.substring(0, MAX_ITEM_CHARS) + "…";

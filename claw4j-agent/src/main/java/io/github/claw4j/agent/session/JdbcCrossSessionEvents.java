@@ -43,13 +43,7 @@ import java.util.Map;
  */
 public final class JdbcCrossSessionEvents implements CrossSessionEvents {
 
-    /**
-     * 列清单与 2.1 的 {@code SELECT_EVENT_COLUMNS} 一致：行映射靠这些名字取值。
-     *
-     * <p>表名是拼出来的（{@code %s} 来自 {@link SessionSchema#qualifier}）：schema 可配
-     * （{@code claw4j.advisor.session.schema}），写死 {@code claw4j_session} 的话，改配之后这条 SQL
-     * 会报 {@code BadSqlGrammarException}，而那一档的异常被降级成"没找到"。
-     */
+        /** 列清单与 2.1 的 {@code SELECT_EVENT_COLUMNS} 一致：行映射靠这些名字取值。 */
     private static final String SELECT = """
             SELECT e.id, e.session_id, e.timestamp, e.event_type, e.message_type, \
             e.message_content, e.payload, e.synthetic, e.metadata
@@ -60,12 +54,7 @@ public final class JdbcCrossSessionEvents implements CrossSessionEvents {
 
     private static final SessionEventCodec CODEC = new SessionEventCodec();
 
-    /**
-     * 行 → 事件，照框架 {@code SessionEventRowMapper} 的步骤。
-     *
-     * <p>{@code synthetic} 只在为真时写进 metadata 一份：{@code SessionEvent#isSynthetic}
-     * 读的就是这个键，不写的话整条消息都会被当成"用户说的"。
-     */
+        /** 行 → 事件，照框架 {@code SessionEventRowMapper} 的步骤。 */
     private static final RowMapper<SessionEvent> ROWS = (rs, rowNum) -> {
         String eventType = rs.getString("event_type");
         String messageType = rs.getString("message_type");
@@ -131,12 +120,7 @@ public final class JdbcCrossSessionEvents implements CrossSessionEvents {
         return jdbc.query(sql.toString(), args.toArray(), ROWS);
     }
 
-    /**
-     * 关键词：{@code any} 用 OR 连、{@code all} 用 AND 连，整体加一对括号。
-     *
-     * <p>不加括号会跟前后的 {@code AND} 粘错：{@code any} 模式下 {@code AND a OR b} 变成
-     * "（全部条件 AND a）OR b"，b 一命中就无视 synthetic 与时间范围。
-     */
+        /** 关键词：{@code any} 用 OR 连、{@code all} 用 AND 连，整体加一对括号。 */
     private static void appendKeywords(StringBuilder sql, List<Object> args, Search search) {
         List<String> keywords = search.keywords();
         if (keywords.isEmpty()) {

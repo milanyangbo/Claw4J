@@ -6,33 +6,20 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeoutException;
 
 /**
- * 一轮失败了，但它是「哪种失败」（ADR-0037 票 01）。
+ * 一轮失败了，但它是哪种失败。
  *
  * <p>补的是词表里空着的那四个终态：{@code cancelled} / {@code timed_out} 以前一律记成
- * {@code failed}，于是「这轮被取消了几次」「是不是模型太慢」在审计里问不出来——而这两句恰恰是
- * 出事时最先问的。OpenClaw 把这三件事分开记
- * （{@code src/audit/audit-event-types.ts:75-80}：{@code run_failed} / {@code run_cancelled} /
- * {@code run_timed_out}），这里对齐它。
+ * {@code failed}，于是「这轮被取消了几次」「是不是模型太慢」在审计里问不出来，而这两句恰恰是出事时
+ * 最先问的。OpenClaw 把这三件事分开记（{@code src/audit/audit-event-types.ts:75-80}）。
  *
- * <p>判据只看异常链：这条链上没有别的信息可用（{@code ChatClient} 把什么都包成运行时异常）。
- * 三档的先后是有讲究的——
+ * <p>判据只看异常链，三档的先后有讲究：取消（{@link InterruptedException} /
+ * {@link CancellationException} / 线程中断位）先判，客户端断开时 {@code SseEmitter} 的
+ * {@code cancel(true)} 就落在这里；超时看链上类型名带 {@code Timeout}，放在取消之后——
+ * {@code SocketTimeoutException} 也是 {@link IOException}，顺序反了会被记成取消；客户端走了是
+ * {@link IOException} / {@link UncheckedIOException}（broken pipe），模型侧的网络错误也长这样，两者
+ * 处置都是"换个连接重来"，先合成一档。其余落 {@code failed / run_failed}。
  *
- * <ol>
- *   <li><b>取消</b>：{@link InterruptedException} / {@link CancellationException} /
- *       线程的中断位。客户端断开时 {@code SseEmitter} 的 {@code onError}/{@code onCompletion}
- *       会 {@code cancel(true)}，中断落在 {@code blockLast()} 上，表现就是这一类。</li>
- *   <li><b>超时</b>：链上任何一层的类型名里带 {@code Timeout}
- *       （{@link TimeoutException}、{@code SocketTimeoutException}、Spring 的
- *       {@code AsyncRequestTimeoutException}）。放在取消之后：{@code SocketTimeoutException}
- *       也是 {@link IOException}，顺序反了它会被记成取消。</li>
- *   <li><b>客户端走了</b>：{@link IOException} / {@link UncheckedIOException}。流式这一路写回
- *       客户端时最常见的失败就是它（broken pipe），而那不是"模型坏了"。代价要认：模型侧的网络错误
- *       也长这个样子，会被记成取消——两者的处置都是「换个连接重来」，先合成一档。</li>
- *   <li>其余落 {@code failed / run_failed}。</li>
- * </ol>
- *
- * <p>只做运行级：工具级有 {@link ToolCallAudit#toolFinished} 那条路，它的失败来自工具自己抛的异常，
- * 与这里不是同一个问题域。
+ * <p>只做运行级：工具级的失败来自工具自己抛的异常，与这里不是同一个问题域。
  *
  * @param status 结局，只会是 failed / cancelled / timed_out
  * @param errorCode 对应的归一化错误码

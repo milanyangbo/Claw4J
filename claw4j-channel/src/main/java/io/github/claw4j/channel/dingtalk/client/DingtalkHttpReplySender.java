@@ -169,11 +169,7 @@ class DingtalkHttpReplySender implements DingtalkReplySender {
         return new Result(textOf(response, "code"), textOf(response, "message"));
     }
 
-    /**
-     * 发一个 JSON POST。
-     *
-     * @param accessToken null 表示这个接口不要令牌（换 token 那个）
-     */
+        /** 发一个 JSON POST。 */
     private JsonNode postJson(String url, String accessToken, Map<String, Object> payload) {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofSeconds(10))
@@ -193,10 +189,7 @@ class DingtalkHttpReplySender implements DingtalkReplySender {
         }
     }
 
-    /**
-     * 解析成 JSON 树。失败时带上状态码与一段响应体：
-     * 网关挡住时返回的是 HTML，那时候"不是 JSON"本身就是最有用的信息。
-     */
+        /** 解析成 JSON 树。失败时带上状态码与一段响应体： 网关挡住时返回的是 HTML，那时候"不是 JSON"本身就是最有用的信息。 */
     private JsonNode jsonOf(HttpResponse<String> response, String what) {
         String body = response.body() == null ? "" : response.body();
         try {
@@ -231,12 +224,7 @@ class DingtalkHttpReplySender implements DingtalkReplySender {
         return value == null || value.isNull() ? "" : value.asString("");
     }
 
-    /**
-     * 一次发送的结果。两个字段就够：判成功只看 {@code code} 空不空，排错看 {@code message}。
-     *
-     * @param code    钉钉的错误码；空串表示成功（成功响应里根本没有这个字段）
-     * @param message 人读的错误说明
-     */
+        /** 一次发送的结果。两个字段就够：判成功只看 {@code code} 空不空，排错看 {@code message}。 */
     private record Result(String code, String message) {
 
         boolean ok() {

@@ -8,33 +8,29 @@ import java.util.List;
 /**
  * exec 的配置，键前缀 {@code claw4j.tools.exec}。
  *
- * <p><b>本体是三个正交字段</b>：{@code security}（放行到什么程度）、{@code ask}（什么时候问人）、
+ * <p>本体是三个正交字段：{@code security}（放行到什么程度）、{@code ask}（什么时候问人）、
  * {@code autoReview}（未命中时先给复核器看一眼）。{@code mode} 只是它们的预设，照 OpenClaw 的
- * {@code resolveExecPolicyForMode} 展开——写成 {@code mode: ask} 与写成
- * {@code security: allowlist, ask: on-miss} 是同一件事，后者更清楚，前者更短。
+ * {@code resolveExecPolicyForMode} 展开；两者同时出现时逐字段覆盖，于是"用预设打底、只改一处"写得
+ * 出来——否则想从 {@code full} 收到"每条都问"就得把三个字段全写一遍。
  *
- * <p>两者同时出现时<b>逐字段覆盖</b>：{@code mode} 先整体展开，显式写了的 {@code security} /
- * {@code ask} 再盖上去。这样"用预设打底、只改一处"才写得出来——否则想从 {@code full} 收到
- * "每条都问"就得把三个字段全写一遍。
+ * <p>{@code mode} 默认 {@link Mode#FULL}，与它的 baseline 一致
+ * （{@code docs/tools/exec-approvals.md:31}）。
  *
- * <p>{@code mode} 默认 {@link Mode#FULL}，与它的 baseline 一致（*An unconfigured node uses the
- * same {@code full} / {@code off} baseline as the Gateway*，{@code docs/tools/exec-approvals.md:31}）。
+ * <p>安全位不在 {@code mode} 上：工具可见性由档位与各层策略决定，"要不要人批"由这三段式在执行那一刻
+ * 算（ADR-0030）。
  *
- * <p>安全位不在 {@code mode} 上：工具可见性由档位与各层策略决定，"要不要人批"由本类的三段式在
- * 执行那一刻算（ADR-0030）。
+ * <p>没有超时配置：超时语义在库的 {@code ExecSpec} 里（不给就 2 分钟，上限 10 分钟）。两个默认值管
+ * 一件事，模型看到的和实际生效的迟早不一样。
  *
- * <p>没有超时配置：超时语义在库的 {@code ExecSpec} 里（不给就 2 分钟，上限 10 分钟），不再多一层
- * 自己的默认值与上限——两个默认值管一件事，模型看到的和实际生效的迟早不一样。
- *
- * @param mode             预设，见 {@link Mode}；显式字段优先于它
- * @param security         放行到什么程度，见 {@link Security}；{@code null} 表示取 {@code mode} 的展开值
- * @param ask              什么时候问人，见 {@link Ask}；{@code null} 同上
- * @param autoReview       未命中时是否先问复核器；{@code null} 同上
- * @param host             在哪跑，见 {@link Host}；只解析与传递，真正切执行位置等容器化
+ * @param mode 预设，见 {@link Mode}；显式字段优先于它
+ * @param security 放行到什么程度，见 {@link Security}；null 取 {@code mode} 的展开值
+ * @param ask 什么时候问人，见 {@link Ask}；null 同上
+ * @param autoReview 未命中时是否先问复核器；null 同上
+ * @param host 在哪跑，见 {@link Host}；只解析与传递，真正切执行位置等容器化
  * @param strictInlineEval 开着时解释器内联求值（{@code python -c} 这类）一律走审批
- * @param askFallback      等不到人时按哪一档处置，见 {@link AskFallback}；默认拒
- * @param workspace        命令只在它里面跑；默认是进程的工作目录
- * @param allow            命令白名单：整条命令等于某一项、或以"某一项 + 空格"开头，且命令里不许有 shell 控制符
+ * @param askFallback 等不到人时按哪一档处置，见 {@link AskFallback}；默认拒
+ * @param workspace 命令只在它里面跑；默认是进程的工作目录
+ * @param allow 命令白名单：整条等于某一项、或以"某一项 + 空格"开头，且命令里不许有 shell 控制符
  */
 @ConfigurationProperties("claw4j.tools.exec")
 public record ExecProperties(Mode mode,

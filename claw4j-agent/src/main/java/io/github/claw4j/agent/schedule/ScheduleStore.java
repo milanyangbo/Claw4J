@@ -86,15 +86,7 @@ public class ScheduleStore {
             where id = ?
             """;
 
-    /**
-     * 这一轮没跑成：计数加一、记下原因、照样推进时间点。
-     *
-     * <p>时间点照样推进：不推进的话下一次扫描（30 秒后）会立刻重试，一次模型故障就能在
-     * 一分半里用光三次机会，于是「连着坏三天」和「坏了 90 秒」变成同一件事。
-     *
-     * <p>停用与计数写同一条语句：分成两句，第二个实例可能在中间又跑一次，于是失败计数
-     * 跨过阈值两次、发两条通知。
-     */
+        /** 这一轮没跑成：计数加一、记下原因、照样推进时间点。 */
     private static final String FAIL_SQL = """
             update claw4j_run.agent_schedule
             set failures = failures + 1,

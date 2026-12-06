@@ -184,12 +184,7 @@ public final class AskUserTool {
         return tools;
     }
 
-    /**
-     * 把模型给的形状改成可用的：补 id、截 header、截 label、丢掉空题。
-     *
-     * @param questions 模型给的
-     * @return 可用的那几条；一条都用不了时 {@code null}
-     */
+        /** 把模型给的形状改成可用的：补 id、截 header、截 label、丢掉空题。 */
     private static List<QuestionGate.Question> normalize(List<Question> questions) {
         if (questions == null || questions.isEmpty()) {
             return null;
@@ -254,13 +249,7 @@ public final class AskUserTool {
         return normalized;
     }
 
-    /**
-     * 截到 {@code max} 个字符，不切断代理对（一个 emoji 是两个 char）。
-     *
-     * @param text 原文，可为 {@code null}
-     * @param max 上限
-     * @return 截过的；{@code null} 进来 {@code null} 出去
-     */
+        /** 截到 {@code max} 个字符，不切断代理对（一个 emoji 是两个 char）。 */
     private static String cut(String text, int max) {
         if (text == null) {
             return null;
@@ -272,16 +261,7 @@ public final class AskUserTool {
         return stripped.substring(0, stripped.offsetByCodePoints(0, max));
     }
 
-    /**
-     * 结局 → 模型看到的那段文字。
-     *
-     * <p>四种结局必须长得不一样：都是"答了"的话，模型会把 {@code no_answer} 当成一个人做的决定，
-     * 于是拿一个没人做过的选择往下走；而把"格式不对"也说成 {@code no_answer}，它会以为人什么都
-     * 没说（ADR-0074）。
-     *
-     * @param outcome 结局
-     * @return JSON 字符串
-     */
+        /** 结局 → 模型看到的那段文字。 */
     private static String render(QuestionGate.Outcome outcome) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("status", outcome.status().name().toLowerCase(Locale.ROOT));

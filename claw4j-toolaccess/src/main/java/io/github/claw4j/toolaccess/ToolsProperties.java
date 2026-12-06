@@ -10,33 +10,27 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 工具策略：这套部署选哪个画像，以及逐层的 allow / deny / alsoAllow（P09 / ADR-0030 裁决二）。
+ * 工具策略：这套部署选哪个画像，以及逐层的 allow / deny / alsoAllow。
  *
- * <p>默认是 {@code full} 加几张空表。升级一次悄悄少一批工具，是这类开关最容易付的代价，
- * 而且通常要等到有人问「它怎么不会查数了」才会发现。
+ * <p>默认是 {@code full} 加几张空表。升级一次悄悄少一批工具，是这类开关最容易付的代价，而且通常要等
+ * 到有人问「它怎么不会查数了」才会发现。
  *
- * <p>四个全局分量各解决一件事，合并不了：
- * <ul>
- *   <li>{@code profile} 是部署决定，改一次要重启；</li>
- *   <li>{@code allow} 是白名单，<b>只能在画像之内</b>继续收窄；</li>
- *   <li>{@code alsoAllow} 是显式放宽，<b>能突破画像</b>——这是它与 allow 的唯一区别；</li>
- *   <li>{@code deny} 是排除，压过前两者。</li>
- * </ul>
+ * <p>四个全局分量各解决一件事：{@code profile} 是部署决定，改一次要重启；{@code allow} 只能在画像
+ * 之内继续收窄；{@code alsoAllow} 能突破画像，这是它与 allow 的唯一区别；{@code deny} 压过前两者。
+ * 四者都接受 {@code group:*} 简写（{@code group:fs} / {@code group:runtime} / {@code group:web} /
+ * {@code group:agents} / {@code group:plugins} / {@code group:openclaw}）。
  *
- * <p>四个分量都接受 {@code group:*} 简写（{@code group:fs} / {@code group:runtime} /
- * {@code group:web} / {@code group:agents} / {@code group:plugins} / {@code group:openclaw}）。
+ * <p>按维度的那几层见 {@code ToolPolicyAssembler}：它们回答"这一轮谁在问、用的哪个模型"，每一层只能
+ * 在上面的结果上继续收窄。顺序写在那个类里。
  *
- * <p>按维度的那几层见 {@code ToolPolicyAssembler}：它们回答的是"这一轮谁在问、用的哪个模型"，
- * 每一层只能在上面的结果上继续收窄。<b>顺序有意义</b>，而顺序写在那个类里，不写在这里。
- *
- * <p><b>键的形状</b>（yaml 里含 {@code :} 的键要加引号，否则解析成嵌套映射）：
+ * <p>键的形状（yaml 里含 {@code :} 的键要加引号，否则解析成嵌套映射）：
  * <pre>{@code
  * claw4j:
  *   tools:
  *     byProvider:
  *       deepseek:                 # 整个 provider
  *       deepseek/deepseek-chat:   # 某一个模型
- *         profile: messaging      # 按模型换画像（第 2 层）
+ *         profile: messaging      # 按模型换画像
  *         deny: [group:runtime]
  *     toolsBySender:
  *       "id:alice":               # 先看 id
@@ -46,13 +40,13 @@ import java.util.Map;
  *         deny: [group:runtime]
  * }</pre>
  *
- * @param profile     选哪个画像，缺省 {@link ToolTier#FULL}
- * @param allow       白名单，只能在画像之内收窄；空表示不额外收窄
- * @param deny        黑名单；压过 allow 与 alsoAllow
- * @param alsoAllow   显式放宽，能突破画像
- * @param byProvider  按模型（第 2、4 层）。键是 {@code provider} 或 {@code provider/model}
- * @param toolsBySender 按发送者（第 8 层）。键是 {@code id:<userId>} / {@code channel:<ch>:<userId>} / {@code *}
- * @param subagents   子 Agent 那一层（第 10 层）
+ * @param profile 选哪个画像，缺省 {@link ToolTier#FULL}
+ * @param allow 白名单，只能在画像之内收窄；空表示不额外收窄
+ * @param deny 黑名单；压过 allow 与 alsoAllow
+ * @param alsoAllow 显式放宽，能突破画像
+ * @param byProvider 按模型。键是 {@code provider} 或 {@code provider/model}
+ * @param toolsBySender 按发送者。键是 {@code id:<userId>} / {@code channel:<ch>:<userId>} / {@code *}
+ * @param subagents 子 Agent 那一层
  */
 // 只能有<b>一个</b>构造器：{@code @ConfigurationProperties} 的 record 绑定靠它找 canonical constructor，
 // 多一个之后 Spring 会去找无参构造，启动时报 "No default constructor found"。按维度的层传 null 即可。

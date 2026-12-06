@@ -139,14 +139,7 @@ public class QualityEvaluation {
         executor.execute(() -> judge(query, answer, context, ref));
     }
 
-    /**
-     * 真正跑两个判定。异常一律吞掉：这是异步任务，抛出去没人接，还会把执行器的线程带走。
-     *
-     * @param query     用户原话
-     * @param answer    回答
-     * @param documents 检索原文
-     * @param ref       分数要挂的位置
-     */
+        /** 真正跑两个判定。异常一律吞掉：这是异步任务，抛出去没人接，还会把执行器的线程带走。 */
     private void judge(String query, String answer, List<Document> documents, GenerationRefs.Ref ref) {
         try {
             EvaluationResponse relevanceResponse =
@@ -169,13 +162,7 @@ public class QualityEvaluation {
         }
     }
 
-    /**
-     * 送出一条分数。分数与标签一一对应：0 一律配「否」的那一档，避免出现 0 却写 relevant。
-     *
-     * @param ref   trace/span
-     * @param name  评估项
-     * @param value 0 或 1
-     */
+        /** 送出一条分数。分数与标签一一对应：0 一律配「否」的那一档，避免出现 0 却写 relevant。 */
     private void emit(GenerationRefs.Ref ref, String name, double value) {
         boolean passing = value >= PASSING;
         String label = switch (name) {
@@ -196,11 +183,7 @@ public class QualityEvaluation {
         count("claw4j.quality.judged", name);
     }
 
-    /**
-     * 记一次「这一轮没评」。分开原因是为了能回答「分数变少了，是关掉了还是没 trace」。
-     *
-     * @param reason 原因
-     */
+        /** 记一次「这一轮没评」。分开原因是为了能回答「分数变少了，是关掉了还是没 trace」。 */
     private void skip(String reason) {
         count("claw4j.quality.skipped", reason);
     }

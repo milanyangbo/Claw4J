@@ -45,10 +45,7 @@ public class SalesTools {
             + "返回查询结果的行。只接受单条 select / with 语句；insert、update、delete、drop "
             + "等会改写数据的语句一律被拒绝。一次最多返回 " + SalesSqlGuard.MAX_ROWS + " 行。\n" + SCHEMA;
 
-    /**
-     * 被拒或报错时附在后面的改写提示。自纠错靠的就是这几句：
-     * 没有它，模型拿到"执行失败"只会原样再写一遍同样的 SQL。
-     */
+        /** 被拒或报错时附在后面的改写提示。自纠错靠的就是这几句： 没有它，模型拿到"执行失败"只会原样再写一遍同样的 SQL。 */
     private static final String CORRECTION_HINT =
             " 请修正 SQL 后重新调用本工具：区域要用代码（east/south/north）而不是中文名，"
                     + "时间窗用 order_date 的半开区间，只写一条 select 语句。";
@@ -104,10 +101,7 @@ public class SalesTools {
         return message == null ? failure.getClass().getSimpleName() : message;
     }
 
-    /**
-     * 行怎么变成模型能读的东西。用竖线分隔而不是 Markdown 表格：表格在提示词里占的 token 是
-     * 纯文本的三倍以上，而模型读这两种格式没有差别。
-     */
+        /** 行怎么变成模型能读的东西。用竖线分隔而不是 Markdown 表格：表格在提示词里占的 token 是 纯文本的三倍以上，而模型读这两种格式没有差别。 */
     private String render(QueryResult result) {
         if (result.rowCount() == 0) {
             return "查询成功，返回 0 行。" + EMPTY_HINT;

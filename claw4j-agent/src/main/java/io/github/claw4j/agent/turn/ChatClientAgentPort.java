@@ -80,10 +80,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
             "这一步做了太多次，我先停下。请把要求说得更具体一些（查哪张表、哪段时间），"
                     + "我再试一次。";
 
-    /**
-     * 框架超限原文里的稳定片段（小写后比）。{@code ToolCallLimits.check} 只产两句，都含这一截；
-     * 它是最後一道兜底，主判据不靠它。
-     */
+        /** 框架超限原文里的稳定片段（小写后比）。{@code ToolCallLimits.check} 只产两句，都含这一截； 它是最後一道兜底，主判据不靠它。 */
     private static final String CAPPED_MESSAGE_MARK = "tool call limit (";
 
     /** 会话定位（两个键的形状）。 */
@@ -98,30 +95,16 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     /** 记账与收尾：span、审计、额度、投递。 */
     private final TurnRecorder recorder;
 
-    /**
-     * 一段对话的串行化（ADR-0026）。可为 null：没有它时两条并发消息各跑各的，让只装配了 ChatClient 的
-     * 调用方不必凭空造调度器。
-     *
-     * <p>必须包在最外层：套进请求拼装里时 run 已经开出来了，审计里会多一条并行的事。
-     */
+        /** 一段对话的串行化（ADR-0026）。可为 null：没有它时两条并发消息各跑各的，让只装配了 ChatClient 的 调用方不必凭空造调度器。 */
     private final ConversationLane lane;
 
-    /**
-     * 这一轮是哪个 agent 在跑，只用于审计归属（ADR-0037）。空值落成 {@code unknown}：取不到也要留一个
-     * 可数的值。
-     *
-     * @param value 部署级 agent 名，可为 null
-     * @return 这个 builder
-     */
+        /** 这一轮是哪个 agent 在跑，只用于审计归属（ADR-0037）。空值落成 {@code unknown}：取不到也要留一个 可数的值。 */
     private final String agentId;
 
     /** 消息审计（ADR-0037 票 04）。默认空实现：没有审计设施时不写消息行。 */
     private final MessageAudit messageAudit;
 
-    /**
-     * 观测注册表，只用来量流式的首字延迟。{@code chat <模型>} 那条 span 量的是模型 API 那一段，
-     * 用户等第一个字是另一段时间，中间那截没有 span 覆盖。
-     */
+        /** 观测注册表，只用来量流式的首字延迟。{@code chat <模型>} 那条 span 量的是模型 API 那一段， 用户等第一个字是另一段时间，中间那截没有 span 覆盖。 */
     private final ObservationRegistry observations;
 
     /**
@@ -135,21 +118,13 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     /** 供应商名，标准指标 {@code gen_ai.provider.name} 的值。 */
     private final String providerName;
 
-    /**
-     * 质量评估。没装时为 null——观测关着时它不存在，那时一个问题都不该多问一次模型。
-     */
+        /** 质量评估。没装时为 null——观测关着时它不存在，那时一个问题都不该多问一次模型。 */
     private final QualityEvaluation quality;
 
-    /**
-     * 账号级 token 额度（ADR-0059），null 表示这一层不在场。只在进门前问一次、收尾时记一笔，
-     * 中间那条路一行都不改。
-     */
+        /** 账号级 token 额度（ADR-0059），null 表示这一层不在场。只在进门前问一次、收尾时记一笔， 中间那条路一行都不改。 */
     private final TokenQuota quota;
 
-    /**
-     * 全局并发位（ADR-0059），null 表示不设上限。拿位在会话锁之外（见 {@link #inLane}）：反过来会让
-     * 一群人在锁上排队时占满全局位。
-     */
+        /** 全局并发位（ADR-0059），null 表示不设上限。拿位在会话锁之外（见 {@link #inLane}）：反过来会让 一群人在锁上排队时占满全局位。 */
     private final TurnSlots slots;
 
     /**
@@ -556,14 +531,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     private record Turn(String executionId, String text) {
     }
 
-    /**
-     * 跑一轮：认命令、开 run、调模型、记账与收尾。
-     *
-     * @param message 入站消息
-     * @param answeredAt 已经就地回答过的地址；null 表示没有人在等（定时任务、服务端续跑），按策略推给
-     *     每一个登记过的地址
-     * @return 这一轮的回答；命令类回执没有 {@code executionId}
-     */
+        /** 跑一轮：认命令、开 run、调模型、记账与收尾。 */
     private Turn answer(InboundMessage message, DeliveryTarget answeredAt) {
         String owner = SessionKeys.ownerOf(message.principal());
         String conversationKey = address.conversationKeyOf(message, owner);
@@ -653,14 +621,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                 message.direct()));
     }
 
-    /**
-     * 标准指标 {@code gen_ai.client.inference.time_to_first_chunk}：首 chunk 的等待时间。
-     *
-     * <p>名字、单位、桶都按 OTel GenAI 语义约定；标准明确要求「没收到任何 chunk 不上报」，
-     * 所以调用点只在 {@code first > 0} 时进来。
-     *
-     * @param nanos 从开始到首 chunk 的纳秒数
-     */
+        /** 标准指标 {@code gen_ai.client.inference.time_to_first_chunk}：首 chunk 的等待时间。 */
     private void recordTimeToFirstChunk(long nanos) {
         if (meters == null) {
             return;
@@ -696,14 +657,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                 .increment();
     }
 
-    /**
-     * 交给质量评估。没装评估器就什么都不做——观测关着时这是常态。
-     *
-     * @param question    用户原话
-     * @param answer      这一轮的最终回答
-     * @param executionId 这一轮的编号（评估要取 generation 的 trace/span）
-     * @param documents   这一轮注入的检索段落；没有检索时为空列表
-     */
+        /** 交给质量评估。没装评估器就什么都不做——观测关着时这是常态。 */
     private void evaluateQuality(String question, String answer, String executionId, List<Document> documents) {
         if (quality != null) {
             quality.maybeEvaluate(question, answer, executionId, documents);
@@ -738,12 +692,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         return asDocuments(response.context().get(RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT));
     }
 
-    /**
-     * 把 context / metadata 里那个值还原成文档列表。
-     *
-     * @param value 存进去的对象，可能是任何东西（键是字符串约定，没有类型保证）
-     * @return 文档列表；不是列表时为空列表
-     */
+        /** 把 context / metadata 里那个值还原成文档列表。 */
     private static List<Document> asDocuments(Object value) {
         if (!(value instanceof List<?> items)) {
             return List.of();
@@ -943,12 +892,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                 }
     }
 
-    /**
-     * 占一个全局并发位（ADR-0059）。拿位在会话锁之外：先拿全局位、再进锁，反过来会让一群人在锁上排队时
-     * 把全局位占满。
-     *
-     * @return true 可以开跑；false 满了，调用方回一句"有点忙"
-     */
+        /** 占一个全局并发位（ADR-0059）。拿位在会话锁之外：先拿全局位、再进锁，反过来会让一群人在锁上排队时 把全局位占满。 */
     private boolean enterSlots() {
         return slots == null || slots.tryEnter();
     }
@@ -1037,24 +981,12 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         return null;
     }
 
-    /**
-     * 这一帧是不是框架那句"撞上限"原文。与非流式入口用同一个特征（{@link #CAPPED_MESSAGE_MARK}）：
-     * 分头写两份判据，改框架措辞时只会改掉其中一份。
-     *
-     * @param chunk 一帧正文
-     * @return 命中时为 {@code true}
-     */
+        /** 这一帧是不是框架那句"撞上限"原文。与非流式入口用同一个特征（{@link #CAPPED_MESSAGE_MARK}）： 分头写两份判据，改框架措辞时只会改掉其中一份。 */
     private static boolean isCappedSentence(String chunk) {
         return chunk != null && chunk.toLowerCase(Locale.ROOT).contains(CAPPED_MESSAGE_MARK);
     }
 
-    /**
-     * 这一代回答是不是"超限"那一代。
-     *
-     * @param response 模型响应，可为 null
-     * @param text 已取出的文本，可为 null
-     * @return 命中的判定名；不是超限时为 null
-     */
+        /** 这一代回答是不是"超限"那一代。 */
     private static String cappedBy(ChatResponse response, String text) {
         if (response == null || response.getResult() == null) {
             return null;
@@ -1072,12 +1004,7 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
                 ? "message" : null;
     }
 
-    /**
-     * 回答文本。没有 generation 时是 null，不造一个空串冒充"模型说了话"。
-     *
-     * @param response 模型响应，可为 null
-     * @return 回答文本；拿不到时为 null
-     */
+        /** 回答文本。没有 generation 时是 null，不造一个空串冒充"模型说了话"。 */
     private static String textOf(ChatResponse response) {
         if (response == null || response.getResult() == null || response.getResult().getOutput() == null) {
             return null;

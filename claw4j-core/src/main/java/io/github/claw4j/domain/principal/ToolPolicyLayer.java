@@ -5,29 +5,24 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 策略管线的<b>一层</b>：一个标签加三张表（allow / deny / alsoAllow）（ADR-0030 裁决二）。
+ * 策略管线的一层：一个标签加三张表（allow / deny / alsoAllow）（ADR-0030 裁决二）。
  *
- * <p>语义照 OpenClaw 的 {@code makeToolPolicyMatcher}，只有三条：
- * <ol>
- *   <li><b>deny 先判</b>：命中即拒，allow 管不到它。反过来写（先 allow）会让
- *       "allow 里有、deny 里也有"变成 allow 赢，而两个相反的意图同时写着时应该卡住而不是放行。</li>
- *   <li><b>allow 为空则全放</b>：空表示这一层不收窄。这条容易做错成"空 = 什么都不放"，
- *       那会让任何一层漏配变成全封，而漏配是最常见的情况。</li>
- *   <li><b>allow 非空则只有命中的才放</b>：这一层是一张白名单，其余全封。</li>
- * </ol>
+ * <p>语义照 OpenClaw 的 {@code makeToolPolicyMatcher}，只有三条：deny 先判，命中即拒，allow 管不到
+ * 它；allow 为空则全放，空表示这一层不收窄（做错成"空 = 什么都不放"，任何漏配都会变成全封）；
+ * allow 非空则只有命中的才放。
  *
- * <p>{@code alsoAllow} 与同层的 {@code allow} 合并使用（它的 {@code unionAllow}）：它只影响
- * "allow 非空时哪些能进"，不改变"allow 为空则不收窄"这条。所以把 {@code alsoAllow} 单独写成
- * 一个层是错的——那样它会变成"只放这几个"，与 writer 的"再加几个"相反。
+ * <p>{@code alsoAllow} 与同层的 allow 合并使用（它的 {@code unionAllow}）：它只影响"allow 非空时哪些
+ * 能进"，不改变"allow 为空则不收窄"。所以把 {@code alsoAllow} 单独写成一个层是错的——那样它会变成
+ * "只放这几个"，与 writer 的"再加几个"相反。
  *
- * <p><b>{@code applyPatch} 的别名不对称没有照抄</b>：它的规则是"allow 含 {@code write} 时
- * {@code apply_patch} 一并放行，但 {@code deny: ["write"]} 不拦 {@code apply_patch}"。我们没有
- * {@code apply_patch}（{@code Write} 与 {@code Edit} 本来就是两个独立的工具名，不需要别名），
- * 照抄会得到一条永远不生效的规则。见 ADR 缺口。
+ * <p>{@code applyPatch} 的别名不对称没有照抄：它的规则是 allow 含 {@code write} 时
+ * {@code apply_patch} 一并放行，但 {@code deny: ["write"]} 不拦 {@code apply_patch}。我们没有
+ * {@code apply_patch}（{@code Write} 与 {@code Edit} 本来就是两个独立的工具名），照抄会得到一条永远
+ * 不生效的规则。
  *
- * @param label     这一层的名字，进审计与日志（如 {@code sender:id:alice}）
- * @param allow     白名单；空表示这一层不收窄
- * @param deny      黑名单；先判，压过 allow 与 alsoAllow
+ * @param label 这一层的名字，进审计与日志（如 {@code sender:id:alice}）
+ * @param allow 白名单；空表示这一层不收窄
+ * @param deny 黑名单；先判，压过 allow 与 alsoAllow
  * @param alsoAllow 与 allow 合并的显式放宽
  */
 public record ToolPolicyLayer(String label, Set<String> allow, Set<String> deny, Set<String> alsoAllow) {

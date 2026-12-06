@@ -9,7 +9,7 @@ import java.time.Duration;
 import java.util.HexFormat;
 
 /**
- * Slack 的请求签名校验，这个通道唯一的密码学动作，也是唯一的门。
+ * Slack 的请求签名校验，这个通道唯一的密码学动作。
  *
  * <p>算法（{@code docs.slack.dev/authentication/verifying-requests-from-slack}）：
  *
@@ -18,21 +18,16 @@ import java.util.HexFormat;
  *   signature  = "v0=" + hex( HmacSHA256( key = signingSecret, data = basestring ) )
  * </pre>
  *
- * <p>与钉钉那套的三点不同：
+ * <p>签名覆盖整个报文，不只是时间戳（钉钉那边签名只护 {@code timestamp + secret}，报文被改过也验
+ * 得过）。代价是必须拿到原始字符串：JSON 反序列化再序列化一遍，字段顺序与转义都会变，签名永远对不
+ * 上，而症状看起来像密钥配错，所以控制器收的是 {@code String body}。
  *
- * <ol>
- *   <li>签名覆盖整个报文，不只是时间戳。钉钉那边签名只护 {@code timestamp + secret}，
- *       报文被改过也验得过；这里报文本身进了 HMAC，改一个字就验不过。代价是必须拿到原始字符串：
- *       JSON 反序列化再序列化一遍，字段顺序与转义都会变，结果是签名永远对不上，
- *       而症状看起来像密钥配错，所以控制器收的是 {@code String body}。</li>
- *   <li>时间戳是秒（10 位），窗口 5 分钟。钉钉是毫秒、窗口 1 小时。照抄钉钉的除法会得到 1970 年，
- *       于是所有回调都被判过期——一个不报错的全拒。</li>
- *   <li>前缀有两个：basestring 里是 {@code v0:}，签名里是 {@code v0=}。少一个冒号或多一个等号，
- *       算出来都是一串永远对不上的十六进制。</li>
- * </ol>
+ * <p>时间戳是秒（10 位），窗口 5 分钟；照抄钉钉的毫秒会得到 1970 年，于是所有回调都被判过期。前缀
+ * 有两个：basestring 里是 {@code v0:}，签名里是 {@code v0=}，少一个冒号或多一个等号，算出来都是
+ * 一串永远对不上的十六进制。
  *
- * <p>窗口是这条防线的全部：签名本身不会过期，被截获的 {@code (timestamp, signature)} 对
- * 配上任意报文只能在 5 分钟内重放，超过就作废。只验签名不验时间戳，等于让签名永不过期。
+ * <p>窗口是这条防线的全部：签名本身不会过期，被截获的 {@code (timestamp, signature)} 对配上任意
+ * 报文只能在 5 分钟内重放。只验签名不验时间戳，等于让签名永不过期。
  */
 public final class SlackSignature {
 
@@ -97,9 +92,7 @@ public final class SlackSignature {
         }
     }
 
-    /**
-     * 时间戳是否在窗口内。<b>解析不出来也判非法</b>：一个看不懂的时间戳不能当作"大概是对的"。
-     */
+        /** 时间戳是否在窗口内。<b>解析不出来也判非法</b>：一个看不懂的时间戳不能当作"大概是对的"。 */
     private static boolean withinWindow(String timestamp) {
         long seconds;
         try {

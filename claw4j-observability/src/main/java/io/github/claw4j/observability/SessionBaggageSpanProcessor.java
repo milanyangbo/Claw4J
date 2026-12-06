@@ -44,13 +44,7 @@ public final class SessionBaggageSpanProcessor implements SpanProcessor {
         copy(baggage, span, USER_ID);
     }
 
-    /**
-     * 一个键有值就写。空值不写：attribute 写空串等于告诉后端「这个会话叫空」，比没有更糟。
-     *
-     * @param baggage 父上下文的 baggage
-     * @param span    目标 span
-     * @param key     键名
-     */
+        /** 一个键有值就写。空值不写：attribute 写空串等于告诉后端「这个会话叫空」，比没有更糟。 */
     private static void copy(Baggage baggage, ReadWriteSpan span, String key) {
         String value = baggage.getEntryValue(key);
         if (value != null && !value.isBlank()) {

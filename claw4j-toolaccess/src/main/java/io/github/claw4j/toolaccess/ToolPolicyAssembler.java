@@ -40,13 +40,7 @@ import java.util.Set;
  */
 public final class ToolPolicyAssembler {
 
-    /**
-     * 所有子 Agent 都禁的：定时任务。
-     *
-     * <p>对位 OpenClaw 的 {@code cron}（它那张表里所有子 Agent 都禁 {@code cron}）。子 Agent 是
-     * 一次性的执行体，"到点再干一件事"落在它身上没有意义，而任务表是全局的——一个子 Agent
-     * 建出来的任务，谁来认领、谁来通知，都不成立。
-     */
+        /** 所有子 Agent 都禁的：定时任务。 */
     private static final Set<String> SUBAGENT_ALWAYS_DENIED = Set.of(
             BuiltinToolNames.SCHEDULE_TASK, BuiltinToolNames.LIST_SCHEDULES,
             BuiltinToolNames.CANCEL_SCHEDULE,
@@ -54,12 +48,7 @@ public final class ToolPolicyAssembler {
             // OpenClaw 的规则同一句："派生的子代理从不会收到 progress_card"。
             BuiltinToolNames.TODO);
 
-    /**
-     * {@code leaf} 角色额外禁的：再开一个执行体。
-     *
-     * <p>对位它的 {@code subagents} / {@code sessions_spawn}。叶子节点不该有"再派一个"的能力，
-     * 否则"派活"可以无限套下去，而每一层都要吃一份预算。
-     */
+        /** {@code leaf} 角色额外禁的：再开一个执行体。 */
     private static final Set<String> LEAF_DENIED = Set.of("Task");
 
     private ToolPolicyAssembler() {
@@ -197,14 +186,7 @@ public final class ToolPolicyAssembler {
         return wildcard == null ? null : layer("sender:*", wildcard);
     }
 
-    /**
-     * 子 Agent 那一层：内建角色清单 + 配置的收窄。
-     *
-     * <p><b>显式 {@code allow} 能压过内建清单</b>：写了 {@code subagents.allow: [Task]} 的部署，
-     * 就该拿到 {@code Task}，即使它的角色是 {@code leaf}。这条是照它的
-     * {@code mergeConfiguredSubagentAllow}——那条规则的存在理由是"配置比角色的默认更懂这个部署"。
-     * 做成硬拒的话，某些部署永远配不出想要的多层委派，而它们会以为是配置写错了。
-     */
+        /** 子 Agent 那一层：内建角色清单 + 配置的收窄。 */
     private static ToolPolicyLayer subagentLayer(ToolsProperties rules, ToolPolicyContext ctx) {
         String role = ctx.subagentRole();
         if (role == null || role.isBlank()) {

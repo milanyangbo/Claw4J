@@ -265,16 +265,7 @@ public final class ModelRouter implements ChatModel {
         return chain.getFirst().model().getOptions();
     }
 
-    /**
-     * 把 Prompt 上的参数换成"这一家认识的类型"。
-     *
-     * <p>必须换：{@code ChatOptions} 的每家实现互不兼容，厂商的 ChatModel 会直接强转成自己那一型。
-     * 主是通义、备是 DeepSeek 时，降级会把一种 options 递给另一种模型，当场 {@code ClassCastException}。
-     *
-     * @param prompt    调用方给的 Prompt
-     * @param candidate 这一次要用的候选
-     * @return 选项类型与该候选匹配的 Prompt
-     */
+        /** 把 Prompt 上的参数换成"这一家认识的类型"。 */
     private static Prompt optionsFor(Prompt prompt, Candidate candidate) {
         ChatOptions own = candidate.model().getOptions();
         ChatOptions incoming = prompt.getOptions();
@@ -297,12 +288,7 @@ public final class ModelRouter implements ChatModel {
         return new Prompt(prompt.getInstructions(), builder.build());
     }
 
-    /**
-     * 工具回调与工具上下文必须跟着一起搬：漏掉它的表现不是报错，是降级后模型说"我无法访问数据库"。
-     *
-     * @param builder  这一家的选项 Builder
-     * @param incoming 调用方给的选项
-     */
+        /** 工具回调与工具上下文必须跟着一起搬：漏掉它的表现不是报错，是降级后模型说"我无法访问数据库"。 */
     private static void copyTools(ChatOptions.Builder<?> builder, ChatOptions incoming) {
         if (!(builder instanceof ToolCallingChatOptions.Builder<?> target)
                 || !(incoming instanceof ToolCallingChatOptions source)) {

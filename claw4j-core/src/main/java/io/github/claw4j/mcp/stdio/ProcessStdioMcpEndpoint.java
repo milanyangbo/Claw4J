@@ -18,38 +18,22 @@ import java.util.Optional;
 /**
  * 一个真的跨 OS 进程的 MCP 端点：起一个子进程，用它的 stdin/stdout 说 MCP 协议。
  *
- * <p>与测试源码里的进程内替身（{@code InProcessStdioMcpServer}）区别只有 server 在哪：
- * 那边是同一个 JVM 里的对象，这边是另一个进程——{@code gh}、{@code himalaya} 这类 CLI，
- * {@code claw4j-example-mcp-server} 那个 Java 版，或者任何语言写的 server。两者对上是同一个
- * 接缝 {@link McpServerEndpoint#openTransport()}，连接生命周期代码一行都不用改。
+ * <p>与测试里的进程内替身区别只有 server 在哪：这边可以是 {@code gh}、{@code himalaya} 这类 CLI，
+ * 也可以是任何语言写的 server。两者对上是同一个接缝 {@link McpServerEndpoint#openTransport()}，
+ * 连接生命周期代码一行都不用改。
  *
  * <p>命令是结构化的，不是拼出来的：{@code command} 与 {@code args} 分别给出，交给 SDK 的
- * {@link StdioClientTransport}（内部用 {@code ProcessBuilder} 起进程），不经任何命令解释器。
- * ADR-0002 挡的是"Java 侧构造一条命令行交给解释器去解释"，1.x 就是这么做的
- * （把参数原样拼进 argv 末尾，源码在 {@code v1.x-legacy} tag 上）；这里只给出一个 argv 数组，
- * 谁都不解释它。
+ * {@link StdioClientTransport}（内部用 {@code ProcessBuilder}），不经任何命令解释器。模型的输出也
+ * 进不了这条命令行：工具入参走 MCP 的 JSON-RPC 帧，由 SDK 写进 stdin。
  *
- * <p>模型的输出进不了这条命令行：工具入参走 MCP 的 JSON-RPC 帧，由 SDK 序列化后写进 stdin，
- * 永远不会成为 argv 的一部分。
+ * <p>{@code env} / {@code inherit-env} 声明的变量一定在，父进程的其余变量也仍然在——SDK 用
+ * {@code new ProcessBuilder()} 起进程再把这份表 {@code putAll} 上去，它没有清空父环境
+ * （{@code mcp-core 2.1.0} {@code StdioClientTransport.java:145-148}）。<b>所以这里不承诺隔离</b>。
+ * 真要隔离，得继承它覆盖 {@code getProcessBuilder()} 里 {@code environment().clear()}，而那会触碰
+ * {@code ToolsBoundaryTest} 的红线（起进程只经 {@code LocalProcessRunner}），加第二个例外要一次裁决。
  *
- * <p>环境变量：<b>显式声明的那些一定在，父进程的其余变量也仍然在</b>。
- * 前者是 {@code env} / {@code inherit-env} 给的；后者是因为 SDK 的 {@link StdioClientTransport}
- * 用 {@code new ProcessBuilder()} 起进程，再把这份表 {@code putAll} 上去——它没有清空父环境
- * （{@code mcp-core 2.1.0} {@code StdioClientTransport.java:145-148}）。所以"给了什么看得见"
- * 这句话只对前者成立，<b>这里不承诺隔离</b>。
- *
- * <p>真要隔离，得继承 {@code StdioClientTransport} 覆盖 {@code getProcessBuilder()} 里
- * {@code environment().clear()}（八行，同仓 {@code capability/process/LocalProcessRunner.java:72-75}
- * 就是这么写对的）。没做，是因为它会触碰 {@code ToolsBoundaryTest} 的
- * "起进程只经 {@code LocalProcessRunner}" 那条红线——加第二个例外要一次裁决（票 03 挂着）。
- * 别在这里写"子进程拿不到应用进程的环境"：
- * 那句承诺曾经是假的，是本仓最忌讳的那种偏差。
- *
- * <p>凭据是句柄，真值在起进程那一刻才换出来（P08）：{@link #openTransport()} 是"给子进程的
- * 环境"这条路的唯一出口，之后真值进入子进程，这个对象里仍然只有名字。
- *
- * <p>每次 {@link #openTransport()} 起一个新进程，于是会话丢失后的重新初始化拿到的是一条
- * 干净的连接（{@code McpConnection} 会关掉旧的再要一条新的）。
+ * <p>凭据是句柄，真值在起进程那一刻才换出来，之后这个对象里仍然只有名字。每次
+ * {@link #openTransport()} 起一个新进程，会话丢失后的重新初始化拿到的是一条干净的连接。
  */
 public final class ProcessStdioMcpEndpoint {
 

@@ -18,41 +18,27 @@ import java.util.Objects;
 /**
  * 给向量模型套一层"单请求最多 10 条 input"的闸。
  *
- * <p>为什么闸在这里而不是在各个调用方：单请求上限是<b>模型的性质</b>，不是调用方的性质。
- * 通义 {@code text-embedding-v3} 一次只收 10 条，而我们这边每一个"我要一批向量"的调用方都
- * 不知道这件事——向量库入库时会把一份文档的全部块一次交出去，切块器会把一篇的全部句子组
- * 一次交出去。任何一处忘了分批，症状都是 {@code 400 batch size is invalid}：轻则整篇文档
- * 退化成降级切块，重则索引启动就失败。这个上限只写在这一个地方，调用方照常按"一次要一批"写。
+ * <p>闸在这里而不是在各个调用方：单请求上限是模型的性质，不是调用方的性质。通义
+ * {@code text-embedding-v3} 一次只收 10 条，而每个"我要一批向量"的调用方都不知道这件事——向量库入库
+ * 时把一份文档的全部块一次交出去，切块器把一篇的全部句子组一次交出去。任何一处忘了分批，症状都是
+ * {@code 400 batch size is invalid}：轻则整篇文档退化成降级切块，重则索引启动就失败。
  *
- * <p>这不是假设。第一版把分批写在切块器里，跑评测就撞上了第二个调用点
- * （{@code PgVectorStore.add} 一次交 11 块）；第二版把闸放在 {@code embed(List)} 上，同一次
- * 评测又撞了第三次——{@link EmbeddingModel#embed(List, org.springframework.ai.embedding.EmbeddingOptions,
- * org.springframework.ai.embedding.BatchingStrategy)} 这条默认实现是直接 {@code call(request)} 的，
- * 根本不经过 {@code embed(List)}。所以闸落在 {@link #call}：Spring AI 里所有批量入口
- * （{@code embed(List)}、{@code embedForResponse}、三参 {@code embed}）最后都汇到这里。
+ * <p>闸落在 {@link #call}：Spring AI 里所有批量入口（{@code embed(List)}、{@code embedForResponse}、
+ * 三参 {@code embed}）最后都汇到这里，而那条默认实现会直接 {@code call(request)}，不经过
+ * {@code embed(List)}。
  *
- * <p>跨批合并的口径：
- * <ul>
- *   <li>{@code index} 重新编成全局序号——它是"这条请求里的第几条"，跨批沿用会让下游按 index 放置时错位；</li>
- *   <li>用量按批相加（输入 token 相加，输出恒 0，向量请求没有输出 token），
- *       每批自己的 observation 仍由真模型上报，不会因为合并而丢；</li>
- *   <li>{@code nativeUsage} 不保留：它是单条请求的原生结构，拼起来只会得到一份假的。</li>
- * </ul>
+ * <p>跨批合并：{@code index} 重编成全局序号，跨批沿用会让下游按 index 放置时错位；用量按批相加（向量
+ * 请求没有输出 token），每批自己的 observation 仍由真模型上报；{@code nativeUsage} 不保留，它是单条
+ * 请求的原生结构，拼起来只会得到一份假的。
  *
- * <p>失败语义：一批失败就把异常抛给调用方，不吞、不重试。调用方各有各的降级
- * （切块器退成只按转折词，索引则让启动失败并说清哪份文档），在这里重试只会把一次抖动
- * 拖成启动变慢。
+ * <p>一批失败就把异常抛给调用方，不吞、不重试：调用方各有各的降级，在这里重试只会把一次抖动拖成启动
+ * 变慢。
  */
 public class BatchingEmbeddingModel implements EmbeddingModel {
 
     private static final Logger log = LoggerFactory.getLogger(BatchingEmbeddingModel.class);
 
-    /**
-     * 单请求最多几条 input：通义 {@code text-embedding-v3} 的接口上限。
-     *
-     * <p>写成常量而不是配置键：换一家上限更大的模型，多分几批只是多发几次请求，不坏；
-     * 而多一个配置就多一处要维护的默认值，还得有人记得它跟模型名一起改。
-     */
+        /** 单请求最多几条 input：通义 {@code text-embedding-v3} 的接口上限。 */
     private static final int MAX_INPUTS_PER_REQUEST = 10;
 
     private final EmbeddingModel delegate;

@@ -34,12 +34,7 @@ public class JdbcExecAllowlist {
     /** 这一档的取值与迁移里那张表的注释一致：目前只有 {@code allow-always}。 */
     static final String SOURCE_ALLOW_ALWAYS = "allow-always";
 
-    /**
-     * 每一段的 pattern 是不是都落过一条。
-     *
-     * <p>只认没有 {@code arg_pattern} 的条目：带了参数约束的条目（现在还没有）表达的是更窄的
-     * 一件事，拿它放行整段等于把约束当不存在。
-     */
+        /** 每一段的 pattern 是不是都落过一条。 */
     private static final String HAS_SQL =
             "select exists(select 1 from claw4j_run.exec_allowlist"
                     + " where pattern = ? and coalesce(arg_pattern, '') = '')";

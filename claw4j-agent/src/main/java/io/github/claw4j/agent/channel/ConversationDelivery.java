@@ -118,15 +118,7 @@ public class ConversationDelivery {
         }
     }
 
-    /**
-     * 记一条「这条出站消息投递结束」。
-     *
-     * @param target 送到哪里；为 null 时（没有来处）不记
-     * @param outcome 结果
-     * @param reasonCode 原因码，没有时为 null
-     * @param failureStage 失败发生在哪一段，没有失败时为 null
-     * @param durationMs 从开始投递算起的毫秒数
-     */
+        /** 记一条「这条出站消息投递结束」。 */
     private void auditOutbound(DeliveryTarget target, MessageOutcome outcome, String reasonCode,
                                String failureStage, long durationMs) {
         if (target == null) {

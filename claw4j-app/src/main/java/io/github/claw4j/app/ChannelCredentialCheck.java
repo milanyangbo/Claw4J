@@ -79,15 +79,7 @@ class ChannelCredentialCheck implements InitializingBean {
         throw new IllegalStateException(message.toString());
     }
 
-    /**
-     * 半配才记：全空是「这个通道没开」，填全了装配条件成立。
-     *
-     * @param into     收集结果
-     * @param channel  通道名（与配置项前缀同名）
-     * @param enabled  通道开关
-     * @param missing  缺的短键名
-     * @param allKeys  这个通道的必填项
-     */
+        /** 半配才记：全空是「这个通道没开」，填全了装配条件成立。 */
     private static void collect(Map<String, List<String>> into, String channel, boolean enabled,
                                 List<String> missing, List<String> allKeys) {
         if (enabled && !missing.isEmpty() && missing.size() < allKeys.size()) {

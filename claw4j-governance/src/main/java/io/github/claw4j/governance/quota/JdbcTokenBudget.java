@@ -42,16 +42,7 @@ public final class JdbcTokenBudget implements TokenBudget {
 
     private static final Logger log = LoggerFactory.getLogger(JdbcTokenBudget.class);
 
-    /**
-     * 累加一句，同时处理"跨窗口"。
-     *
-     * <p>三处 {@code case} 判的是同一件事：行上的窗口起点与这一笔算出的起点谁新。
-     * 新的（行更旧）就整行重置，相等或行更新就累加——把重置写进 upsert 而不是先读后写，
-     * 是因为后者在并发下会用旧值覆盖新值，额度会凭空变多。
-     *
-     * <p>写回自己时带全限定名 {@code claw4j_run.agent_usage_window}：不带的话
-     * {@code tokens_used = tokens_used + ...} 的左值会被当成常量列。
-     */
+        /** 累加一句，同时处理"跨窗口"。 */
     private static final String CHARGE = """
             insert into claw4j_run.agent_usage_window (principal, window_started_at, tokens_used)
             values (?, ?, ?)
@@ -66,10 +57,7 @@ public final class JdbcTokenBudget implements TokenBudget {
                        else excluded.window_started_at end,
                    updated_at = now()""";
 
-    /**
-     * 这一窗口用了多少。行比窗口旧就算 0——"过期"这件事不在写的时候定格，
-     * 否则改了 at-hour 或时区之后旧行永远醒不过来（ADR-0026 的教训）。
-     */
+        /** 这一窗口用了多少。行比窗口旧就算 0——"过期"这件事不在写的时候定格， 否则改了 at-hour 或时区之后旧行永远醒不过来（ADR-0026 的教训）。 */
     private static final String SPENT = """
             select case when window_started_at >= ? then tokens_used else 0 end
               from claw4j_run.agent_usage_window
@@ -155,15 +143,7 @@ public final class JdbcTokenBudget implements TokenBudget {
         return boundary.atZone(properties.zone()).toInstant();
     }
 
-    /**
-     * 同一个起点的 JDBC 参数形式。
-     *
-     * <p>用 {@code OffsetDateTime} 而不是 {@code java.sql.Timestamp}：后者绑上去是 {@code timestamp}
-     * （不带时区），与列上的 {@code timestamptz} 比较时会按连接的会话时区隐式转换，而那取决于服务端
-     * 配置——同一个值在两台机器上会算出不同的边界。
-     *
-     * @return 带 UTC 偏移的起点
-     */
+        /** 同一个起点的 JDBC 参数形式。 */
     private OffsetDateTime windowStartForJdbc() {
         return OffsetDateTime.ofInstant(windowStart(), ZoneOffset.UTC);
     }

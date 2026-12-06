@@ -50,13 +50,8 @@ public class AskUserAutoConfiguration {
     /**
      * 进程内的登记表。
      *
-     * <p>没有推送面的通道（HTTP）也能用：它的客户端在请求挂着的时候来轮询，所以这里不按
-     * "有没有 OutboundDelivery"一刀切，判断在登记表里。
-     *
-     * @param deliveries 各通道的推送实现
-     * @param properties 等待时长
-     * @param registry 指标注册表，可能不存在
-     * @return 登记表
+     * <p>有推送面的通道（HTTP）也能用：它的客户端在请求挂着的时候来轮询，
+     * 所以这里不按 "有没有 OutboundDelivery"一刀切，判断在登记表里。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -70,12 +65,8 @@ public class AskUserAutoConfiguration {
     /**
      * 工具本身。
      *
-     * <p>带上会话事件流：有它页面才知道"有题待答"，不然只能定时来问（`question.pending`）。
+     * <p>上会话事件流：有它页面才知道"有题待答"，不然只能定时来问（`question.pending`）。
      * 通道那边没有这条流时（headless、定时任务、只跑接口的部署）传 null，提问照旧。
-     *
-     * @param gate 登记表
-     * @param events 会话事件流，可能不存在
-     * @return 名为 {@link #TOOL_NAME} 的工具回调
      */
     @Bean
     @ConditionalOnProperty(prefix = "claw4j.tools.ask", name = "enabled", matchIfMissing = true)
@@ -90,10 +81,8 @@ public class AskUserAutoConfiguration {
     /**
      * 画像：全部（{@link ToolTier#all()}）。
      *
-     * <p>提问不碰文件、不碰表、不出网，只决定这一轮要不要停一下。任何画像里少掉它都是一个坏的
-     * 部署：模型想确认一件事却问不出来，只能猜，而猜错比停下来问一句贵得多。
-     *
-     * @return 这一层的画像登记表
+     * <p>问不碰文件、不碰表、不出网，只决定这一轮要不要停一下。任何画像里少掉它都是一个坏的部署：
+     * 模型想确认一件事却问不出来，只能猜，而猜错比停下来问一句贵得多。
      */
     @Bean
     public ToolTierRegistry askUserTierRegistry() {

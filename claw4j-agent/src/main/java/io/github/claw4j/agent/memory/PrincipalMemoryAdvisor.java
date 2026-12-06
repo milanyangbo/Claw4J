@@ -27,45 +27,27 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
- * 长期记忆：把库的 {@link AutoMemoryToolsAdvisor} 按人分发，并把记忆索引**直接注入**提示词。
+ * 长期记忆：把库的 {@link AutoMemoryToolsAdvisor} 按人分发，并把记忆索引直接注入提示词。
  *
- * <p>库那一份把"记什么、什么时候记"全交给模型，工具（{@code MemoryView} / {@code MemoryCreate} /
- * …）与那段记忆系统提示都是它的；它缺的只有一件事——<b>记忆根目录是构建期一个固定字符串</b>，
- * 而本仓的每一次请求都带着身份（{@link ContextKeys#PRINCIPAL}），多用户共用一个目录的后果是
- * 甲的偏好出现在乙的提示词里。所以这里按 {@code userId} 取一份为那个人建好的 advisor 实例。
+ * <p>库那一份把"记什么、什么时候记"全交给模型，缺的只有一件：记忆根目录是构建期一个固定字符串，
+ * 而本仓每一次请求都带着身份。多用户共用一个目录的后果是甲的偏好出现在乙的提示词里，所以这里按
+ * {@code userId} 取一份为那个人建好的 advisor 实例。
  *
- * <p><b>为什么不自己写那 6 个工具</b>：{@code AGENTS.md}「先找现成的」。库的工具带路径逃逸校验
- * （{@code resolveSafePath} 里 {@code normalize} + {@code startsWith}）、两段式写入提示
- * （建文件 + 往索引里加一行）、按 {@code type} 分类的 front matter 约定；重写一遍只是把这些
- * 再踩一遍，而且会漂。
+ * <p>不自己写那 6 个工具：库的工具有路径逃逸校验、两段式写入与 front matter 约定，重写一遍只是把
+ * 这些坑再踩一次，而且会漂。
  *
- * <p><b>但"读索引"不该是一次工具调用</b>（票 32）。库的设计是让模型先调 {@code MemoryView} 读
- * {@code MEMORY.md}，于是每个会话的第一个动作都是这次调用——白花一轮往返，还多一个失败点。
- * OpenClaw 的做法相反：{@code MEMORY.md} 在会话开始时<b>直接注入</b>，只有"可能用不上的"
- * 历史日志才靠检索（{@code docs.openclaw.ai/zh-CN/concepts/memory}）。这里照它：
+ * <p>读索引不该是一次工具调用：库的设计是让模型先调 {@code MemoryView} 读 {@code MEMORY.md}，于是
+ * 每个会话的第一个动作都是白花一轮往返。照 OpenClaw 把索引直接注入，只有"可能用不上的"历史日志才
+ * 靠检索。截断到 {@link #MAX_INDEX_CHARS} 字符，末尾注明全文用 {@code MemoryView} 读。
  *
- * <ul>
- *   <li>用 {@code AutoMemoryToolsAdvisor.Builder#memorySystemPrompt(Resource)} 换掉提示词，
- *       改成"索引在下面、写用这几个工具"，不再要求先调 {@code MemoryView}；</li>
- *   <li>{@code before()} 转发之后，把 {@code MEMORY.md} 的内容追加到系统提示尾部；</li>
- *   <li>6 个工具仍然保留——{@code MEMORY.md} 之外的文件要靠它们翻，写也全靠它们。</li>
- * </ul>
+ * <p>注入的工具要登记：对比转发前后的工具名集合，差集写进 {@link ContextKeys#INJECTED_TOOLS}，
+ * 不硬编码名字，库升级换名也不会静默失效。
  *
- * <p><b>截断</b>：索引超过 {@link #MAX_INDEX_CHARS} 字符就只注入前面一段，并在末尾注明"已截断，
- * 全文用 {@code MemoryView} 读"。与 OpenClaw 一致——磁盘上的文件永远是完整的，截的只是注入的那份；
- * 这也顺带说明为什么工具不能删。
+ * <p>没有身份就不注入，也不 fallback 到公共目录或临时目录：记忆是跨会话的持久状态，写错地方的代价
+ * 比"这一轮没有记忆"大得多——失败姿势必须是"什么都没发生"。
  *
- * <p><b>注入的工具要登记</b>：披露层每轮整表重建清单，看不见"谁是上游刚递给模型的"。所以这里
- * 对比转发前后的工具名集合，把差集写进 {@link ContextKeys#INJECTED_TOOLS}——不硬编码名字，
- * 库升级换名也不会静默失效。消费方见 {@code DisclosureToolCallingAdvisor#prepare}。
- *
- * <p><b>没有身份就不注入</b>：不 fallback 到公共目录，也不 fallback 到"临时目录"。记忆是
- * 跨会话的持久状态，写错地方的代价比"这一轮没有记忆"大得多——失败姿势必须是"什么都没发生"。
- *
- * <p><b>它不在策略管线里</b>：注入发生在 prompt 层（库的机制就是这样），所以
- * {@code toolsBySender}、沙箱 {@code bundle-mcp}、画像过滤都管不到这 6 个工具。这不是疏忽，
- * 是本票记下的缺口（见 {@code .scratch/m8-agent-quality/issues/A13-long-term-memory.md}）：
- * 要管得住，得先让请求上下文带上"本轮允许的工具名"，再改成求交集，那是改公开契约。
+ * <p>它不在策略管线里：注入发生在 prompt 层，{@code toolsBySender}、沙箱与画像过滤都管不到那 6 个
+ * 工具。要管得住，得先让请求上下文带上"本轮允许的工具名"，再改成求交集。
  */
 public final class PrincipalMemoryAdvisor implements BaseAdvisor {
 
@@ -75,13 +57,7 @@ public final class PrincipalMemoryAdvisor implements BaseAdvisor {
     private static final Resource SYSTEM_PROMPT =
             new ClassPathResource("prompt/MEMORY_SYSTEM_PROMPT.md");
 
-    /**
-     * 注入的索引上限（字符）。
-     *
-     * <p>取 6000 是量级判断不是实测：整理过的索引通常几十行，6000 字符足够放下；再多说明
-     * 该把细节挪到其它文件、只在索引里留摘要。截断的代价只是"要多调一次 {@code MemoryView}"，
-     * 比每轮把几万字塞进提示词小得多。
-     */
+        /** 注入的索引上限（字符）。 */
     private static final int MAX_INDEX_CHARS = 6000;
 
     /** 索引文件名。库的约定，改这里等于改它的提示词。 */
@@ -91,13 +67,7 @@ public final class PrincipalMemoryAdvisor implements BaseAdvisor {
 
     private final Path root;
 
-    /**
-     * 每人一份 advisor 实例。
-     *
-     * <p>缓存而不是每轮新建：库的实例持有 6 个已经装配好的 {@code ToolCallback}，每轮重建等于
-     * 每轮重新反射一遍工具方法。键是原始 {@code userId}（不是目录名），于是"两个 id 安全化后同名"
-     * 也知道它们是两个人。
-     */
+        /** 每人一份 advisor 实例。 */
     private final Map<String, AutoMemoryToolsAdvisor> advisors = new ConcurrentHashMap<>();
 
     /**
@@ -186,15 +156,7 @@ public final class PrincipalMemoryAdvisor implements BaseAdvisor {
         }
     }
 
-    /**
-     * 把这一轮注入的工具名登记进上下文，披露层每轮照着并回清单。
-     *
-     * <p>用"转发前后的差集"而不是硬编码名字：库将来改名、加工具、减工具，这里都不用跟着改；
-     * 硬编码的失效方式是静默的——名字对不上就只是"某一轮工具又没了"，日志上什么都没有。
-     *
-     * @param request 库那份处理完的请求
-     * @param before  转发之前这一轮已有的工具名
-     */
+        /** 把这一轮注入的工具名登记进上下文，披露层每轮照着并回清单。 */
     private void registerInjected(ChatClientRequest request, Set<String> before) {
         if (request.context() == null) {
             return;

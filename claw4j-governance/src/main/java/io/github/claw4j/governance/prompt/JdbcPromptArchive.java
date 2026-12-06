@@ -19,10 +19,7 @@ import java.util.Objects;
  */
 public class JdbcPromptArchive implements PromptArchive {
 
-    /**
-     * 覆盖写。{@code created_at} 也更新：判断"这行多旧"应该看最后一次写入，
-     * 否则一轮跑很久的对话会被当成旧数据提前清掉。
-     */
+        /** 覆盖写。{@code created_at} 也更新：判断"这行多旧"应该看最后一次写入， 否则一轮跑很久的对话会被当成旧数据提前清掉。 */
     private static final String UPSERT =
             "insert into claw4j_run.prompt_archive (execution_id, prompt, prompt_chars) values (?, ?, ?) "
                     + "on conflict (execution_id) do update set prompt = excluded.prompt, "
@@ -32,13 +29,7 @@ public class JdbcPromptArchive implements PromptArchive {
     private static final String PURGE_AGE =
             "delete from claw4j_run.prompt_archive where created_at < now() - (? * interval '1 millisecond')";
 
-    /**
-     * 超过行数上限的删掉：按 {@code created_at} 倒序排名，名次超过上限的就是要删的。
-     *
-     * <p>不用"比第 N 新的那条还旧"那种写法：同一时刻写入的几行会一起被留下，删完仍然超上限，
-     * 下一轮又删不动——`created_at` 默认是 {@code now()}，一轮高并发里撞车的概率并不低。
-     * 排名带 {@code execution_id} 兜底，名次是全序，删到正好剩上限那么多。
-     */
+        /** 超过行数上限的删掉：按 {@code created_at} 倒序排名，名次超过上限的就是要删的。 */
     private static final String PURGE_OVER_LIMIT =
             "delete from claw4j_run.prompt_archive where execution_id in ("
                     + "select execution_id from ("

@@ -55,11 +55,8 @@ public class MemoryAutoConfiguration {
     /**
      * 长期记忆 Advisor：读写记忆那半边。
      *
-     * <p>它进链靠的是"容器里有 {@code Advisor} 类型的 bean"：{@code AgentAutoConfiguration#chatClient}
+     * <p>进链靠的是"容器里有 {@code Advisor} 类型的 bean"：{@code AgentAutoConfiguration#chatClient}
      * 用 {@code ObjectProvider<Advisor>} 按 order 收。所以这里不需要改那条装配，也不该改。
-     *
-     * @param properties 记忆的可调项
-     * @return 按身份分发的记忆 Advisor
      */
     @Bean
     @ConditionalOnMissingBean(PrincipalMemoryAdvisor.class)
@@ -70,14 +67,9 @@ public class MemoryAutoConfiguration {
     /**
      * 记忆整理 Advisor：到点整理那半边。
      *
-     * <p>与上面那份同一个根目录、同一个 order 段：{@code before} 空着，只挂 {@code after}。
-     * 关掉整理（{@code claw4j.advisor.memory.dream=false}）时给库的 {@code manualOnly}——
-     * 也就是这条路上什么都不发生，而不是"我们自己写一个空实现"。
-     *
-     * @param properties 记忆的可调项
-     * @param dreamService 整理服务
-     * @param dreamTaskRepository 整理跑在哪张后台任务表上
-     * @return 按身份分发的整理 Advisor
+     * <p>上面那份同一个根目录、同一个 order 段：{@code before} 空着，只挂 {@code after}。
+     * 关掉整理（{@code claw4j.advisor.memory.dream=false}）
+     * 时给库的 {@code manualOnly}—— 也就是这条路上什么都不发生，而不是"我们自己写一个空实现"。
      */
     @Bean
     @ConditionalOnMissingBean(PrincipalDreamAdvisor.class)
@@ -99,12 +91,9 @@ public class MemoryAutoConfiguration {
     /**
      * 整理服务：库的 {@code AutoDreamService}，跑一次就是"带着记忆工具进那个目录合并与精简"。
      *
-     * <p>它建的 {@code ChatClient} 不挂任何 Advisor：dreamer 是后台的一次独立调用，看不到当前
-     * 对话，也不该被会话记忆、脱敏、语义缓存那几层影响——那些层验的是"跟用户的这一段"，不是
-     * "整理这个人的记忆文件"。
-     *
-     * @param chatModel 主模型
-     * @return 整理服务，所有用户共用一份
+     * <p>建的 {@code ChatClient} 不挂任何 Advisor：dreamer 是后台的一次独立调用，看不到当前对话，
+     * 也不该被会话记忆、脱敏、语义缓存那几层影响——那些层验的是"跟用户的这一段"，
+     * 不是 "整理这个人的记忆文件"。
      */
     @Bean
     @ConditionalOnMissingBean(AutoDreamService.class)
@@ -115,10 +104,8 @@ public class MemoryAutoConfiguration {
     /**
      * 整理用的后台任务表。
      *
-     * <p>单独一张，不与子 Agent 共用：那张只在配了 {@code claw4j.subagents.directory} 时才有，
+     * <p>独一张，不与子 Agent 共用：那张只在配了 {@code claw4j.subagents.directory} 时才有，
      * 而记忆整理跟子 Agent 没关系。线程池由它自己持有，容器关闭时关掉。
-     *
-     * @return 后台任务表
      */
     @Bean(destroyMethod = "shutdown")
     @ConditionalOnMissingBean(name = "dreamTaskRepository")

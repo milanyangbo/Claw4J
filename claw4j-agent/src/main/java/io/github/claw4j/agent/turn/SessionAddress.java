@@ -18,12 +18,7 @@ import io.github.claw4j.domain.port.InboundMessage;
  */
 final class SessionAddress {
 
-    /**
-     * 键的分段规则。可以为 null：没装配会话层时退回两侧默认值。
-     *
-     * <p>不存 {@code SessionService}：这里只算字符串，不碰存储。会话什么时候建、历史怎么读，
-     * 都是 advisor 与调用方的事。
-     */
+        /** 键的分段规则。可以为 null：没装配会话层时退回两侧默认值。 */
     private final SessionScopeProperties scopes;
 
     /**

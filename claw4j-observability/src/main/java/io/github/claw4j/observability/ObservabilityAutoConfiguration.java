@@ -52,32 +52,25 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
- * trace 导出的装配（P14）：默认一件都不装，配了 {@code claw4j.observability.enabled=true} 才进来，
- * 进来之后还要看端点配没配。
+ * trace 导出的装配：默认一件都不装，配了 {@code claw4j.observability.enabled=true} 才进来，进来之后
+ * 还要看端点配没配。
  *
- * <p>这一层只剩两件事：建一个走 OTLP 的 provider，和把 Micrometer 的 observation 接到它上面。
- * span 本身由 Spring AI 的 observation 产出——ChatClient、每个 advisor、ChatModel、EmbeddingModel、
- * VectorStore、Tool 各一条，**不再手写埋点**（原先的 {@code SpanTracer} 与
- * {@code execution} / {@code model.turn} / {@code tool.*} 三类 span 已删除）。
+ * <p>这一层只有两件事：建一个走 OTLP 的 provider，把 Micrometer 的 observation 接到它上面。span 本身
+ * 由 Spring AI 的 observation 产出——ChatClient、每个 advisor、ChatModel、EmbeddingModel、VectorStore、
+ * Tool 各一条，不再手写埋点。
  *
- * <p>桥接用 {@code micrometer-tracing-bridge-otel} 的 {@link DefaultTracingObservationHandler}：
- * 它认 Micrometer 的 {@code Tracer}，{@link OtelTracer} 把那个 Tracer 接到 OTel 上。版本是钉死的——
- * bridge 1.5.6 要 otel 1.49，两个都锁在根 pom 里，换一个就得一起换。
+ * <p>桥接用 {@code micrometer-tracing-bridge-otel} 的 {@link DefaultTracingObservationHandler}：它认
+ * Micrometer 的 {@code Tracer}，{@link OtelTracer} 把那个 Tracer 接到 OTel 上。版本钉死——bridge
+ * 1.5.6 要 otel 1.49，两个都锁在根 pom 里，换一个就得一起换。
  *
- * <p>三个 bean 的边界：
- * <ul>
- *   <li>{@link SdkTracerProvider} 只在**至少一个出口配好**时存在（通用 OTLP、Langfuse、控制台，
- *       配了哪个用哪个）。它是「导不导」唯一可断言的东西。控制台那个默认开，所以观测一开就有 span，
- *       只是没有远端收。</li>
- *   <li>{@code observationInstrumentation} 是个 {@link BeanPostProcessor}：**注册表一被创建就装上
- *       handler**。早先挂在 {@code SmartInitializingSingleton} 上，代价是启动期那些 span 抓不到
- *       （MCP 握手在 bean 构造里发生，早于「全部单例建完」）；晚于注册表创建又会写进一个随后被替换的
- *       对象——BPP 这个位置两头都对。</li>
- *   <li>{@link FlushOnShutdown} 退出时先 flush 再 close，见它的注释。</li>
- * </ul>
+ * <p>三个 bean 的边界：{@link SdkTracerProvider} 只在至少一个出口配好时存在，它是「导不导」唯一可
+ * 断言的东西（控制台那个默认开，所以观测一开就有 span）；{@code observationInstrumentation} 是个
+ * {@link BeanPostProcessor}，注册表一被创建就装上 handler——挂更晚会漏掉启动期的 span（MCP 握手在
+ * bean 构造里发生），挂更早会写进一个随后被替换的对象；{@link FlushOnShutdown} 退出时先 flush 再
+ * close。
  *
  * <p>关着的时候一个 bean 都不建：关掉是绝大多数部署的默认，而一个空转的 provider 会带起一个 batch
- * 线程与一个连接池——省电开关不该只是少发几条数据。
+ * 线程与一个连接池。
  */
 @AutoConfiguration
 @ConditionalOnProperty(value = "claw4j.observability.enabled", havingValue = "true")
@@ -105,22 +98,10 @@ public class ObservabilityAutoConfiguration {
     /**
      * 真的往外导的那一半。一个出口都没配时这个 bean 不存在。
      *
-     * <p><b>两个出口是并列的</b>：{@code endpoint} 配了就往通用 OTLP（Jaeger / Collector）送一份，
-     * {@code langfuse} 配齐了就往 Langfuse 再送一份。配哪个用哪个，都配就都送——各挂一个
-     * {@link BatchSpanProcessor}，两条队列互不相干，一条的后端挂了另一条照常发。
-     *
-     * <p>{@code destroyMethod = ""} 是刻意的：生命周期交给 {@link FlushOnShutdown}，由它保证先 flush
-     * 再 close。让 Spring 按推断关掉 provider 的话，关闭顺序取决于 bean 的销毁次序，而「没来得及吐完」
-     * 的表现是退出前那几条 span 不见了——恰好是出事时最想看的那几条。
-     *
-     * <p>采样用 {@code ParentBased(TraceIdRatioBased)}：裸的 ratio 在有父 span 的情况下仍可能把子 span
-     * 丢掉，表现是 trace 里有 chat_client、没有 advisor，而这种缺口看起来像链路断了。
-     *
-     * <p>走 HTTP 不走 gRPC：{@code exporter-otlp} 的运行时依赖只带 {@code exporter-sender-okhttp}，
-     * gRPC 那一条编译得过、启动时找不到 sender。
-     *
-     * @param properties 观测配置
-     * @return 配好采样、batch 与各出口 exporter 的 provider
+     * <p>b>两个出口是并列的</b>：{@code endpoint} 配了就往通用 OTLP（Jaeger / Collector）送一份，
+     * {@code langfuse} 配齐了就往 Langfuse 再送一份。配哪个用哪个，
+     * 都配就都送——各挂一个 {@link BatchSpanProcessor}，两条队列互不相干，
+     * 一条的后端挂了另一条照常发。
      */
     @Bean(destroyMethod = "")
     @Conditional(SinkConfiguredCondition.class)
@@ -163,15 +144,8 @@ public class ObservabilityAutoConfiguration {
      * langfuse-lite 是 501、Langfuse 官方只收 traces，默认往那儿发等于每个部署白开一条队列，
      * 而队列满时的丢包日志看起来像「观测出问题了」。
      *
-     * <p>与 {@link #sdkTracerProvider} 用同一个 resource：同一次运行里，`service.name` 在 trace
-     * 与事件上必须是同一个值，否则后端按服务名聚合时会把它们算成两个服务。
-     *
-     * <p>出口外面包一层 {@link ExportHealthLogRecordExporter}（票 19），与 span 那两个出口同形：
-     * 没有它，事件全丢与「这一小时没事件」在看板上是同一件事。
-     *
-     * @param properties 观测配置（取 logs 地址、超时、队列上限）
-     * @param meters     指标注册表，可为空（那时整层直通）
-     * @return 带 OTLP 批量出口的 logger provider
+     * <p>{@link #sdkTracerProvider} 用同一个 resource：同一次运行里，
+     * `service.name` 在 trace 与事件上必须是同一个值，否则后端按服务名聚合时会把它们算成两个服务。
      */
     @Bean(destroyMethod = "")
     @Conditional(LogsConfiguredCondition.class)
@@ -195,20 +169,9 @@ public class ObservabilityAutoConfiguration {
      * 质量评估。三个协作者都是可选的：判分模型（{@code utility} 角色）、异步执行器、分数去处。
      * 缺哪个就少一个能力，不启动失败——它是可观测性的旁路，不该成为起不来的原因。
      *
-     * <p>分数去处在这里手工攒而不是靠容器收集：两个出口各有自己的配置条件（Langfuse 要 key 齐、
+     * <p>数去处在这里手工攒而不是靠容器收集：两个出口各有自己的配置条件（Langfuse 要 key 齐、
      * 事件要 logs 地址），写成 {@code List<QualityScoreSink>} 注入就得再写两个 Condition 类，
      * 而这里两行 if 更直白，也不会多出「条件成立但 bean 不存在」的第二种失败方式。
-     *
-     * @param properties     观测配置（质量开关、Langfuse 出口、logs 出口）
-     * @param loggerProvider 事件的 provider，没配 logs 出口时不存在
-     * @param executor       Boot 的 applicationTaskExecutor，可为空。
-     *                       按<b>名字</b>取而不是按类型：容器里 `applicationTaskExecutor` 与
-     *                       `taskScheduler` 都实现 {@code TaskExecutor}，按类型取会以
-     *                       "required a single bean, but 2 were found" 直接启动失败——
-     *                       质量评估默认打开之后才暴露出来（关着时这个 bean 不创建）
-     * @param roles          按角色取模型，可为空
-     * @param meters         指标注册表，可为空
-     * @return 评估器
      */
     @Bean
     public QualityEvaluation qualityEvaluation(ObservabilityProperties properties,
@@ -254,19 +217,12 @@ public class ObservabilityAutoConfiguration {
     /**
      * 把 Micrometer 的 observation 接到 OTel 上：ChatClient、每个 advisor、ChatModel、工具各一条。
      *
-     * <p><b>为什么是 BeanPostProcessor</b>：注册表（{@code ObservationRegistry}）由 Boot 建，任何拿它的
-     * 组件都可能在构造期就用它——MCP 的启动握手就是典型，那条 {@code mcp connect} 发生在
-     * {@code McpToolProvider} 的构造函数里。挂在 {@code SmartInitializingSingleton} 上等于等全部单例建完，
-     * 那时握手早就跑完了，span 一条都不剩。BPP 在注册表被创建的那一刻进场，之后拿到的都是同一份已装好
-     * handler 的对象——两头都不漏。
-     *
-     * <p>三个 handler 的顺序有意义：官方那个在 {@code onStart} 建 span、{@code onScopeOpened} 把它设为
-     * 当前，后面的内容 handler 与 MDC handler 才有东西可写；{@code onStop} 逆序，所以内容在 span 结束前
-     * 落完。
-     *
-     * <p>provider 不存在（{@code enabled=true} 但没配端点）时只记一条 WARN 就走：那时没有任何东西可导。
-     *
-     * @return 装 handler 的 BPP
+     * <p>b>为什么是 BeanPostProcessor</b>：注册表（{@code ObservationRegistry}）由 Boot 建，
+     * 任何拿它的组件都可能在构造期就用它——MCP 的启动握手就是典型，
+     * 那条 {@code mcp connect} 发生在 {@code McpToolProvider} 的构造函数里。
+     * 挂在 {@code SmartInitializingSingleton} 上等于等全部单例建完， 那时握手早就跑完了，
+     * span 一条都不剩。BPP 在注册表被创建的那一刻进场，之后拿到的都是同一份已装好 handler 的对象——两
+     * 头都不漏。
      */
     @Bean
     public static BeanPostProcessor observationInstrumentation() {
@@ -296,14 +252,7 @@ public class ObservabilityAutoConfiguration {
             return bean;
         }
 
-        /**
-         * 装上三个 handler。
-         *
-         * <p>先看 bean 定义在不在再取：端点没配时 {@code sdkTracerProvider} 的条件不成立，直接
-         * {@code getBean} 会抛，而 {@code containsBean} 问的是「有没有这条定义」，不会去实例化。
-         *
-         * @param registry 刚建好的注册表
-         */
+                /** 装上三个 handler。 */
         private void install(ObservationRegistry registry) {
             ObservabilityProperties properties = beanFactory.getBean(ObservabilityProperties.class);
             if (!beanFactory.containsBean("sdkTracerProvider")) {
@@ -350,13 +299,7 @@ public class ObservabilityAutoConfiguration {
                     properties.langfuse().exporting() ? "开" : "关");
         }
 
-        /**
-         * 这一趟有几个出口、分别是谁。只给数量没用——「配了 Langfuse 却只看到 1 个出口」是配置没生效
-         * 最直接的证据。
-         *
-         * @param properties 观测配置
-         * @return 出口的名字，逗号分隔
-         */
+                /** 这一趟有几个出口、分别是谁。只给数量没用——「配了 Langfuse 却只看到 1 个出口」是配置没生效 最直接的证据。 */
         private static String sinks(ObservabilityProperties properties) {
             StringBuilder sinks = new StringBuilder();
             if (properties.consoleExporting()) {
@@ -372,16 +315,7 @@ public class ObservabilityAutoConfiguration {
         }
     }
 
-    /**
-     * resource 上挂哪几样。
-     *
-     * <p>{@code service.name} 必给；{@code service.version} 没配就取本包的实现版本（打成 jar 才有值，
-     * 开发期跑 classes 时是 null，那就写 {@code dev}）；{@code deployment.environment.name} 没配就不写——
-     * 空串写上去等于告诉后端「这个环境叫空」，比没有更糟。
-     *
-     * @param properties 观测配置
-     * @return resource 属性
-     */
+        /** resource 上挂哪几样。 */
     private static Attributes resourceAttributes(ObservabilityProperties properties) {
         AttributesBuilder builder = Attributes.builder()
                 .put(SERVICE_NAME, properties.serviceName());
@@ -399,18 +333,9 @@ public class ObservabilityAutoConfiguration {
      * reactor 链上的上下文传播（ADR-0044）：用官方的 {@code opentelemetry-reactor-3.1}，
      * 一行 {@code registerOnEachOperator()}，不自己装配 accessor。
      *
-     * <p><b>为什么需要它</b>：票 11 只做到「进线程池时设一次当前 span」，链上再跨一次线程
-     * （{@code publishOn} / {@code subscribeOn} / {@code flatMap}）就断。官方库接管的是 Reactor 的
-     * {@code onEachOperator}，之后新建的 span 自动挂回发起方那条 trace。
-     *
-     * <p><b>为什么是独立 bean 而不是塞进 BPP</b>：它注册的是**全局 hook**（对所有 reactor 链生效），
-     * 必须与容器同生共死——bean 的生命周期正好表达这一点，{@code close()} 里 {@code resetOnEachOperator()}
-     * 保证容器关掉后不会把 hook 留给同一 JVM 里的其他东西。
-     *
-     * <p>只在**至少一个出口配好**时装：没有 provider 就没有 span，传播也就没有对象。
-     * 不跟 {@code claw4j.observability.enabled} 单独走，是因为「开了观测但没配端点」时这一层是空转。
-     *
-     * @return 注册/注销 reactor hook 的收尾 bean
+     * <p>b>为什么需要它</b>：票 11 只做到「进线程池时设一次当前 span」，
+     * 链上再跨一次线程 （{@code publishOn} / {@code subscribeOn} / {@code flatMap}）就断。
+     * 官方库接管的是 Reactor 的 {@code onEachOperator}，之后新建的 span 自动挂回发起方那条 trace。
      */
     @Bean(destroyMethod = "close")
     @Conditional(SinkConfiguredCondition.class)
@@ -443,20 +368,12 @@ public class ObservabilityAutoConfiguration {
     }
 
     /**
-     * 把 {@code java.util.logging} 接到 SLF4J 上（票 01）。
+     * 把 {@code java.util.logging} 接到 SLF4J 上。
      *
-     * <p>只为一件事：官方的 {@link LoggingSpanExporter} 走的是 JUL，不是 SLF4J。不接桥，它的输出
-     * 由 JUL 自己的 {@code ConsoleHandler} 打到 stderr，格式是「日期 + 两行 + 信息:」，既没有本仓库的
-     * {@code [traceId,spanId]} 前缀，也不受 logback 的级别与文件配置管。接上之后它就和别的日志一样了。
-     *
-     * <p><b>为什么只在控制台出口开着时装</b>：{@code install()} 是全局副作用——它把**所有** JUL 日志
-     * 改道到 logback。没开控制台出口的部署没有理由承担这个变化，所以条件跟的是
-     * {@code console-spans}，不是总开关。
-     *
-     * <p>{@code removeHandlersForRootLogger()} 必须先调：root 上默认挂着 JUL 的 {@code ConsoleHandler}，
-     * 不摘掉的话每条 span 会打两遍——一遍走 logback，一遍还是 JUL 原样。
-     *
-     * @return 装了桥的收尾 bean，容器关闭时摘掉
+     * <p>为一件事：官方的 {@link LoggingSpanExporter} 走的是 JUL，不是 SLF4J。不接桥，
+     * 它的输出由 JUL 自己的 {@code ConsoleHandler} 打到 stderr，格式是「日期 + 两行 + 信息:」，
+     * 既没有本仓库的 {@code [traceId,spanId]} 前缀，也不受 logback 的级别与文件配置管。
+     * 接上之后它就和别的日志一样了。
      */
     @Bean(destroyMethod = "close")
     @ConditionalOnBooleanProperty(value = "claw4j.observability.console-spans", matchIfMissing = true)
@@ -486,14 +403,8 @@ public class ObservabilityAutoConfiguration {
     /**
      * 退出前把 batch 队列吐完，再关 provider。
      *
-     * <p>不 flush 的代价是「丢的恰好是出事前那几秒」：batch 默认 5 秒一批，进程退出时手里通常还压着
-     * 最后一批，而那一刻的 span 正是有人去翻 trace 的原因。
-     *
-     * <p>用独立的 bean 而不是 {@code @PreDestroy} 挂在装配类上：销毁顺序由 bean 依赖决定，而这个
-     * bean 依赖 provider，于是它一定在 provider 之前被销毁。
-     *
-     * @param provider 要收尾的 provider
-     * @return 退出时的收尾钩子
+     * <p>flush 的代价是「丢的恰好是出事前那几秒」：batch 默认 5 秒一批，
+     * 进程退出时手里通常还压着最后一批，而那一刻的 span 正是有人去翻 trace 的原因。
      */
     @Bean(destroyMethod = "close")
     @Conditional(SinkConfiguredCondition.class)

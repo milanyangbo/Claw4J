@@ -113,14 +113,7 @@ public class AuditLedger implements AuditSink {
                     + "select seq from claw4j_run.audit_event order by seq desc"
                     + " offset " + MAX_ROWS + " limit 1)";
 
-    /**
-     * 孤儿扫尾：给「有 started、没有第 2 行、而且已经过了 {@code age}」的来源补一条终态
-     * （ADR-0037 票 01）。
-     *
-     * <p>写成一条 insert-select：判孤儿（{@code status = 'started'} 且超过窗口）与判「来源内没有
-     * 终态」都在 SQL 里，读-判-写之间不会有另一条线插进来。{@code event_id} 由来源键算出来
-     * （{@code md5}）而不是随机：这条语句被跑两遍时，第二遍会被唯一键挡掉，而不是补出第二行。
-     */
+        /** 孤儿扫尾：给「有 started、没有第 2 行、而且已经过了 {@code age}」的来源补一条终态 （ADR-0037 票 01）。 */
     private static final String SWEEP_ORPHANS = """
             insert into claw4j_run.audit_event
                 (event_id, kind, action, status, error_code, execution_id, session_key, session_id, agent_id,
@@ -405,12 +398,7 @@ public class AuditLedger implements AuditSink {
         }
     }
 
-    /**
-     * 一行审计的「谁执行的」：{@code type} 与 {@code id} 两格，落 {@code actor_type} / {@code actor}。
-     *
-     * @param type {@code agent} / {@code system} / {@code channel_sender}
-     * @param id agent 行是 agentId，通道来的人是发送者假名
-     */
+        /** 一行审计的「谁执行的」：{@code type} 与 {@code id} 两格，落 {@code actor_type} / {@code actor}。 */
     private record Attribution(String type, String id) {
     }
 

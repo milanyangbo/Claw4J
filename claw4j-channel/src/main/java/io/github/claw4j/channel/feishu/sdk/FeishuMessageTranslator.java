@@ -67,16 +67,7 @@ class FeishuMessageTranslator {
                 receivedAtOf(message), isDirect(message.getChatType())));
     }
 
-    /**
-     * 这条消息是不是私聊（ADR-0029）。
-     *
-     * <p>飞书把会话类型放在 {@code chat_type}：{@code p2p} 是单聊，{@code group} 是群。
-     * 认不出的一律按群处理——群方向的错误只是"少共享一段上下文"，而私聊方向的错误是
-     * "群里的内容并进了这个人的私聊"，那是越权。
-     *
-     * @param chatType 平台给的会话类型
-     * @return 只有明确是 {@code p2p} 时为 {@code true}
-     */
+        /** 这条消息是不是私聊（ADR-0029）。 */
     private static boolean isDirect(String chatType) {
         return DIRECT_CHAT_TYPE.equalsIgnoreCase(chatType == null ? "" : chatType.strip());
     }
@@ -108,10 +99,7 @@ class FeishuMessageTranslator {
         return sender == null ? null : sender.getOpenId();
     }
 
-    /**
-     * 平台侧的发送时间。{@code create_time} 是毫秒字符串，解析不出来就用本机时间：
-     * 这个字段只用于日志与超时观察，不值得为它让一整条消息走不通。
-     */
+        /** 平台侧的发送时间。{@code create_time} 是毫秒字符串，解析不出来就用本机时间： 这个字段只用于日志与超时观察，不值得为它让一整条消息走不通。 */
     private static Instant receivedAtOf(EventMessage message) {
         String createTime = message.getCreateTime();
         if (isBlank(createTime)) {

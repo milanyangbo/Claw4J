@@ -9,7 +9,7 @@ import java.time.Duration;
 import java.util.Base64;
 
 /**
- * 钉钉机器人回调的验签，这个通道唯一的密码学动作，也是唯一的门。
+ * 钉钉机器人回调的验签，这个通道唯一的密码学动作。
  *
  * <p>算法（{@code developers.dingtalk.com/document/robots/receive-message} 的示例代码）：
  *
@@ -17,24 +17,16 @@ import java.util.Base64;
  *   sign = Base64( HmacSHA256( key = appSecret, data = timestamp + "\n" + appSecret ) )
  * </pre>
  *
- * <p>key 与 data 里都有 appSecret：它不是"用密钥签一段报文"的常规形状，照常规写成
- * {@code Hmac(secret, timestamp)} 会算出一串永远对不上的值，而症状是"所有回调都被拒"，
- * 看起来像配置错。
+ * <p>key 与 data 里都有 appSecret：照常规写成 {@code Hmac(secret, timestamp)} 会算出一串永远对不上
+ * 的值，而症状是"所有回调都被拒"，看起来像配置错。
  *
- * <p>与企业微信那套的三点不同：
+ * <p>签名在 header 里（{@code sign} 与 {@code timestamp}），算法是 HMAC-SHA256，且签名覆盖的只是
+ * 时间戳而不是报文：没有 appSecret 的人造不出签名，但一小时窗口内被截获的
+ * {@code (timestamp, sign)} 可以配上任意报文重放。窗口就是这条防线的全部，只验签名不验时间戳等于
+ * 让签名永不过期。
  *
- * <ol>
- *   <li>签名在 header 里（{@code sign} 与 {@code timestamp}），不在 query 里。</li>
- *   <li>算法是 HMAC-SHA256，不是"排序后拼起来取 SHA-1"。</li>
- *   <li>报文本身不加密，签名覆盖的不是密文，只是那个时间戳。所以报文内容没有被签名保护：
- *       没有 appSecret 的人造不出签名，但在 1 小时的窗口内，一条被截获的
- *       {@code (timestamp, sign)} 对可以配上任意报文重放。窗口就是这条防线的全部，
- *       文档规定与当前时间相差 1 小时以上即非法；只验签名不验时间戳，等于让签名永不过期。</li>
- * </ol>
- *
- * <p>时间戳单位：文档写的是毫秒，而这里按位数认（10 位及以下当秒，其余当毫秒）。
- * 判错的后果是全部回调被拒，位数则没有歧义，两种都认的成本是两行代码；
- * 反过来只认毫秒的话，万一对面某天改成秒，症状同样是全拒，而那时没人会想到是单位问题。
+ * <p>时间戳按位数认（10 位及以下当秒，其余当毫秒）：只认毫秒的话，对面某天改成秒，症状同样是全拒，
+ * 而那时没人会想到是单位问题。
  */
 public final class DingtalkSignature {
 
@@ -99,9 +91,7 @@ public final class DingtalkSignature {
         }
     }
 
-    /**
-     * 时间戳是否在窗口内。<b>解析不出来也判非法</b>：一个看不懂的时间戳不能当作"大概是对的"。
-     */
+        /** 时间戳是否在窗口内。<b>解析不出来也判非法</b>：一个看不懂的时间戳不能当作"大概是对的"。 */
     private static boolean withinWindow(String timestamp) {
         long value;
         try {

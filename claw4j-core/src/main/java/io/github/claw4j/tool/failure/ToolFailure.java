@@ -100,15 +100,7 @@ public record ToolFailure(ToolFailureCode code, String message) {
         return text.length() <= MESSAGE_LIMIT ? text : text.substring(0, MESSAGE_LIMIT - 1) + "…";
     }
 
-    /**
-     * 转义成 JSON 字符串里的内容。
-     *
-     * <p>只处理会破坏形状的那几个字符。不做完整 JSON 编码是刻意的：这里没有 Jackson 依赖，
-     * 引入一个只为转义五类字符的库不值得，而漏掉任何一个都会让模型读到半截。
-     *
-     * @param text 原文
-     * @return 能安全嵌进双引号里的文本
-     */
+        /** 转义成 JSON 字符串里的内容。 */
     private static String escape(String text) {
         StringBuilder out = new StringBuilder(text.length() + 8);
         for (int i = 0; i < text.length(); i++) {

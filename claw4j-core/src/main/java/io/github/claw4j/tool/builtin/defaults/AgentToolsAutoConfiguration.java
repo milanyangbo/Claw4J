@@ -85,16 +85,10 @@ public class AgentToolsAutoConfiguration {
     /**
      * 文件/搜索工具看到的那份工作区。
      *
-     * <p>库的原话是 {@code file/search tools operate host-side through the mount}：文件工具不进容器，
-     * 它读宿主目录，而那个目录正是挂进容器工作目录的同一份文件。把
-     * {@code DockerCliExecBackend#workspace()} 交给它们，两边的根才是同一个——不接的时候
-     * {@code Glob} 打出来的绝对路径与 {@code Bash} 要的容器路径之间差着一段前缀，模型只能靠猜。
-     *
-     * <p>没有容器后端（沙箱关着、或 exec 没装配）时退回文件工具自己的边界目录：那时两边本来就是同一个根。
-     *
-     * @param container 容器后端，可能不存在
-     * @param properties 文件工具的边界目录
-     * @return 工作区
+     * <p>的原话是 {@code file/search tools operate host-side through the mount}：文件工具不进容器，
+     * 它读宿主目录，而那个目录正是挂进容器工作目录的同一份文件。把 {@code DockerCliExecBackend#workspa
+     * ce()} 交给它们，两边的根才是同一个——不接的时候 {@code Glob} 打出来的绝对路径与 {@code Bash} 要
+     * 的容器路径之间差着一段前缀，模型只能靠猜。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -105,12 +99,8 @@ public class AgentToolsAutoConfiguration {
     }
 
     /**
-     * 文件工具。一个对象上挂着三个 {@code @Tool}（Read / Write / Edit），拆不开——所以下面
-     * 按名字从导出结果里筛，同一份实例外提供两个 provider。
-     *
-     * @param properties 边界目录
-     * @param webTools 联网配置，只用于把"装没装搜索"写进同一行日志
-     * @return 三个动作都在的实例
+     * 文件工具。一个对象上挂着三个 {@code @Tool}（Read / Write / Edit），
+     * 拆不开——所以下面按名字从导出结果里筛，同一份实例外提供两个 provider。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -128,11 +118,8 @@ public class AgentToolsAutoConfiguration {
     /**
      * 按正则搜文件内容。
      *
-     * <p>工作目录与允许目录都给同一个根：前者让模型可以写相对路径，后者负责把 {@code ..} 与
-     * 软链接跳出去的路径拒掉。
-     *
-     * @param properties 边界目录
-     * @return 搜索工具
+     * <p>作目录与允许目录都给同一个根：前者让模型可以写相对路径，
+     * 后者负责把 {@code ..} 与软链接跳出去的路径拒掉。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -143,9 +130,6 @@ public class AgentToolsAutoConfiguration {
 
     /**
      * 按 glob 找文件名。
-     *
-     * @param properties 边界目录
-     * @return 文件名检索工具
      */
     @Bean
     @ConditionalOnMissingBean
@@ -157,12 +141,7 @@ public class AgentToolsAutoConfiguration {
     /**
      * 只读三件套。
      *
-     * <p>从 {@code FileSystemTools} 导出的三个里只留 {@code Read}：这里放开的是"看"，不是"改"。
-     *
-     * @param files 文件工具实例
-     * @param grep 内容检索
-     * @param glob 文件名检索
-     * @return 只含 {@code Read} / {@code Grep} / {@code Glob} 的 provider
+     * <p>{@code FileSystemTools} 导出的三个里只留 {@code Read}：这里放开的是"看"，不是"改"。
      */
     @Bean
     public ToolCallbackProvider readFileTools(FileSystemTools files, GrepTool grep, GlobTool glob,
@@ -176,11 +155,8 @@ public class AgentToolsAutoConfiguration {
     /**
      * 写工具，默认不存在。
      *
-     * <p>开关只有一个键（{@code write-enabled}），没有另外的 {@code enabled}：两个开关管同一件事
-     * 迟早出现"开了但没生效"要人猜。
-     *
-     * @param files 文件工具实例
-     * @return 只含 {@code Write} / {@code Edit} 的 provider
+     * <p>关只有一个键（{@code write-enabled}），没有另外的 {@code enabled}：
+     * 两个开关管同一件事迟早出现"开了但没生效"要人猜。
      */
     @Bean
     @ConditionalOnProperty(prefix = "claw4j.tools.files", name = "write-enabled")
@@ -193,10 +169,8 @@ public class AgentToolsAutoConfiguration {
     /**
      * 计划工具。
      *
-     * <p>不挂开关：库的默认 {@code TodoEventHandler} 只打一行 debug，不落盘、不出网、不共享状态
-     * （每次调用都是"模型把整份计划交上来"，工具自己不记）。没有可收紧的东西。
-     *
-     * @return 只含 {@code TodoWrite} 的 provider
+     * <p>挂开关：库的默认 {@code TodoEventHandler} 只打一行 debug，不落盘、不出网、
+     * 不共享状态 （每次调用都是"模型把整份计划交上来"，工具自己不记）。没有可收紧的东西。
      */
     @Bean
     public ToolCallbackProvider todoWriteTools() {
@@ -205,10 +179,6 @@ public class AgentToolsAutoConfiguration {
 
     /**
      * 联网搜索。配了 key 才有。
-     *
-     * @param properties 搜索凭据
-     * @param meters 度量注册表；没接度量时为空（只打日志）
-     * @return 只含 {@code WebSearch} 的 provider
      */
     @Bean
     @Conditional(SearchKeyPresent.class)
@@ -228,16 +198,10 @@ public class AgentToolsAutoConfiguration {
     /**
      * 画像：文件与联网只有 {@code coding}，计划与检索这类地基是全部画像。
      *
-     * <p>文件与联网<b>只进 {@code coding}</b>（含 {@code full} 不筛）：{@code messaging} 的承诺是
-     * "能问能查、碰不到机器"，而读服务器磁盘、往互联网 GET 一个 URL 都是碰机器。放错画像的表现是
-     * "只想让它答消息的部署"忽然能读到部署目录里的 {@code .env}——这是这套划分里最贵的一条。
-     *
-     * <p>{@code TodoWrite} 进全部画像：它只影响模型自己怎么排步骤，不碰任何外部东西，
-     * 连"只做聊天"的部署也用得上。
-     *
-     * @param files 文件工具配置，决定写工具在不在
-     * @param web 联网配置，决定搜索在不在
-     * @return 这一层的画像登记表
+     * <p>件与联网<b>只进 {@code coding}</b>（含 {@code full} 不筛）：
+     * {@code messaging} 的承诺是 "能问能查、碰不到机器"，而读服务器磁盘、
+     * 往互联网 GET 一个 URL 都是碰机器。放错画像的表现是 "只想让它答消息的部署"忽然能读到部署目录里的
+     * {@code .env}——这是这套划分里最贵的一条。
      */
     @Bean
     public ToolTierRegistry agentToolsTierRegistry(FileToolsProperties files, WebToolsProperties web) {
@@ -253,16 +217,7 @@ public class AgentToolsAutoConfiguration {
         return ToolTierRegistry.of(profiles);
     }
 
-    /**
-     * 按名字从一个已导出的 provider 里挑出要的那几个。
-     *
-     * <p>{@code MethodToolCallbackProvider} 只能按对象导出，同一个对象上的三个 {@code @Tool} 分不开。
-     * 在这里筛而不是写三个包装对象：包一层就得自己维护一份 Schema，而那正是"用库"要避免的东西。
-     *
-     * @param exported 库里导出的全部工具
-     * @param names 要留下的名字
-     * @return 只含这些名字的 provider
-     */
+        /** 按名字从一个已导出的 provider 里挑出要的那几个。 */
     private static ToolCallbackProvider subset(ToolCallbackProvider exported, List<String> names,
                                                boolean containerized) {
         ToolCallback[] kept = Arrays.stream(exported.getToolCallbacks())
@@ -272,16 +227,7 @@ public class AgentToolsAutoConfiguration {
         return ToolCallbackProvider.from(kept);
     }
 
-    /**
-     * 命令是不是真的跑在容器里。
-     *
-     * <p>决定要不要把 {@code /workspace} 前缀从路径参数上剥掉：没开沙箱时工作区的根就是宿主上那个
-     * 目录，剥了反而把一个真路径改成相对路径。判定与 {@link #agentWorkspace} 同一个来源——
-     * 两个地方各判一次是"文件工具和容器看到不同的根"的来路。
-     *
-     * @param container 容器后端
-     * @return 有容器后端时为 {@code true}
-     */
+        /** 命令是不是真的跑在容器里。 */
     private static boolean containerized(ObjectProvider<DockerCliExecBackend> container) {
         return container.getIfAvailable() != null;
     }

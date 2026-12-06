@@ -58,9 +58,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     /** 单个属性的上限。超了截断并注明原长度。 */
     private static final int MAX_CHARS = 4000;
 
-    /**
-     * 超长时保留的头与尾。只留头会切掉"这次问了什么"（它排在历史与资料之后），所以要留一截尾。
-     */
+        /** 超长时保留的头与尾。只留头会切掉"这次问了什么"（它排在历史与资料之后），所以要留一截尾。 */
     private static final int HEAD_CHARS = 1200;
 
     /** 见 {@link #HEAD_CHARS}。 */
@@ -226,10 +224,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      */
     private static final String ROOT_SPAN_KEY = LlmContentObservationHandler.class.getName() + ".rootSpan";
 
-    /**
-     * 这一轮的 baggage scope，{@code onScopeClosed} 时关掉。不还原则这个线程的下一个请求继承上一个人的会话与
-     * 用户，串号且查不出来。
-     */
+        /** 这一轮的 baggage scope，{@code onScopeClosed} 时关掉。不还原则这个线程的下一个请求继承上一个人的会话与 用户，串号且查不出来。 */
     private static final String BAGGAGE_SCOPE_KEY = LlmContentObservationHandler.class.getName() + ".baggageScope";
 
     /**
@@ -447,13 +442,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
         }
     }
 
-    /**
-     * 把用户原话写到根 span 上：Langfuse 的 trace 级 input 只从根 observation 读。没有根（CLI、异步）时写自己。
-     *
-     * @param context 观察上下文
-     * @param self    当前 span
-     * @param query   用户原话
-     */
+        /** 把用户原话写到根 span 上：Langfuse 的 trace 级 input 只从根 observation 读。没有根（CLI、异步）时写自己。 */
     private static void tagTraceInput(Observation.Context context, Span self, String query) {
         Span root = context.get(ROOT_SPAN_KEY) instanceof Span parent ? parent : self;
         root.tag(LF_INPUT, truncate(query));
@@ -570,24 +559,13 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
         return langfuse && namedForLangfuse(context);
     }
 
-    /**
-     * 只按名字认的那几类（RAG 检索、MCP 调用）。
-     *
-     * @param context 观察上下文
-     * @return 是不是需要补类型的普通 span
-     */
+        /** 只按名字认的那几类（RAG 检索、MCP 调用）。 */
     private static boolean namedForLangfuse(Observation.Context context) {
         String name = context.getName();
         return name != null && (name.startsWith("claw4j.rag") || name.startsWith("mcp "));
     }
 
-    /**
-     * 这一轮最终回给用户的那句话。流式没有聚合结果（{@code getResponse()} 为 null），那时空着，不拿第一帧
-     * 冒充答案。
-     *
-     * @param client ChatClient 的观察上下文
-     * @return 回答正文；拿不到时是空串
-     */
+        /** 这一轮最终回给用户的那句话。流式没有聚合结果（{@code getResponse()} 为 null），那时空着，不拿第一帧 冒充答案。 */
     private static String answerTextOf(ChatClientObservationContext client) {
         ChatClientResponse response = client.getResponse();
         return response == null ? "" : completionTextOf(response.chatResponse());
@@ -627,14 +605,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
         return head.startsWith("Error:") ? "ToolReportedError" : null;
     }
 
-    /**
-     * 记 token：两个标准 Counter + 两个标准 Histogram。
-     *
-     * <p>为什么两类都发：Counter 回答「今天花了多少」，Histogram 回答「单次调用多大」。
-     * 标准把它们分开定义，并且明确说不要用直方图去加总量。
-     *
-     * @param model 模型调用观察上下文
-     */
+        /** 记 token：两个标准 Counter + 两个标准 Histogram。 */
     private void recordTokenUsage(ChatModelObservationContext model) {
         Usage usage = usageOf(model);
         if (usage == null) {
@@ -648,13 +619,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
         recordTokenCounter(METRIC_CACHE_WRITE_TOKENS, usage.getCacheWriteInputTokens(), modelName);
     }
 
-    /**
-     * 记一档只有 Counter 的 token 用量。缓存那两个标准只定义了 Counter，没有 operation 直方图。
-     *
-     * @param counterName 标准 counter 名
-     * @param tokens      数量，可为 null（没有就不记 0——0 会被读成「真的没命中」）
-     * @param model       模型名
-     */
+        /** 记一档只有 Counter 的 token 用量。缓存那两个标准只定义了 Counter，没有 operation 直方图。 */
     private void recordTokenCounter(String counterName, Long tokens, String model) {
         if (meters == null || tokens == null || tokens <= 0) {
             return;
@@ -663,14 +628,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
                 .register(meters).increment(tokens);
     }
 
-    /**
-     * 记一档 token 的用量与分布。
-     *
-     * @param counterName   标准 counter 名
-     * @param histogramName 标准 histogram 名
-     * @param tokens        数量，可为 null（这一轮没有数就不记 0——0 会被读成「没花钱」）
-     * @param model         模型名
-     */
+        /** 记一档 token 的用量与分布。 */
     private void recordTokens(String counterName, String histogramName, Integer tokens, String model) {
         if (meters == null || tokens == null || tokens <= 0) {
             return;
@@ -681,15 +639,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
                 .serviceLevelObjectives(TOKEN_BUCKETS).tags(tags).register(meters).record(tokens);
     }
 
-    /**
-     * 这次推理花了多久：标准 {@code gen_ai.client.inference.duration}。
-     *
-     * <p>与 Spring AI 自己那个 {@code gen_ai.client.operation} 并存：那个不是标准名，
-     * 改框架的实现不在我们这儿；标准名由这一层补。
-     *
-     * @param context 观察上下文（起止时间由 onStart 存下）
-     * @param model   模型调用上下文（取模型名做标签）
-     */
+        /** 这次推理花了多久：标准 {@code gen_ai.client.inference.duration}。 */
     private void recordDuration(Observation.Context context, ChatModelObservationContext model) {
         if (meters == null || !(context.get(START_NANOS_KEY) instanceof Long startNanos)) {
             return;
@@ -750,16 +700,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
         }
     }
 
-    /**
-     * 顺着父链找到 ChatClient 那一层的请求上下文，取出 executionId。
-     *
-     * <p>为什么不能直接用 {@code tracer.currentSpan()}：流式时 ChatClient 的 scope 在它返回 Flux 时
-     * 就关了，ChatModel 订阅时当前 span 是一个中间层（实测叫 {@code stream}），不是 chat_client。
-     * 而 {@code parentObservation} 是显式挂上去的，与 scope 开没开无关——所以这条链在同步与流式下都一样。
-     *
-     * @param context 模型调用的上下文
-     * @return 这一轮的编号；不是从 ChatClient 进来的（测试、离线跑）为 null
-     */
+        /** 顺着父链找到 ChatClient 那一层的请求上下文，取出 executionId。 */
     private static String executionIdOf(Observation.Context context) {
         ObservationView parent = context.getParentObservation();
         // 上限只是防环：实测 advisor 链一层就能有 8 个以上，正常要走到 chat_client 得再多几层。
@@ -876,14 +817,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
         return tags(OPERATION_CHAT, model, withModality);
     }
 
-    /**
-     * 同 {@link #tags(String, boolean)}，但 operation 名由调用方给：嵌入那两条指标要写 {@code embeddings}。
-     *
-     * @param operation    标准要求必填的 operation 名（{@code chat} / {@code embeddings}）
-     * @param model        模型名
-     * @param withModality 是否带 {@code gen_ai.token.modality}
-     * @return 成对的 key/value
-     */
+        /** 同 {@link #tags(String, boolean)}，但 operation 名由调用方给：嵌入那两条指标要写 {@code embeddings}。 */
     private String[] tags(String operation, String model, boolean withModality) {
         List<String> tags = new ArrayList<>(8);
         tags.add("gen_ai.operation.name");
@@ -899,12 +833,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
         return tags.toArray(String[]::new);
     }
 
-    /**
-     * 最后一条 user 消息：这才是「用户问的那句话」，前面的 system 与历史都不算。
-     *
-     * @param prompt 这一轮的提示词
-     * @return 用户原话；没有 user 消息时是空串
-     */
+        /** 最后一条 user 消息：这才是「用户问的那句话」，前面的 system 与历史都不算。 */
     private static String userTextOf(Prompt prompt) {
         if (prompt == null || prompt.getInstructions() == null) {
             return "";
@@ -918,12 +847,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
         return "";
     }
 
-    /**
-     * 整份提示词（人设 + 口径 + 历史 + 这一问）。逐条带角色，读起来才知道哪段是谁说的。
-     *
-     * @param prompt 这一轮的提示词
-     * @return 渲染后的全文
-     */
+        /** 整份提示词（人设 + 口径 + 历史 + 这一问）。逐条带角色，读起来才知道哪段是谁说的。 */
     private static String fullTextOf(Prompt prompt) {
         if (prompt == null || prompt.getInstructions() == null) {
             return "";
@@ -1015,15 +939,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
         }
     }
 
-    /**
-     * 截断到 {@value #MAX_CHARS} 字符：**留头也留尾**，中间标注省略了多少。
-     *
-     * <p>只留头（原来的做法）在多轮 + 开 RAG 时会把「这一问」切掉——实测 4017 字符的第二轮，
-     * 提问正好落在被切掉的那半，排障时最想看的东西没了。头留人设与工具清单，尾留注入资料与提问。
-     *
-     * @param text 原文，可为 null
-     * @return 截断后的文本
-     */
+        /** 截断到 {@value #MAX_CHARS} 字符：**留头也留尾**，中间标注省略了多少。 */
     private static String truncate(String text) {
         if (text == null) {
             return "";
@@ -1048,15 +964,7 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
         return prompt == null || prompt.getInstructions() == null ? 0 : prompt.getInstructions().size();
     }
 
-    /**
-     * 上下文条数：不算 system，也不算最后那条 user——剩下的是历史。
-     *
-     * <p>「带了几条历史」这个问题只能这么数：历史与 system 都是 advisor 注入的普通消息，
-     * 消息对象上不带「我是历史」的标记。
-     *
-     * @param prompt 这一轮的提示词
-     * @return 历史条数
-     */
+        /** 上下文条数：不算 system，也不算最后那条 user——剩下的是历史。 */
     private static int historyCountOf(Prompt prompt) {
         if (prompt == null || prompt.getInstructions() == null) {
             return 0;

@@ -10,36 +10,22 @@ import java.util.regex.Pattern;
 /**
  * 把 Slack 的事件报文压成内核要的五个字段，或者明确地说"这条不该回答、或答不了"。
  *
- * <p>四种结果，对应四种处理，少一种就会出错：
+ * <p>四种结果对应四种处理：{@link Kind#TEXT} 交给入站编排；{@link Kind#HANDSHAKE} 回
+ * {@code challenge} 原文，它是这个通道能不能配起来的唯一一道关；{@link Kind#EMPTY_QUESTION} 回一句
+ * "问点什么"，空提问进模型会得到一段对着空气编的回答；{@link Kind#IGNORED} 带一条人能读懂的理由，
+ * 因为这一类最多、也最容易被误判。
  *
- * <ul>
- *   <li>{@link Kind#TEXT}：一句话，交给入站编排。</li>
- *   <li>{@link Kind#HANDSHAKE}：配置请求地址时的那次握手，回 {@code challenge} 原文。
- *       它不是业务事件，但是这个通道能不能配起来的唯一一道关。</li>
- *   <li>{@link Kind#EMPTY_QUESTION}：只 @ 了应用、没写问题。回一句"问点什么"，不进模型——
- *       空提问进模型会得到一段对着空气编的回答。</li>
- *   <li>{@link Kind#IGNORED}：其余一切。带一条人能读懂的理由，因为这一类最多、也最容易被误判。</li>
- * </ul>
+ * <p>判定顺序是这个类最要紧的一处。先看 {@code bot_id} 与 {@code subtype}，在一切业务判断之前：
+ * Slack 会把应用自己发出去的消息也推回来，不先挡这一层，一次提问就变成一问一答、答又问的循环，不
+ * 报错、只在账单上体现。接着问有没有 {@code user}——没有身份的消息连"没有权限"都发不出去。最后才
+ * 判"这是哪一类提问"。
  *
- * <p>判定顺序是这个类最要紧的一处：
+ * <p>只挡 {@code bot_id} 不够：{@code message_changed} 与 {@code channel_join} 不是机器人发的，没有
+ * {@code bot_id} 但有 {@code subtype}；前者的原文多嵌一层（在 {@code event.message.text}），照
+ * {@code event.text} 取会拿到空串，后者会被当成提问送进模型。
  *
- * <ol>
- *   <li>先看 {@code bot_id} 与 {@code subtype}，在一切业务判断之前。Slack 会把应用自己发出去的
- *       消息也推回来，不先挡这一层，一次提问就变成一问一答、答又问、问又答，不报错、
- *       只在账单上体现。</li>
- *   <li>再问有没有 {@code user}：没有身份的消息连"没有权限"都发不出去。</li>
- *   <li>最后才判"这是哪一类提问"。</li>
- * </ol>
- *
- * <p>只挡 {@code bot_id} 不够：{@code message_changed}（用户编辑了消息）、{@code channel_join}
- * （成员加入频道）不是机器人发的，没有 {@code bot_id} 但有 {@code subtype}。前者连顶层
- * {@code text} 都没有（原文在 {@code event.message.text}，多嵌一层），照 {@code event.text}
- * 取会拿到空串；后者的 {@code text} 是"某某加入了频道"这种句子，会被当成提问送进模型。
- * 两条一起挡才是闭合的。
- *
- * <p>订阅项叫 {@code app_mention} 与 {@code message.im}，但载荷里前者是 {@code app_mention}、
- * 后者是 {@code message}（配 {@code channel_type: "im"}）。按订阅名判断的话单聊永远匹配不到，
- * 表现是"群里 @ 有反应、私聊没反应"，也不报错。
+ * <p>订阅项叫 {@code app_mention} 与 {@code message.im}，但载荷里后者是 {@code message}（配
+ * {@code channel_type: "im"}）：按订阅名判断的话单聊永远匹配不到，表现是"群里 @ 有反应、私聊没反应"。
  */
 class SlackMessageTranslator {
 
@@ -173,15 +159,7 @@ class SlackMessageTranslator {
         }
     }
 
-    /**
-     * {@code event_time} 是<b>秒</b>。
-     *
-     * <p>这一点必须单独写出来：钉钉的 {@code createAt} 是<b>毫秒</b>，两个数字差三个数量级。
-     * 照抄钉钉的 {@code Instant.ofEpochMilli} 会得到 1970 年——它只用于日志与耗时，
-     * 不会让任何判定出错，所以这个错会安静地活很久。
-     *
-     * <p>取不到就用当前时间：宁可不准，也不要因为少一个字段丢掉一条消息。
-     */
+        /** {@code event_time} 是<b>秒</b>。 */
     private static Instant receivedAt(String eventTime) {
         if (eventTime.isBlank()) {
             return Instant.now();

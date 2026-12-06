@@ -32,31 +32,16 @@ public class ApprovalProperties {
     /** 一条请求等多长。默认十分钟。 */
     private Duration ttl = Duration.ofMinutes(10);
 
-    /**
-     * 能批的人（{@code Principal#userId()}）。飞书那一侧写 {@code open_id}，HTTP 那一侧写用户名。
-     *
-     * <p>写 role 名是无效的：名单按人比，不按角色比——理由见类注释。
-     */
+        /** 能批的人（{@code Principal#userId()}）。飞书那一侧写 {@code open_id}，HTTP 那一侧写用户名。 */
     private List<String> approvers = new ArrayList<>();
 
-    /**
-     * 哪些工具要先经人批准（{@code Principal#userId()} 之外的维度：按工具名）。
-     *
-     * <p>默认空：随包发出的工具一个都不声明"要审批"。exec 不走这一条——它按
-     * {@code security × ask} 在执行那一刻算，一条命令一判，按工具名一刀切表达不了
-     * "白名单命中就放行"。MCP 工具或插件要人批时写在这里。
-     */
+        /** 哪些工具要先经人批准（{@code Principal#userId()} 之外的维度：按工具名）。 */
     private List<String> requiredTools = new ArrayList<>();
 
     /** 过期清扫多久跑一次。默认一分钟；写 0 会变成热循环，所以非法值由调度器自己拒绝。 */
     private Duration sweepInterval = Duration.ofMinutes(1);
 
-    /**
-     * 审批行留多久。默认 30 天，与 {@code AuditLedger} 同一口径。
-     *
-     * <p>这张表存的是 {@code frozen_plan} 与 {@code principal_snapshot}——被批准的那份参数与当时的
-     * 身份快照。不清理它就是一份没人管的参数档案（ADR-0069）。
-     */
+        /** 审批行留多久。默认 30 天，与 {@code AuditLedger} 同一口径。 */
     private Duration retention = JdbcApprovals.DEFAULT_RETENTION;
 
     /** 行数上限。默认 10 万，与审计同一口径。 */

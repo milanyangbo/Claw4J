@@ -66,14 +66,7 @@ public final class CatalogPlanRunner implements ApprovedPlanRunner {
         return callback.call(plan.argsJson(), contextOf(plan));
     }
 
-    /**
-     * 拼这一次调用的工具上下文。
-     *
-     * <p>身份用<b>发起人</b>，不是审批人：审批人的权限通常更大，用他执行等于提权。
-     *
-     * @param plan 已批准的计划
-     * @return 工具上下文
-     */
+        /** 拼这一次调用的工具上下文。 */
     private static ToolContext contextOf(Approved plan) {
         Map<String, Object> values = new HashMap<>();
         values.put(ContextKeys.PRINCIPAL, new Principal(plan.owner()));

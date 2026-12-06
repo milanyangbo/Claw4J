@@ -45,9 +45,6 @@ public class WebFetchAutoConfiguration {
 
     /**
      * 抓网页工具。库的默认值都没动：内容上限 100KB、域名安全检查开、缓存 100 条、失败重试 2 次。
-     *
-     * @param chatModel 模型客户端，用于提炼抓回来的内容
-     * @return 抓网页工具
      */
     @Bean
     @ConditionalOnMissingBean
@@ -63,10 +60,6 @@ public class WebFetchAutoConfiguration {
 
     /**
      * 把工具交出去。
-     *
-     * @param tool 抓网页工具
-     * @param meters 度量注册表；没接度量时为空（只打日志）
-     * @return 只含 {@code WebFetch} 的 provider
      */
     @Bean
     public ToolCallbackProvider webFetchTools(SmartWebFetchTool tool,
@@ -86,10 +79,8 @@ public class WebFetchAutoConfiguration {
     /**
      * 档位：{@link ToolTier#CODING}。
      *
-     * <p>与文件工具、{@code Bash} 同档：出网抓一个 URL 不是"消息与业务只读"。放在 {@code MESSAGING}
-     * 会让"只做消息"的部署多出一条出网通道，而那类部署通常连出网策略都没配。
-     *
-     * @return 这一层的档位表
+     * <p>文件工具、{@code Bash} 同档：出网抓一个 URL 不是"消息与业务只读"。
+     * 放在 {@code MESSAGING} 会让"只做消息"的部署多出一条出网通道，而那类部署通常连出网策略都没配。
      */
     @Bean
     public ToolTierRegistry webFetchTierRegistry() {

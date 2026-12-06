@@ -53,29 +53,12 @@ import java.util.Map;
 public class SubagentAutoConfiguration {
 
     /**
-     * 委派工具。目录不存在、里面没有 {@code *.md}、或某份定义写错，都在启动时炸
-     * （{@link SubagentCatalog#load} 与 {@link SubagentDefinition#parse}）。
+     * 委派工具。目录不存在、里面没有 {@code *.md}、或某份定义写错，
+     * 都在启动时炸 （{@link SubagentCatalog#load} 与 {@link SubagentDefinition#parse}）。
      *
-     * <p>工具集用 {@code Supplier} 惰性取：本方法自己产出的就是一个 {@code ToolCallback} bean，
-     * 装配期展开 {@code ObjectProvider<ToolCallback>} 会把正在创建的自己卷进去。展开发生在
-     * 委派那一刻就没这个问题。
-     *
-     * <p>子 Agent 拿不到 {@code Task} 自己：白名单那条路按定义错误处理，继承全部那条路在这里
-     * 过滤掉，于是嵌套委派两条路都堵住了。
-     *
-     * @param directory Subagent 定义目录
-     * @param chatModel 子 Agent 用的模型
-     * @param toolCallbacks 单回调形态的工具
-     * @param toolCallbackProviders provider 形态的工具
-     * @param observationRegistry 观测登记表，没有就用 NOOP
-     * @param meterRegistry 指标登记表，可为空
-     * @param tierRegistries 各来源的档位登记表
-     * @param toolPolicy 工具画像策略
-     * @param authorizationAdvisor 子链上唯一的 Advisor
-     * @param toolIndex 与父共用的工具检索索引
-     * @param toolSearch 检索参数
-     * @param agent Agent 配置，取工具调用熔断上限
-     * @return 委派工具
+     * <p>具集用 {@code Supplier} 惰性取：本方法自己产出的就是一个 {@code ToolCallback} bean，
+     * 装配期展开 {@code ObjectProvider<ToolCallback>} 会把正在创建的自己卷进去。
+     * 展开发生在委派那一刻就没这个问题。
      */
     @Bean
     public ToolCallback subagentToolCallback(@Value("${claw4j.subagents.directory}") String directory,
@@ -142,11 +125,8 @@ public class SubagentAutoConfiguration {
     /**
      * 后台任务的取结论工具：{@code Task} 用 {@code run_in_background} 派出去之后，模型靠它拿结果。
      *
-     * <p>与 {@code Task} 共用同一个 {@link TaskRepository}：库靠 task_id 在表里找，两个工具各拿
-     * 一份表的话，任务会"派出去了但查不到"。
-     *
-     * @param taskRepository 与委派工具共用的任务表
-     * @return 名为 {@code TaskOutput} 的工具回调
+     * <p>{@code Task} 共用同一个 {@link TaskRepository}：库靠 task_id 在表里找，
+     * 两个工具各拿一份表的话，任务会"派出去了但查不到"。
      */
     @Bean
     public ToolCallback subagentOutputToolCallback(
@@ -157,30 +137,18 @@ public class SubagentAutoConfiguration {
     /**
      * 后台任务表：外面包一层"把身份带进那个线程"。
      *
-     * <p>库默认那个在别的线程上跑，而身份在 {@link SubagentDelegation} 的 {@link ThreadLocal}
-     * 里——不包这一层，后台派出去的子 Agent 会被判成"没有携带身份"并拒绝，而同步路径好好的。
-     *
-     * @return 与两个工具共用的任务表
+     * <p>默认那个在别的线程上跑，而身份在 {@link SubagentDelegation} 的 {@link ThreadLocal} 里——不包
+     * 这一层，后台派出去的子 Agent 会被判成"没有携带身份"并拒绝，而同步路径好好的。
      */
     @Bean(destroyMethod = "shutdown")
     public TaskRepository subagentTaskRepository() {
         return new SubagentTaskRepository();
     }
 
-    /**
-     * 子 Agent 的角色。目前只有一个取值：它们都是叶子，不会再派一层。
-     *
-     * <p>留成字段而不是内联字符串，是因为策略层按角色名认领（{@code subagent:leaf}）——
-     * 将来真出现"能再派一层"的角色时，改的是这里与 {@code ToolPolicyAssembler} 的那张表。
-     */
+        /** 子 Agent 的角色。目前只有一个取值：它们都是叶子，不会再派一层。 */
     private static final String SUBAGENT_ROLE = "leaf";
 
-    /**
-     * 委派这一对工具的名字：{@code Task} 派活、{@code TaskOutput} 取后台结论。
-     *
-     * <p>子 Agent 两个都拿不到：它是一次性执行体，让它再派一层会让预算与隔离变成递归，
-     * 让它查父的后台任务则会看见另一条分支的中间产物。
-     */
+        /** 委派这一对工具的名字：{@code Task} 派活、{@code TaskOutput} 取后台结论。 */
     private static final List<String> DELEGATION_TOOLS =
             List.of(SubagentDelegation.TOOL_NAME, "TaskOutput");
 
@@ -209,22 +177,14 @@ public class SubagentAutoConfiguration {
     /**
      * 子 Agent 能用的工具集：与父同一个收集方法、同一份档位策略，只去掉 {@code Task} 自己。
      *
-     * <p>抽成静态方法是为了让这条逻辑能被直接问（P09）：否则要验「子那边有没有被档位过滤」，
-     * 只能起一个完整的上下文再想办法从 runner 里把清单掏出来。可测性在这里不是副产品，它决定了
-     * 「父子两处过滤是否一致」能不能被钉住。
+     * <p>抽成静态方法是为了让这条逻辑能被直接问：否则要验「子那边有没有被档位过滤」，只能起一个完整
+     * 上下文再从 runner 里把清单掏出来。
      *
-     * <p>三个可空参数的理由与父侧不同，逐条记在这里：
-     * <ul>
-     *   <li>预算：子的工具上下文里没有父这一轮的 executionId（子有自己的那一轮，见票 08），
-     *       传了也扣不到，「子调的工具扣父的额度」是 A10 的事；
-     *   <li>审计：由调用方给（票 08）。线上那一路传容器里的 {@code ToolCallAudit}，子 Agent 于是
-     *       有自己的 run 与自己的工具行；传 {@code null}（裁剪部署、没装持久化）时与以前一样不记账；
-     *   <li>指标：由调用方给，没有 actuator 时它就是 {@code null}。
-     * </ul>
+     * <p>三个可空参数的理由与父侧不同：子有自己的那一轮，没有父的 executionId，传了预算也扣不到；审计
+     * 与指标由调用方给，没装持久化或 actuator 时是 {@code null}。
      *
-     * <p>trace 显式传空实现（P14）：子链没有自己的根 span，画出来的 {@code tool.*} 会挂在
-     * {@code tool.Task} 那段下面却没有对应的运行段，只有半截故事；而半截的 trace 比没有更费人。
-     * 要画全它得让 {@link SubagentRunner} 开自己的 span，那是 A10 的事。
+     * <p>trace 显式传空实现：子链没有自己的根 span，画出来的 {@code tool.*} 会挂在 {@code tool.Task}
+     * 下面却没有对应的运行段，而半截的 trace 比没有更费人。
      *
      * @param toolCallbacks 单回调形态的工具
      * @param toolCallbackProviders provider 形态的工具
@@ -330,11 +290,9 @@ public class SubagentAutoConfiguration {
     /**
      * 委派工具的画像：只有 {@code coding}。
      *
-     * <p>子 Agent 是<b>再开一个能动手的执行体</b>，与 OpenClaw 的 {@code subagents} 同一条：
+     * <p>Agent 是<b>再开一个能动手的执行体</b>，与 OpenClaw 的 {@code subagents} 同一条：
      * 那个工具只在 {@code coding} 里。子 Agent 拿的是父筛过的那份清单（所以不会越权），
      * 但"这个部署允不允许自己派活"与"派出去之后能做什么"是两件事——前者就是这里的画像。
-     *
-     * @return 只给委派工具定画像的登记表
      */
     @Bean
     public ToolTierRegistry subagentTierRegistry() {

@@ -23,15 +23,7 @@ public class AuditProperties {
     /** 记不记新的审计事件，默认 true。 */
     private boolean enabled = true;
 
-    /**
-     * 记不记消息审计（{@code kind=message}），默认 <b>false</b>。
-     *
-     * <p>与上面那个开关默认值不同，是照 OpenClaw 的分法：运行与工具事件是运维账，
-     * 默认就记；消息事件多出「谁跟谁说了话」这种关系数据，默认关，要查投递问题的人自己打开
-     * （{@code docs/gateway/protocol/ledgers.md:117-118}）。
-     *
-     * <p>关掉只影响新行：已有的消息行照常可查、照常按保留期清。
-     */
+        /** 记不记消息审计（{@code kind=message}），默认 <b>false</b>。 */
     private boolean messages = false;
 
     /**

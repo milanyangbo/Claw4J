@@ -47,13 +47,7 @@ public final class McpToolCallback implements ToolCallback {
 
     private final ToolDefinition definition;
 
-    /**
-     * 观测注册表。没开观测时是 {@link ObservationRegistry#NOOP}，调用照常。
-     *
-     * <p>为什么 MCP 要自己起一条 span：框架那条 {@code execute_tool} 分不出这次调用走的是本地函数还是
-     * 远程 server，于是"慢在模型、慢在传输、还是慢在对端"只能靠猜。这一条把传输段的耗时与 server 名字
-     * 单独摆出来。
-     */
+        /** 观测注册表。没开观测时是 {@link ObservationRegistry#NOOP}，调用照常。 */
     private final ObservationRegistry observations;
 
     /**

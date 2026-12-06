@@ -30,37 +30,26 @@ import java.util.regex.Pattern;
  * 同上 ilike '%退货政策%'                                                 → true
  * </pre>
  *
- * <p>前两个都是"交集 trigram ÷ 并集 trigram"，块越长分母越大；{@code word_similarity} 还依赖词
- * 边界，中文没有空格。能用的只有子串匹配，这也正是 OpenClaw 的 FTS5 trigram 的形态
+ * <p>前两个都是"交集 trigram ÷ 并集 trigram"，块越长分母越大；{@code word_similarity} 还依赖词边
+ * 界，中文没有空格。能用的只有子串匹配，这也正是 OpenClaw 的 FTS5 trigram 的形态
  * （{@code packages/memory-host-sdk/src/host/memory-schema.ts:441}）。
  *
- * <p><b>为什么还要拆词项</b>：只拿整句去 {@code ilike}，对中文长问题几乎必然零命中——
- * 用户问「为什么隔壁那家店能退我不能退」，文档里不会有这十七个字连在一起。那样
- * {@code hybrid.enabled=true} 名义上是混合检索，实际只有向量一条腿在跑。
+ * <p>为什么还要拆词项：只拿整句去 {@code ilike}，对中文长问题几乎必然零命中——用户问「为什么隔壁那
+ * 家店能退我不能退」，文档里不会有这十七个字连在一起。那样 {@code hybrid.enabled=true} 名义上是混合
+ * 检索，实际只有向量一条腿在跑。所以一条查询拆成三类（{@link #searchTerms}）：整句（只在不超过配置
+ * 上限时用，默认 12 字）、ASCII 锚点（{@code SKU-2024} 这类向量认不出的编号）、中文 bigram
+ * （{@code 退货政策} → {@code 退货 / 货政 / 政策}，pg_bigm 的思路，用现有 {@code ilike} 就能做）。
  *
- * <p>所以一条查询拆成三类词项（{@link #searchTerms}）：
+ * <p>打分是命中的不同词项数，不是某个词出现了多少次：高频词出现十次会压过命中五个不同词项的块。
  *
- * <ol>
- *   <li><b>整句</b>，只在不长于配置里的整句长度上限（默认 12 字）时用——短查询本身就是最好的词项，
- *       长句加进去只是一条必然不命中的 {@code or}；
- *   <li><b>ASCII 锚点</b>：{@code SKU-2024}、{@code A-07}、{@code v1.2} 这类向量认不出的编号；
- *   <li><b>中文 bigram</b>：连续汉字串内部两两切分（{@code 退货政策} → {@code 退货 / 货政 / 政策}）。
- *       这是 pg_bigm 的思路，用现有 {@code ilike} 就能做，不需要装扩展、也不需要自研分词。
- * </ol>
+ * <p>它不是 BM25，别在文档里写成 BM25：没有 IDF、没有长度归一、也没有倒排索引。真正的 BM25 要
+ * {@code pg_bigm} / {@code zhparser} / ParadeDB 的 {@code pg_search}，三者都要换数据库镜像。
  *
- * <p>打分是<b>命中的不同词项数</b>，不是某个词出现了多少次：一个高频词出现十次会压过命中五个
- * 不同词项的块，那是拿词频当相关度。
+ * <p>索引退化的已知代价：{@code pg_trgm} 的 GIN 索引只对 ≥3 字符的模式有效，2 字 bigram 会走全表扫
+ * 描。当前库是几百段，毫秒级；段数上万时必须换 {@code pg_bigm}。
  *
- * <p><b>它不是 BM25</b>，别在文档里写成 BM25：没有 IDF（{@code 的} 与 {@code 押金} 同权）、
- * 没有长度归一、也没有倒排索引。真正的 BM25 要 {@code pg_bigm} / {@code zhparser} /
- * ParadeDB 的 {@code pg_search}，三者都要换数据库镜像。
- *
- * <p><b>索引退化的已知代价</b>：{@code pg_trgm} 的 GIN 索引只对 ≥3 字符的模式有效，2 字 bigram
- * 会走全表扫描。当前库是几百段，毫秒级；段数上万时必须换 {@code pg_bigm}，那条记在
- * {@code docs/design/knowledge-retrieval.md}。
- *
- * <p>通配符必须转义：{@code ILIKE} 的 {@code %} 与 {@code _} 是通配符。用户问「折扣率 5% 怎么算」
- * 时，不转义就变成 {@code ilike '%5%%'}，匹配所有含 5 的块，而且不报错。
+ * <p>通配符必须转义：用户问「折扣率 5% 怎么算」时，不转义就变成 {@code ilike '%5%%'}，匹配所有含 5
+ * 的块，而且不报错。
  */
 public class KeywordDocumentRetriever implements DocumentRetriever {
 
@@ -282,15 +271,7 @@ public class KeywordDocumentRetriever implements DocumentRetriever {
                 .replace("_", "\\_");
     }
 
-    /**
-     * 列在 SQL 里就取成文本，不解析 {@code metadata} 这个 json 列。
-     *
-     * <p>解析 JSON 要处理 {@code PGobject}、类型转换与缺键三种情况，而这里只需要四个键。
-     * {@code ->>'key'} 在库里就做完，取回来直接是字符串。
-     *
-     * <p>分数是命中的不同词项数（{@code hits} 那一列）：融合要按它加权，归一不在这里做，
-     * 归一属于融合（见 {@link WeightedScoreJoiner}）。
-     */
+        /** 列在 SQL 里就取成文本，不解析 {@code metadata} 这个 json 列。 */
     private static final RowMapper<Document> MAPPER = (rs, rowNum) -> Document.builder()
             .id(rs.getString("id"))
             .text(rs.getString("content"))

@@ -52,15 +52,7 @@ final class Visible {
         return out.toString();
     }
 
-    /**
-     * 这个码位是不是"看不见"的。
-     *
-     * <p>按 Unicode 类别判而不是列字符表：类别是标准给的，字符表会漏。{@code CONTROL} 里
-     * 我们真正想要的（{@code \n \r \t}）已经在前一步折掉了，剩下的都是不该出现的。
-     *
-     * @param codePoint 码位
-     * @return 看不见时为 true
-     */
+        /** 这个码位是不是"看不见"的。 */
     private static boolean hidden(int codePoint) {
         return switch (Character.getType(codePoint)) {
             case Character.CONTROL, Character.FORMAT, Character.SURROGATE,

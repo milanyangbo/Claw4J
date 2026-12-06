@@ -115,12 +115,7 @@ public record SessionScopeProperties(String dmScope, String groupScope) {
         };
     }
 
-    /**
-     * 认不出的值落到 {@code per-group}。
-     *
-     * <p>与 {@link #normalizeDmScope(String)} 不同：这一档错的方向是安全的——分得开。
-     * "群并进主会话"必须显式写 {@code main}，它不是一个会自己发生的默认值（ADR-0032 只拦 dm-scope）。
-     */
+        /** 认不出的值落到 {@code per-group}。 */
     private static String normalizeGroupScope(String value) {
         if (value == null || value.isBlank()) {
             return GROUP_PER_GROUP;

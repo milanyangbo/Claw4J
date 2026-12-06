@@ -31,29 +31,13 @@ public class McpServerProperties {
     /** 总开关。关掉它等于整层不存在，用来在排障时一次性排除 MCP。 */
     private boolean enabled = true;
 
-    /**
-     * 一次 MCP 请求（工具调用、列清单）的等待上限。
-     *
-     * <p>与 {@link #initializationTimeout} 分开：一次调用通常是几百毫秒，
-     * 而握手要等启动器把包解析出来，量级差得远，用同一个值只能二选一——要么调用等太久，
-     * 要么正常的 server 被判成连不上。
-     */
+        /** 一次 MCP 请求（工具调用、列清单）的等待上限。 */
     private Duration requestTimeout = Duration.ofSeconds(30);
 
-    /**
-     * 握手（{@code initialize}）的等待上限。
-     *
-     * <p>默认给到 60 秒，是因为 {@code npx} / {@code uvx} 这类启动器要先解析包、
-     * 可能需要访问 registry：本机实测 {@code npx -y @modelcontextprotocol/server-everything}
-     * 在缓存已热时仍然要 50 秒才走完握手。SDK 的默认值是 20 秒，
-     * 于是一个完全正常的 server 会以 {@code Client failed to initialize} 的形式被判成"配错了"。
-     */
+        /** 握手（{@code initialize}）的等待上限。 */
     private Duration initializationTimeout = Duration.ofSeconds(60);
 
-    /**
-     * 有序：启动日志与工具注册顺序都跟着它走。{@code LinkedHashMap} 是为了让
-     * "配的顺序"＝"装配的顺序"，出问题时不至于每次重启报错顺序都不同。
-     */
+        /** 有序：启动日志与工具注册顺序都跟着它走。{@code LinkedHashMap} 是为了让 "配的顺序"＝"装配的顺序"，出问题时不至于每次重启报错顺序都不同。 */
     private final Map<String, Server> servers = new LinkedHashMap<>();
 
     public boolean isEnabled() {
