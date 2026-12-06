@@ -44,7 +44,6 @@ public class BatchingEmbeddingModel implements EmbeddingModel {
     private final EmbeddingModel delegate;
 
     /**
-     * @param delegate 真模型
      * @throws IllegalArgumentException 传入 {@code null}
      */
     public BatchingEmbeddingModel(EmbeddingModel delegate) {
@@ -56,8 +55,6 @@ public class BatchingEmbeddingModel implements EmbeddingModel {
 
     /**
      * 唯一的闸：超过上限就切片逐批取，顺序拼回。
-     *
-     * @param request 一次要的整批
      * @return 与入参等长、同序的响应
      */
     @Override

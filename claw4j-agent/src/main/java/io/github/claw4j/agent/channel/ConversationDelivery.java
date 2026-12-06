@@ -76,8 +76,6 @@ public class ConversationDelivery {
      * <p>策略在这里生效：{@link NotifyPolicy#SILENT} 一句都不推，但它不等于结果丢了——查得到与推不推
      * 是两件事。
      *
-     * @param target 送到哪个通道的哪个会话
-     * @param policy 这一轮的通知策略
      * @param text 结果全文。空就不推——「什么都没有」推出去只会让人以为坏了
      */
     public void announce(DeliveryTarget target, NotifyPolicy policy, String text) {

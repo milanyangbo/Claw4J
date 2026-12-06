@@ -78,9 +78,6 @@ public class JdbcAuditQuery implements AuditQuery {
 
     private final JdbcTemplate jdbc;
 
-    /**
-     * @param jdbc 主连接池
-     */
     public JdbcAuditQuery(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }

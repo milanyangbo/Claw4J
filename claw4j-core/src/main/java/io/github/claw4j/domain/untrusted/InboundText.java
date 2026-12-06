@@ -33,8 +33,6 @@ public final class InboundText {
      *
      * <p>{@code [System]} → {@code (System)}；行首 {@code System:} → {@code System (untrusted):}。
      * 其它字符一个不动（包括换行与空白）。
-     *
-     * @param text 用户说的话
      * @return 中和后的文本；{@code null} 当作空串
      */
     public static String neutralizeSystemTags(String text) {

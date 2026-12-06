@@ -37,8 +37,6 @@ public final class PersonaCatalog {
     /**
      * 读出来的目录内容。
      *
-     * @param personas 全部人设，按文件名顺序
-     * @param selected 这次生效的那一个
      * @param sections 选中那个人设的共享段，按它声明的顺序
      * @param glossary 选中那个人设的口径，按它声明的顺序
      */
@@ -107,8 +105,6 @@ public final class PersonaCatalog {
      * 拼装，早晚会有一条漏掉时间上下文。
      *
      * @param persona  现成的人设
-     * @param sections 它的共享段，按声明顺序
-     * @param glossary 它的口径，按声明顺序
      * @return 只含这一份人设的目录内容
      */
     public static Catalog single(Persona persona, List<PromptSection> sections, List<GlossarySection> glossary) {

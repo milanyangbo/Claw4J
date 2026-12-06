@@ -60,8 +60,6 @@ public class HttpChatChannel implements ChatChannel {
      * <p>HTTP 是唯一"答案随响应回去"的通道：没有主动推，于是 {@code ConversationDelivery}
      * 那一侧写不出这一行（它会诚实地什么都不写）。投递事实只在这里——响应真的交回给调用方的那一刻。
      *
-     * @param agentPort 跑一轮的那一侧
-     * @param streamExecutor 流式用的线程池
      * @param messageAudit 消息审计，null 时按空实现
      */
     public HttpChatChannel(AgentPort agentPort, Executor streamExecutor, MessageAudit messageAudit) {

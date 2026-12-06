@@ -45,8 +45,6 @@ public final class ContainerLimits {
 
         /**
          * 读一个文件。
-         *
-         * @param path 绝对路径
          * @return 文件内容；不存在、不可读或读失败时为空
          */
         Optional<String> read(String path);

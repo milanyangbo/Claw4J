@@ -27,9 +27,6 @@ public class SessionExpirySweep {
 
     private final SessionService sessions;
 
-    /**
-     * @param sessions 会话服务
-     */
     public SessionExpirySweep(SessionService sessions) {
         this.sessions = Objects.requireNonNull(sessions, "sessions");
     }

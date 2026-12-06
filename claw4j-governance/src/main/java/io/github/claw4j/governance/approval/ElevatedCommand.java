@@ -79,7 +79,6 @@ public final class ElevatedCommand {
     /**
      * 一条命令的结果：回给用户的话，以及这次到底改没改。
      *
-     * @param message 回给用户的那句话
      * @param from 改之前的档；没改时是当前档
      * @param to 改之后的档；**为 {@code null} 表示什么都没改**（被拒、看当前档、用法提示）
      * @param until 到什么时候失效；没改时为 {@code null}
@@ -104,7 +103,6 @@ public final class ElevatedCommand {
      * @param invocation      命令
      * @param elevations      状态
      * @param principal       发起人
-     * @param conversationKey 这一段会话的键
      * @return 结果；{@code changed()} 为真才是一次切换
      */
     public static Result execute(Invocation invocation, Elevations elevations, Principal principal,

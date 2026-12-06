@@ -32,8 +32,6 @@ public class ModelFailureAdvice {
 
     /**
      * 把模型侧失败映射成 503。
-     *
-     * @param failure 路由抛出的失败，原文进日志
      * @return 503 与一句可读的原因
      */
     @ExceptionHandler(ModelFallbackExhaustedException.class)

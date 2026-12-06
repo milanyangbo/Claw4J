@@ -72,15 +72,12 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
 
     /**
      * 默认档：工具名与耗时。
-     *
-     * @param sink 会话事件沉口
      */
     public ToolEventObservationHandler(TurnEventSink sink) {
         this(sink, false);
     }
 
     /**
-     * @param sink 会话事件沉口
      * @param detailed 事件里带不带参数与结果（{@code claw4j.agent.tool-progress=raw}）
      */
     public ToolEventObservationHandler(TurnEventSink sink, boolean detailed) {
@@ -90,8 +87,6 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
 
     /**
      * 告诉它观测注册表在哪（装配时调一次）。
-     *
-     * @param registry 注册表
      */
     public void attachTo(ObservationRegistry registry) {
         this.registry = registry;
@@ -169,9 +164,7 @@ public final class ToolEventObservationHandler implements ObservationHandler<Too
      * <p>失败时不带结果：那一段是异常栈，五百个字符里没有一句是给人看的，而"失败"两个字
      * 已经把要说的说完了（详细原因在 span 与审计里）。
      *
-     * @param context 工具观测上下文
      * @param took 耗时（已经格式化）
-     * @param failed 是不是失败了
      * @return 给人看的一句话
      */
     private String finishedText(ToolCallingObservationContext context, String took, boolean failed) {

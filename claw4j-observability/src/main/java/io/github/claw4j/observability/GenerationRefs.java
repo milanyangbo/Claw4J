@@ -49,7 +49,6 @@ public final class GenerationRefs {
     }
 
     /**
-     * @param executionId 这一轮的编号
      * @return 这对标识；没有（观测关着、或已过期）时为 null
      */
     public static Ref of(String executionId) {
@@ -57,7 +56,6 @@ public final class GenerationRefs {
     }
 
     /**
-     * @param traceId 链路 id（小写十六进制）
      * @param spanId  generation 的 span id（小写十六进制）
      * @param at      写入时刻，只用于过期
      */

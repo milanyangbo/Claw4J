@@ -155,7 +155,6 @@ public class AuditLedger implements AuditSink {
     /**
      * 用默认开关的账本。
      *
-     * @param jdbc 主连接池
      * @param registry 指标注册表，为 null 时只写不计数
      */
     public AuditLedger(JdbcTemplate jdbc, MeterRegistry registry) {
@@ -165,7 +164,6 @@ public class AuditLedger implements AuditSink {
     /**
      * 账本。
      *
-     * @param jdbc 主连接池，必填
      * @param registry 指标注册表，为 null 时只写不计数
      * @param enabled 是否采集新事件；false 时仍照常清旧行
      */
@@ -182,8 +180,6 @@ public class AuditLedger implements AuditSink {
      * （{@code packages/gateway-protocol/src/schema/audit.ts:56}），事件必须属于一次已准入的运行。
      * 一行查不到轮次的审计，按 {@code executionId} 查永远命中不了，留着只会让「这个月跑了多少次」的数字比
      * 能查到的多。它们计入 {@value #SKIPPED}（不是 {@value #WRITE_ERRORS}，那不是写失败，是没有归属）。
-     *
-     * @param event 要落库的事件
      */
     @Override
     public void record(AuditEvent event) {
@@ -296,8 +292,6 @@ public class AuditLedger implements AuditSink {
      *
      * <p>工具事件的错误码是 {@code tool_outcome_unknown}（OpenClaw 同名同义）；运行事件没有对应的
      * 错误码，按「不知道」留空。这两条与 {@code V11} 的配对约束一致。
-     *
-     * @param age 超过多久算孤儿
      * @return 补了多少行
      */
     public int sweepOrphans(Duration age) {
@@ -416,7 +410,6 @@ public class AuditLedger implements AuditSink {
      * schema 里 {@code channel_sender} 必须带 hmac 引用，写不出那引用就不能自称是某个通道里的人。
      *
      * @param message 消息行专有的那组；运行与工具行为 null
-     * @param agentId 这一轮的 agent
      * @return 归属两格，都不为 null
      */
     private static Attribution attributionOf(AuditEvent.Message message, String agentId) {

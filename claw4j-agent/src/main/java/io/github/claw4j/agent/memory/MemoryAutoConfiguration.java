@@ -121,8 +121,6 @@ public class MemoryAutoConfiguration {
      *
      * <p>建不出来、或没有写权限，现在就该炸：等到模型第一次调 {@code MemoryCreate} 才失败的话，
      * 那次失败表现为"记忆没存上"，而这句话在一轮对话里跟"模型决定不记"长得一模一样。
-     *
-     * @param properties 记忆的可调项
      * @return 根目录
      */
     private static Path memoryRoot(MemoryProperties properties) {

@@ -22,15 +22,11 @@ public interface MessageAudit {
 
     /**
      * 一条入站消息处理完了。
-     *
-     * @param record 这一条的事实
      */
     void inbound(Inbound record);
 
     /**
      * 一条出站消息投递结束。
-     *
-     * @param record 这一条的事实
      */
     void outbound(Outbound record);
 
@@ -64,13 +60,9 @@ public interface MessageAudit {
      *
      * @param executionId 这一轮的编号，可为 null
      * @param agentId 哪个 agent 处理的，可为 null（落 unknown）
-     * @param channel 通道名
      * @param chatRef 通道内的会话地址（原文，实现负责假名化）
      * @param messageRef 这条消息在平台上的编号（原文）
-     * @param actorId 发送者在平台上的标识（原文）
-     * @param outcome 结果
      * @param reasonCode 原因码，没有时为 null
-     * @param durationMs 从到达算起的毫秒数
      * @param direct 是不是私聊；null 表示这个调用方不知道（落 {@code unknown}）。
      *     这个事实在通道解析时就有了（ADR-0029：Slack 看 {@code channel_type}、飞书看
      *     {@code chat_type}），审计只是把它传下去，不自己猜
@@ -85,14 +77,9 @@ public interface MessageAudit {
      *
      * @param executionId 这一轮的编号，可为 null（定时任务、审批续跑没有入站那一轮）
      * @param agentId 哪个 agent 产出的，可为 null（落 unknown）
-     * @param channel 通道名
-     * @param chatRef 投递到哪段会话（原文）
      * @param targetRef 投递目标（原文），可为 null
-     * @param outcome 结果
      * @param reasonCode 原因码，没有时为 null
      * @param failureStage 失败发生在哪一段，没有失败时为 null
-     * @param deliveryKind 文本 / 媒体 / 其它
-     * @param durationMs 从开始投递算起的毫秒数
      * @param direct 是不是私聊；null 表示不知道（落 {@code unknown}）
      */
     record Outbound(String executionId, String agentId, String channel, String chatRef, String targetRef,

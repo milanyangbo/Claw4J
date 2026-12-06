@@ -31,8 +31,6 @@ public final class UntrustedDescriptionCallback implements ToolCallback {
 
     /**
      * 包一层，只改描述。
-     *
-     * @param delegate 原工具
      * @return 描述里带"输出不可信"的工具
      */
     public static ToolCallback marking(ToolCallback delegate) {

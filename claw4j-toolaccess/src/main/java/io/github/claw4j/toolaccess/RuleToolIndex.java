@@ -152,7 +152,6 @@ public final class RuleToolIndex implements ToolIndex {
      *
      * <p>名字太短的（&lt;= 2 个字符）不参与：{@code sh}、{@code fs} 这种在英文句子里到处撞。
      *
-     * @param query 模型这一轮写的检索词
      * @param tools 规则点名的工具
      * @return 写到其中一个就返回 true
      */

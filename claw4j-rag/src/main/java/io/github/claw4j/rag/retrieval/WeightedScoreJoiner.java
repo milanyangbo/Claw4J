@@ -106,8 +106,6 @@ public final class WeightedScoreJoiner implements DocumentJoiner {
      * 一次的列表，再当成向量那一路加权就等于把分又乘一次 0.7。advisor 那边用的是
      * {@link org.springframework.ai.rag.retrieval.join.ConcatenationDocumentJoiner}
      * （融合分已在 {@code score} 里，它只负责按 score 排）。
-     *
-     * @param documentsForQuery 每个查询对应的各路文档
      * @return 去重保序后的列表
      */
     @Override

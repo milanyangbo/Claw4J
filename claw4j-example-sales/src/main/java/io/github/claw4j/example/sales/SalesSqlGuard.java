@@ -54,8 +54,6 @@ public final class SalesSqlGuard {
 
     /**
      * 判定这条语句能不能以只读方式执行。
-     *
-     * @param sql 模型给出的原始语句
      * @return 拒绝理由；为空表示通过。返回理由而不是抛异常，是因为拒绝属于正常流程，
      *     模型写出越权 SQL 是预期内的高频事件，理由要原样回给模型让它自纠错
      */
@@ -102,7 +100,6 @@ public final class SalesSqlGuard {
      * <p>多取一行是为了区分刚好 N 行与被截断：只取 N 行的话，这两种情况返回的行数一样，
      * 模型会以为那就是全部。
      *
-     * @param sql 模型给出的原始语句
      * @param maxRows 外层子查询的 limit，调用方通常传上限加一以便判断截断
      * @return 套了上限的语句，里面可以是任意单条查询
      */

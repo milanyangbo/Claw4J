@@ -35,7 +35,6 @@ final class SessionAddress {
      * （ADR-0027），以及定时任务（每次触发自带一个一次性的键）。不重新拼，是因为那个键代表
      * "这一轮仍属于发起时那一段"，重拼会算出另一个。
      *
-     * @param message 入站消息，可能自带整段会话键
      * @param owner 归属键，必须来自 {@link SessionKeys#ownerOf}
      * @return 这一轮用的 sessionId
      */
@@ -53,9 +52,6 @@ final class SessionAddress {
      * "记忆落在 {@code ...:main:<段>}、目标落在 {@code ...:<channel>:<chatId>}"，两个节点都不是对方，
      * 而报错一个也没有。现在没有段，这个分叉从形状上消失了——仍然只留一处，是为了下次加东西时
      * 不会重新长出第二份。
-     *
-     * @param message 入站消息
-     * @param owner 归属键
      * @return 会话键
      */
     String conversationKeyOf(InboundMessage message, String owner) {
@@ -71,8 +67,6 @@ final class SessionAddress {
      * 全走它，而定时任务要的是「跑在自己的会话里，结果仍送到原来那个地方」。一个字段担两件事时，
      * 改哪一件都会把另一件弄坏：把 chatId 换成 {@code cron:<taskId>}，审批卡片就会推进一个不存在的
      * 会话，而这一轮看起来一切正常。
-     *
-     * @param message 入站消息
      * @return 对话身份
      */
     static String conversationOf(InboundMessage message) {

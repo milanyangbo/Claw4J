@@ -18,9 +18,6 @@ public record DeliveryTarget(String channel, String channelRef, Boolean direct) 
 
     /**
      * 不知道私聊还是群的地址。
-     *
-     * @param channel 通道标识
-     * @param channelRef 通道内的地址
      */
     public DeliveryTarget(String channel, String channelRef) {
         this(channel, channelRef, null);

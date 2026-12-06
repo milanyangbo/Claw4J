@@ -44,7 +44,6 @@ public final class FirstChunkTimes {
     }
 
     /**
-     * @param executionId 这一轮的编号
      * @return 首块时刻；没收到任何分块时为 null
      */
     public static Instant of(String executionId) {

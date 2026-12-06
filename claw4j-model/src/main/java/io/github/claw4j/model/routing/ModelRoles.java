@@ -40,8 +40,6 @@ public final class ModelRoles {
 
     /**
      * 取一个角色。
-     *
-     * @param role 角色
      * @return 对应模型；关掉的角色返回一个"一用就报错"的实现，不静默回落
      */
     public ChatModel forRole(ModelRole role) {
@@ -55,8 +53,6 @@ public final class ModelRoles {
 
     /**
      * 这个角色能不能用。
-     *
-     * @param role 角色
      * @return 关掉时为 false
      */
     public boolean enabled(ModelRole role) {

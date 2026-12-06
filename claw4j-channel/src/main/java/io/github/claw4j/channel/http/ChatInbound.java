@@ -21,8 +21,6 @@ final class ChatInbound {
     /**
      * 翻译。
      *
-     * @param resolver 认人
-     * @param request 请求体
      * @param user 请求头里的用户标识，可为 null（缺失即 401）
      * @param chatId 请求头里的会话标识，可为 null
      * @return 入站消息

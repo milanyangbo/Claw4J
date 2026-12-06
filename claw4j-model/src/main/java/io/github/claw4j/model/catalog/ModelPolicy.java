@@ -51,8 +51,6 @@ public final class ModelPolicy {
 
     /**
      * 这个引用放不放行。
-     *
-     * @param ref 引用
      * @return 放行时为 true；白名单为空时永远 true
      */
     public boolean allows(ModelRef ref) {

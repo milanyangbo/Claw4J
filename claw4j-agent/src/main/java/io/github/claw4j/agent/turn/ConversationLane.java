@@ -57,8 +57,6 @@ public final class ConversationLane {
      * <p>前缀 {@code addr:} 只为了让日志里的锁键一眼看出是锁而不是会话。键本身来自
      * {@link SessionKeys#conversationKeyOf}，这里<b>不重新拼</b>——上一条缺陷就是"同一个键两处
      * 拼法"，两处一错位，锁保护的和写的就不是同一段会话，而且不报错。
-     *
-     * @param sessionKey 不含段的会话节点键
      * @return 可直接当锁键用的地址
      */
     public static String addressOf(String sessionKey) {
@@ -70,7 +68,6 @@ public final class ConversationLane {
      * 在这条对话的锁里跑一段活。
      *
      * @param address 对话地址，由 {@link #addressOf} 生成；null 或空白表示不串行化，直接跑
-     * @param work 要执行的活
      * @param <T> 返回值类型
      * @return {@code work} 的返回值
      * @throws LaneBusyException 等到上限还没拿到锁。不能静默丢：已经 ACK 的消息没有任何回音，

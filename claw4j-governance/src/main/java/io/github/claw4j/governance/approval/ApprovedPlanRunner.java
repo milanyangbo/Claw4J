@@ -19,8 +19,6 @@ public interface ApprovedPlanRunner {
 
     /**
      * 跑一次已经批准的计划。
-     *
-     * @param plan 冻结件与来处
      * @return 工具的返回内容
      * @throws RuntimeException 执行失败（沙箱拒绝、工具抛错、参数对不上）
      */
@@ -30,12 +28,8 @@ public interface ApprovedPlanRunner {
      * 一次要执行的调用。
      *
      * @param approvalId 审批编号——闸靠它认出"这次已经批过"，审计里的 {@code approval_id} 也从它来
-     * @param toolName 工具名
      * @param argsJson 冻结住的参数（exec 是 {@code {"cwd":…,"command":…}}，其它工具是参数原文）
      * @param owner 发起人（审批的归属人，也是执行身份）
-     * @param sessionKey 原会话键
-     * @param channel 原通道
-     * @param chatRef 原对话地址
      */
     record Approved(String approvalId, String toolName, String argsJson, String owner, String sessionKey,
                     String channel, String chatRef) {

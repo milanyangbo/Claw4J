@@ -93,7 +93,6 @@ public class DingtalkCallbackController {
      *
      * @param timestamp header 里的毫秒时间戳，验签用；与当前相差超过 1 小时即判非法
      * @param sign header 里的签名（Base64）
-     * @param body 原始报文，未反序列化
      * @return 空串，表示收到了
      */
     @PostMapping(PATH)

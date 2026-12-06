@@ -63,12 +63,6 @@ public record SubagentDefinition(String name,
 
     /**
      * 不带出处的一份定义——给测试与"手上只有内容"的场合。
-     *
-     * @param name 名字
-     * @param description 一行说明
-     * @param systemPrompt 正文
-     * @param tools 白名单
-     * @param disallowedTools 黑名单
      */
     public SubagentDefinition(String name, String description, String systemPrompt,
                               List<String> tools, List<String> disallowedTools) {
@@ -115,8 +109,6 @@ public record SubagentDefinition(String name,
      *
      * <p>文件读不出来、front matter 缺字段、名字冲突、正文为空，都是配置错误，一律在启动时
      * 失败而不是留到第一次委派。
-     *
-     * @param file 定义文件
      * @return 解析出来的定义
      * @throws IllegalStateException 文件读不出来或 front matter 不完整
      */
@@ -153,8 +145,6 @@ public record SubagentDefinition(String name,
      * 白名单那条路由构造方法挡着，而继承全部这条路拿到的是可用工具那一整份，里面就有委派工具
      * 自己。只靠黑名单挡的话，一份没写 {@code disallowedTools} 的定义就能再派一层。两条路都减，
      * 是为了让「子 Agent 能不能再派一个」的答案不依赖这份定义写了什么。
-     *
-     * @param available 当前容器里的全部工具
      * @return 子 Agent 这一趟能用的工具，至少一项
      * @throws IllegalStateException 白名单点名了不存在的工具，或过滤之后一个都不剩
      */
@@ -262,7 +252,6 @@ public record SubagentDefinition(String name,
      *
      * @param frontMatter 定义文件的 front matter
      * @param key 节名，{@code tools} 或 {@code disallowedTools}
-     * @param file 定义文件，只用于报错
      * @return 工具名；这一节没写时为空
      * @throws IllegalStateException 写了这一节但解析不出任何名字
      */

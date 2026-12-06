@@ -87,7 +87,6 @@ public record ToolFilter(List<String> include, List<String> exclude) {
      * 表现是"我明明排掉了它，它还在"。
      *
      * @param pattern 名字或带 {@code *} 的通配
-     * @param name 待判的名字
      * @return true 表示命中
      */
     static boolean globMatches(String pattern, String name) {

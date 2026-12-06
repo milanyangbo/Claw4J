@@ -93,7 +93,6 @@ public class KeywordDocumentRetriever implements DocumentRetriever {
 
     /**
      * @param jdbc       JDBC 句柄
-     * @param sourceKind 只查这个来源的块
      * @param candidates 候选上限，交给 SQL 的 {@code limit}
      * @param substring  词项规则（正则、上限、权重），见 {@link RagProperties.Keyword.Substring}
      */
@@ -108,8 +107,6 @@ public class KeywordDocumentRetriever implements DocumentRetriever {
     /**
      * 检索。异常不在这里吞：这一路挂了要不要影响整体，是混合检索那层的判断
      * （一路挂了还有另一路，两路都挂才抛）。
-     *
-     * @param query 本次检索
      * @return 命中块，分是命中的不同词项数；查询为空时是空列表
      */
     @Override
@@ -150,7 +147,6 @@ public class KeywordDocumentRetriever implements DocumentRetriever {
      * 抵掉，精确匹配的排序优势就没了。实测表现是"编号类查询把同类文档也捞到前面"。
      *
      * @param text   子串
-     * @param weight 命中这一项得几分
      */
     record Term(String text, int weight) {
     }
@@ -230,8 +226,6 @@ public class KeywordDocumentRetriever implements DocumentRetriever {
      *
      * <p>{@code lower()} 两侧都套：{@code ilike} 不区分大小写，但 {@code replace} 已经不用了，
      * 这里保留 {@code ilike} 一个判据即可；{@code escape '\'} 让通配符按字面量处理。
-     *
-     * @param terms 子串个数
      * @return 参数按出现顺序留给调用方填的 SQL
      */
     private static String sqlFor(List<Term> terms) {
@@ -261,8 +255,6 @@ public class KeywordDocumentRetriever implements DocumentRetriever {
      *
      * <p>先转反斜杠：反过来会把新加的转义符再转一次，{@code \%} 变成 {@code \\%}，
      * 在 {@code escape '\'} 下会被当成"一个反斜杠加一个通配符"。
-     *
-     * @param text 子串原文
      * @return 可直接放进 {@code ilike} 模式串的转义结果
      */
     static String escapeLike(String text) {

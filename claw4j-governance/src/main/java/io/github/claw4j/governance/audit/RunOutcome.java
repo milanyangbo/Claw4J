@@ -22,7 +22,6 @@ import java.util.concurrent.TimeoutException;
  * <p>只做运行级：工具级的失败来自工具自己抛的异常，与这里不是同一个问题域。
  *
  * @param status 结局，只会是 failed / cancelled / timed_out
- * @param errorCode 对应的归一化错误码
  */
 public record RunOutcome(AuditStatus status, AuditErrorCode errorCode) {
 

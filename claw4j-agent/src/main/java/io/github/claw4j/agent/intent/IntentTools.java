@@ -35,9 +35,6 @@ public final class IntentTools implements ToolCallbackProvider {
 
     private final StandingIntents store;
 
-    /**
-     * @param store 意图存储
-     */
     public IntentTools(StandingIntents store) {
         this.store = store;
     }

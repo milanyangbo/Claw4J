@@ -81,7 +81,6 @@ public final class ExplicitQueryAugmenter implements QueryAugmenter {
      * 拼这一轮的用户消息。
      *
      * @param query     原始查询（历史与 context 原样带过去）
-     * @param documents 检索到的段落，可空
      * @return 换过 text 的查询
      */
     @Override

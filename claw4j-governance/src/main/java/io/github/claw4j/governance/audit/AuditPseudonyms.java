@@ -55,9 +55,6 @@ public final class AuditPseudonyms {
 
     private volatile SecretKeySpec key;
 
-    /**
-     * @param jdbc 主连接池，必填
-     */
     public AuditPseudonyms(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }

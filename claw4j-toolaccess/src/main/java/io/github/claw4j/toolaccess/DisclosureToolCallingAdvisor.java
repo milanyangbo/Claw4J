@@ -242,7 +242,6 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
      * <p>判据取**用户原话**而不是模型的检索词：后者由模型改写，用户说"让我选"它可能写成
      * {@code deployment environment release pipeline}。用户说了什么，是这一层唯一稳定的输入。
      *
-     * @param callbacks 这一轮可用的回调
      * @param selected  要交给模型的清单
      * @param text      本轮用户消息正文，可为 null
      */
@@ -295,8 +294,6 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
      * （Spring AI 问答顾问的形状），到这一步「最后一条 user 消息」里已经混着几段文档。实测过一次：
      * 用户只问"这个网页在讲什么"，按最后一条消息匹配却命中了 Bash 那条规则（文档里有"执行""测试"），
      * 于是每一轮都白给一个 Bash。
-     *
-     * @param context Advisor 上下文
      * @return 用户原话；调用方没写这个键时为 null（失败姿势是"什么都不点亮"）
      */
     private static @Nullable String userTextOf(Map<String, Object> context) {
@@ -318,7 +315,6 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
      * <p>名字对不上时静默跳过：登记方在，回调不在，说明它被工具策略（档位 / allow / deny）挡掉了，
      * 那是策略该有的结果。这里告警的话，每个挡掉的场景都会刷一条，而挡掉是常态。
      *
-     * @param callbacks 这一轮可用的回调
      * @param injected  上游登记的注入工具名
      * @param selected  要交给模型的清单
      */
@@ -385,8 +381,6 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
      * {@code [{"name":"Read","description":"…","input":"…"}]}。只认一种的失效方式很坏——
      * 解析不出来只是"第二轮清单没更新"，模型搜到了工具却调不动，而日志上一个字都没有。
      * 所以这条既做兼容，也在"响应非空却一个名字都没解出来"时告警。
-     *
-     * @param response 检索工具的一条响应
      * @return 工具名，按出现顺序；解不出来时为空
      */
     private List<String> namesIn(ToolResponse response) {
@@ -471,7 +465,6 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
         }
 
         /**
-         * @param value 检索索引，必填
          * @return this
          */
         public Builder toolIndex(ToolIndex value) {
@@ -481,7 +474,6 @@ public class DisclosureToolCallingAdvisor extends ToolCallingAdvisor {
         }
 
         /**
-         * @param value 露出策略与检索参数
          * @return this
          */
         public Builder properties(ToolSearchProperties value) {

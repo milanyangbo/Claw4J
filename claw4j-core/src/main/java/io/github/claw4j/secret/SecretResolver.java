@@ -53,8 +53,6 @@ public interface SecretResolver {
      *
      * <p>写成静态方法而不是各自约一遍：这条规则被报错消息、文档与测试同时引用，两处各写一份必然
      * 改一处漏一处。
-     *
-     * @param name 句柄名
      * @return 对应的环境变量名
      */
     static String environmentName(String name) {

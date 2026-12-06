@@ -46,9 +46,6 @@ public class JdbcDecisionFacts implements DecisionFacts {
     /** 写失败只打一次日志：一次库故障不该变成一整页刷屏。 */
     private volatile boolean warned;
 
-    /**
-     * @param jdbc 主连接池，必填
-     */
     public JdbcDecisionFacts(JdbcTemplate jdbc) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
     }

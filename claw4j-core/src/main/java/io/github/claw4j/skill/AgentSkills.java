@@ -85,7 +85,6 @@ public final class AgentSkills {
      * 补这一行不是锦上添花：技能可以随包带脚本与数据文件（OpenClaw 的形态，{@code {baseDir}}），
      * 模型拿不到目录就只能靠猜路径，那份脚本永远跑不起来。
      *
-     * @param directory 技能目录
      * @param reviewDirectory 审批标记目录；{@code null} 表示技能目录下的 {@code .review}
      * @param requireApproval 没有审批标记时是否拒绝加载。false 只给"我知道自己在做什么"的部署
      * @return 名为 {@link #TOOL_NAME} 的工具回调
@@ -144,8 +143,6 @@ public final class AgentSkills {
      * {@code {baseDir}/scripts/run.sh"）。原样替换而不是留占位符：模型不该被要求知道某个框架的模板约定。
      *
      * @param workspace 路径映射（本地是恒等，容器沙箱里换成容器内路径）
-     * @param skillDirectory 这份技能的目录
-     * @param content 正文
      * @return 正文前面多一行目录、里面的 {@code {baseDir}} 已替换
      */
     private static String withBaseDirectory(Workspace workspace, Path skillDirectory, String content) {

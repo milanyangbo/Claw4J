@@ -42,7 +42,6 @@ final class MeasuredSemanticCache implements SemanticCache {
      *
      * <p>与 {@code ExportHealthSpanExporter.wrap} 同一个约定：观测没开就不该多一层壳。
      *
-     * @param delegate 框架的缓存
      * @param meters   指标注册表，可为 null
      * @return 计数版，或原对象
      */
@@ -69,7 +68,6 @@ final class MeasuredSemanticCache implements SemanticCache {
      * 默认实现内部若再调单参 {@code get}，那是 delegate 自己的调用，不会在我这里重复计数。
      *
      * @param queryHash   问题哈希
-     * @param contextHash 上下文哈希
      * @return 命中的响应
      */
     @Override
@@ -103,7 +101,6 @@ final class MeasuredSemanticCache implements SemanticCache {
      *
      * @param queryHash   问题哈希
      * @param response    要缓存的回答
-     * @param contextHash 上下文哈希
      * @param ttl         存活多久
      */
     @Override

@@ -48,7 +48,6 @@ public final class FeishuConnectionFailures {
     /**
      * 一条失败判定：类别加一句原因。
      *
-     * @param kind 哪一类
      * @param reason 一句话，进日志也进启动失败的报错——运维看的是这句，不是堆栈
      */
     public record Verdict(Kind kind, String reason) {

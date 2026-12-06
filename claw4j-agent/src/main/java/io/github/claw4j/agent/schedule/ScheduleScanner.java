@@ -117,8 +117,6 @@ public class ScheduleScanner {
      *
      * <p>权限在开跑之前算，不在跑的过程中撞（P05）：让 run 开起来再由鉴权 Advisor 一个个拒掉，
      * 结果是一条每天照跑的任务每天交回一句「没有权限」，看起来像在正常工作。
-     *
-     * @param task 本轮认领到的一条任务
      */
     void fire(ScheduleStore.Due task) {
         Instant now = Instant.now();
@@ -189,8 +187,6 @@ public class ScheduleScanner {
      * 出去，不让编排层从 {@code conversationId} 猜：猜的代价是那条路上要有一个「自带会话身份」的隐式
      * 分支，而它的判据借的是另一个字段的语义。
      *
-     * @param task 本轮要跑的任务
-     * @param owner 任务主人此刻的身份
      * @param now 本次触发时刻
      * @return 交给 {@link TaskLauncher} 的消息
      */
@@ -237,7 +233,6 @@ public class ScheduleScanner {
      * <p>推不出去（HTTP 部署、或者通道没实现推）时只留一条 WARN：停用已经落库，
      * {@code disabled_reason} 就在那一行上，查调度表就能看到。
      *
-     * @param task 被停用的任务
      * @param after 记完失败之后的样子
      * @param error 最后一次失败的原因
      */

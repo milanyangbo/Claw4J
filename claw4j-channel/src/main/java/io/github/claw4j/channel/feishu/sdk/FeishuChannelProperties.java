@@ -78,8 +78,6 @@ public class FeishuChannelProperties {
      * 这个用户能不能用这条通道。
      *
      * <p>{@code ["*"]} 是显式写下的"谁都行"，与"忘了配"（空集合）在行为上必须能区分开。
-     *
-     * @param openId 通道侧的用户标识
      * @return 在名单里时为 {@code true}
      */
     public boolean allows(String openId) {

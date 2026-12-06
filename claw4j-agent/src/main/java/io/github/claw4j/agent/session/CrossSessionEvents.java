@@ -28,8 +28,6 @@ public interface CrossSessionEvents {
     /**
      * 按条件在全部会话里查找，顺序与框架的读入口一致：{@code seq} 升序，再按
      * {@code page} / {@code pageSize} 前向切片。
-     *
-     * @param search 查询条件
      * @return 这一页的事件，没有命中时是空列表
      */
     List<SessionEvent> find(Search search);

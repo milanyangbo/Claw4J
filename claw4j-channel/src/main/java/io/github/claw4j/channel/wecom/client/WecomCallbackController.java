@@ -78,7 +78,6 @@ public class WecomCallbackController {
      *
      * @param signature 平台带来的 {@code msg_signature}，允许缺失（缺失即验签失败）
      * @param timestamp 平台带来的时间戳
-     * @param nonce 平台带来的随机串
      * @param echostr 加密后的验证串
      * @return 解密后的 {@code echostr}；验签或解密失败时返回空串
      */
@@ -104,7 +103,6 @@ public class WecomCallbackController {
      *
      * @param signature 平台带来的 {@code msg_signature}，覆盖的是密文
      * @param timestamp 平台带来的时间戳
-     * @param nonce 平台带来的随机串
      * @param body 回调报文，形如只含 {@code Encrypt} 的 XML
      * @return 恒为空串
      */

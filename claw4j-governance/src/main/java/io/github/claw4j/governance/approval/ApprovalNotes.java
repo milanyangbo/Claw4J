@@ -28,9 +28,6 @@ final class ApprovalNotes {
      *
      * <p>{@code allow-always} 只有真的写进放行表才能说"下次不再问"——写零条却这么说，
      * 是在让点按钮的人以为一件事发生了而它没有。
-     *
-     * @param decision 结论档位
-     * @param written 真正写进放行表的条数
      * @return 回给操作者的那句
      */
     static String approvedText(ApprovalChoice decision, int written) {
@@ -50,11 +47,6 @@ final class ApprovalNotes {
      * 缺"别重跑"那一句，模型会把同一件事再做一遍——而这一条的批准已经用掉了；
      * 缺"接着做"那一句，它把叫醒读成"最后一问"，汇报完就收工，
      * 同一轮里剩下没做的步骤再没人做（现场：登记完台账就停了，给客户的说明和每月作业都没做）。
-     *
-     * @param toolName 工具名
-     * @param decision 结论档位
-     * @param written 写进放行表的条数
-     * @param result 工具的真实输出
      * @return 叫醒文案
      */
     static String executedNote(String toolName, ApprovalChoice decision, int written,
@@ -74,9 +66,6 @@ final class ApprovalNotes {
      *
      * <p>失败也算用掉（一次性凭证按"尝试"计数）：不说清这一点，模型会自己重试，而它那次调用
      * 已经没有批准可兑了。
-     *
-     * @param toolName 工具名
-     * @param failure 失败原因
      * @return 叫醒文案
      */
     static String failedNote(String toolName, RuntimeException failure) {
@@ -88,7 +77,6 @@ final class ApprovalNotes {
     /**
      * 拒绝之后回给操作者的那一句。
      *
-     * @param toolName 工具名
      * @param reason 拒绝理由，可为 null
      * @return 回给操作者的话
      */
@@ -111,7 +99,6 @@ final class ApprovalNotes {
      * <p>两种情形分开写而不是一句通吃：没有理由时上面根本不存在「理由：」那一段，
      * 一句"照上面那段说"就落空了，模型只能自己补一个——那正是要防的事。
      *
-     * @param toolName 工具名
      * @param reason 拒绝理由，可为 null
      * @return 交给模型的文本
      */
@@ -136,8 +123,6 @@ final class ApprovalNotes {
 
     /**
      * 资格不合格那句话。两档分开说，因为下一步不同。
-     *
-     * @param refused 拒绝的原因
      * @return 回给操作者的话
      */
     static String refusalText(ApprovalVerdict refused) {

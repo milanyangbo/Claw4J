@@ -41,7 +41,6 @@ public interface ProgressCards {
      * <p>两个字段都空 = 清空（置 null 并 +1，不删行）。这与它的
      * "retain revision tombstones" 一致。
      *
-     * @param sessionKey 会话 id（含段）
      * @param write      这一份
      * @return 三态之一
      * @throws Rejected 超限或内容不合法
@@ -50,8 +49,6 @@ public interface ProgressCards {
 
     /**
      * 读回这一段当前的卡。
-     *
-     * @param sessionKey 会话 id
      * @return 没有卡（或已清空）时为空
      */
     Optional<Card> of(String sessionKey);
@@ -69,7 +66,6 @@ public interface ProgressCards {
      * <p>工具入参里的 {@code activeForm} 不进卡：那是给模型看的措辞，不是进度。
      *
      * @param step   做什么
-     * @param status 到哪了
      */
     record Step(String step, Status status) {
     }
@@ -87,7 +83,6 @@ public interface ProgressCards {
     /**
      * 一张卡。
      *
-     * @param sessionKey 属于哪一段
      * @param revision   版本，从 1 开始，每次写 +1
      * @param markdown   备注，可为 null
      * @param steps      计划，可为空
@@ -115,8 +110,6 @@ public interface ProgressCards {
 
         /**
          * 版本不符，没写。
-         *
-         * @param current 库里当前那一份
          */
         record Stale(Card current) implements Outcome {
         }
@@ -144,8 +137,6 @@ public interface ProgressCards {
      *
      * <p>清洗的是不可见字符与双向控制字符：它们能把"看起来一样"的两步排成不同顺序，
      * 而投递面是按顺序渲染的。
-     *
-     * @param steps 模型交上来的计划
      * @return 清洗后的副本；空列表表示清空
      * @throws Rejected 超限
      */

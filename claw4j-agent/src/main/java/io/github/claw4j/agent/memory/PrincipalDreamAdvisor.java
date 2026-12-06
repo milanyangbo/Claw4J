@@ -92,8 +92,6 @@ public final class PrincipalDreamAdvisor implements BaseAdvisor {
 
     /**
      * 这个人的记忆目录。与 {@code PrincipalMemoryAdvisor#directoryOf} 同一个路径。
-     *
-     * @param userId 通道侧的用户标识
      * @return 根目录下的一个子目录
      */
     public Path directoryOf(String userId) {

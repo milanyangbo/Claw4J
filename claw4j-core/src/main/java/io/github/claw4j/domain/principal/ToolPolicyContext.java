@@ -14,7 +14,6 @@ package io.github.claw4j.domain.principal;
  * @param channel 通道名（{@code feishu} / {@code wecom} / {@code http} / ...），未知为 null
  * @param senderId 这一轮的发送者标识；没有身份时为 null
  * @param groupId 渠道群标识；不是群聊时为 null
- * @param sandboxed 这一轮是不是在沙箱会话里跑
  * @param subagentRole 子 Agent 的角色（如 {@code leaf}）；主链为 null
  * @param inherited 从父会话继承下来的那一层；没有父会话时为 null
  */
@@ -36,7 +35,6 @@ public record ToolPolicyContext(String agentId,
      * 只有身份与通道的上下文：主链每轮最少能拿到这两样。
      *
      * @param channel  通道名
-     * @param senderId 发送者
      * @return 上下文
      */
     public static ToolPolicyContext of(String channel, String senderId) {
@@ -45,8 +43,6 @@ public record ToolPolicyContext(String agentId,
 
     /**
      * 换一个 provider。模型路由每轮可能换一家，换完之后按模型的那几层跟着变。
-     *
-     * @param key provider 键
      * @return 新的上下文
      */
     public ToolPolicyContext withProvider(String key) {
@@ -59,8 +55,6 @@ public record ToolPolicyContext(String agentId,
      * <p>沙箱层（第 9 层）只看这一个字段：它决定 {@code tools.sandbox.tools} 那三张表生不生效。
      * 部署级的值由装配处给（{@code claw4j.tools.sandbox.mode}），逐会话的判定还没做
      * （{@code mode=non-main} 配了启动失败，见 {@code SandboxProperties#requireUsable}）。
-     *
-     * @param enabled 这一轮是不是跑在沙箱里
      * @return 新的上下文
      */
     public ToolPolicyContext withSandboxed(boolean enabled) {
@@ -69,8 +63,6 @@ public record ToolPolicyContext(String agentId,
 
     /**
      * 换一个子 Agent 角色。
-     *
-     * @param role 角色名
      * @return 新的上下文
      */
     public ToolPolicyContext withSubagentRole(String role) {
@@ -79,8 +71,6 @@ public record ToolPolicyContext(String agentId,
 
     /**
      * 带上从父会话继承的那一层。
-     *
-     * @param layer 父会话的策略层
      * @return 新的上下文
      */
     public ToolPolicyContext withInherited(ToolPolicyLayer layer) {

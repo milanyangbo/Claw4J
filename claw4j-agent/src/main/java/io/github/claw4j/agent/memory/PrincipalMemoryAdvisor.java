@@ -102,8 +102,6 @@ public final class PrincipalMemoryAdvisor implements BaseAdvisor {
 
     /**
      * 这个人的记忆目录。
-     *
-     * @param userId 通道侧的用户标识
      * @return 根目录下的一个子目录（不保证已存在，第一次写入时由库创建）
      */
     Path directoryOf(String userId) {
@@ -122,7 +120,6 @@ public final class PrincipalMemoryAdvisor implements BaseAdvisor {
      * （票 33 复跑时被 {@code SessionMemoryTest} 钉住的，就是这一处）。
      *
      * @param request   已经过库那份处理过的请求
-     * @param directory 这个人的记忆目录
      * @return 带上索引的请求
      */
     private ChatClientRequest withIndex(ChatClientRequest request, Path directory) {

@@ -24,7 +24,6 @@ public record OutboundMessage(String chatId, String text, boolean finalChunk, St
     /**
      * 一条结束了的整块回答，不带轮次编号。
      *
-     * @param chatId 回哪条会话
      * @param text   要发出去的内容
      * @return 出站消息
      */
@@ -35,7 +34,6 @@ public record OutboundMessage(String chatId, String text, boolean finalChunk, St
     /**
      * 一条结束了的整块回答，带轮次编号。
      *
-     * @param chatId 回哪条会话
      * @param text   要发出去的内容
      * @param executionId  这一轮的编号，可以为 {@code null}
      * @return 出站消息
@@ -47,7 +45,6 @@ public record OutboundMessage(String chatId, String text, boolean finalChunk, St
     /**
      * 流式回答里的一块，不是结束信号。
      *
-     * @param chatId 回哪条会话
      * @param text   这一块的内容
      * @return 出站消息，{@code finalChunk} 为 false
      */
@@ -58,7 +55,6 @@ public record OutboundMessage(String chatId, String text, boolean finalChunk, St
     /**
      * 流式回答里的一块，带轮次编号。
      *
-     * @param chatId 回哪条会话
      * @param text   这一块的内容
      * @param executionId  这一轮的编号，可以为 {@code null}
      * @return 出站消息，{@code finalChunk} 为 false

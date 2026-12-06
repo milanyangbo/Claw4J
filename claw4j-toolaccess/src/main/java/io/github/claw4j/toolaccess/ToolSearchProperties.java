@@ -268,7 +268,6 @@ public record ToolSearchProperties(Index index, int maxResults, Lucene lucene, M
      * <p>留着是因为"换索引"与"露出多少"是两件事，改一件不该逼调用方填另一件的四个参数。
      *
      * @param index      索引
-     * @param maxResults 一次返回几个候选
      * @param lucene     lucene 那档的参数
      */
     public ToolSearchProperties(Index index, int maxResults, Lucene lucene) {

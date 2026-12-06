@@ -80,7 +80,6 @@ public final class SubagentDelegation implements ToolCallback {
      * 带着给定的身份跑一段——只给后台任务用（另一个线程上 {@link ThreadLocal} 是空的）。
      *
      * @param principal 提交后台任务那一刻的身份
-     * @param body 要在那个身份下跑的活
      * @param <T> 返回类型
      * @return {@code body} 的结果
      */
@@ -137,8 +136,6 @@ public final class SubagentDelegation implements ToolCallback {
      * 一段结论文本回来是 {@code "\"结论：128400\""}，里面的换行也变成字面的 {@code \\n}。
      * 模型看到的应该是那段文本本身，所以这里还原一层。解析不动就原样返回：宁可多两个引号，
      * 也不能把结论吞掉。
-     *
-     * @param result 库返回的原始值
      * @return 纯文本
      */
     private static String plainText(String result) {

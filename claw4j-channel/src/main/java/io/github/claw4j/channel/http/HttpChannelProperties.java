@@ -65,8 +65,6 @@ public class HttpChannelProperties {
      *
      * <p>通配只认一个字符 {@code *}（整条白名单就是 {@code ["*"]}）：那是显式写下的"谁都行"，
      * 与"忘了配"（空集合）在行为上必须能区分开。
-     *
-     * @param userId 请求头里的用户标识
      * @return 在名单里时为 {@code true}
      */
     public boolean allows(String userId) {

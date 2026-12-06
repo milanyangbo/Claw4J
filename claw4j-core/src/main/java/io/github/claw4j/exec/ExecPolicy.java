@@ -77,7 +77,6 @@ public final class ExecPolicy {
      * 就写 {@code FOO=bar cmd}）。方法仍然收 {@code overrides}，因为拒改 {@code PATH} 这条判据
      * 不依赖"调用方现在能不能传"。
      *
-     * @param inherited 继承来的环境
      * @param overrides 本次调用要覆盖的变量，可以为 {@code null}
      * @return 合并后的不可变环境，含 {@link #SHELL_MARKER}
      * @throws ExecViolationException 键为空、覆盖了 {@code PATH} 或加载器变量，或值为空白
@@ -120,8 +119,6 @@ public final class ExecPolicy {
     /**
      * 拒绝以 root 跑。判据取 {@code user.name} 而不是 uid：uid 没有跨平台的纯 Java 读法。
      * 真正的保证是容器镜像的 {@code USER}，这一条只挡"应用被跑成 root"。
-     *
-     * @param accountName 当前执行账号
      * @throws ExecViolationException 账号取不到，或账号就是 root
      */
     public static void requireNonRoot(String accountName) {
@@ -153,7 +150,6 @@ public final class ExecPolicy {
      * 只认 argv 的可执行名），白名单不在这里多判一次。
      *
      * @param allow 白名单条目，逐项 strip 后比较；{@code null} 项被跳过
-     * @param command 模型给的整条命令
      * @return 放行返回 {@code true}；命令为空、有段没命中，或含上述"连段都不算"的形态时返回
      *     {@code false}
      */
@@ -211,7 +207,6 @@ public final class ExecPolicy {
      * @param ask              什么时候问人
      * @param autoReview       未命中时是否先问复核器
      * @param host             在哪跑
-     * @param strictInlineEval 解释器内联求值一律走审批
      * @param askFallback      等不到人时按哪一档处置
      */
     public record Settings(ExecProperties.Security security,
@@ -227,11 +222,8 @@ public final class ExecPolicy {
          * <p>只给"只想摆五个字段"的调用方（用例、以及只关心三段式的诊断代码）用。生产路径走
          * {@code ExecProperties#settings()}，它总会带上配置里那一档。
          *
-         * @param security 放行到什么程度
          * @param ask 什么时候问人
          * @param autoReview 未命中时是否先问复核器
-         * @param host 在哪跑
-         * @param strictInlineEval 解释器内联求值一律走审批
          */
         public Settings(ExecProperties.Security security, ExecProperties.Ask ask, boolean autoReview,
                         ExecProperties.Host host, boolean strictInlineEval) {
@@ -245,8 +237,6 @@ public final class ExecPolicy {
      * <p>预设不管兜底档：{@code askFallback} 是部署级的一个独立决定（"等不到人怎么办"），
      * 与"哪一档"没有对应关系。这里给 {@link ExecProperties.AskFallback#DENY}，
      * 与外层的默认值一致；真正生效的那个由 {@code ExecProperties#settings()} 盖上来。
-     *
-     * @param mode 预设
      * @return 展开后的三段式
      */
     public static Settings expand(ExecProperties.Mode mode) {
@@ -275,8 +265,6 @@ public final class ExecPolicy {
      * <p>{@code ALLOWLIST} 档在这里恒等于不放：能走到"等不到人"这一步的，正是<b>没有命中</b>白名单
      * 的那些命令（命中的早就 {@code RUN} 了）。写成"再查一次白名单"是同一件事的两次实现，
      * 而两处口径迟早会分开。
-     *
-     * @param settings 生效策略
      * @return 放行一次时为 {@code true}
      */
     public static boolean fallbackAllows(Settings settings) {
@@ -300,8 +288,6 @@ public final class ExecPolicy {
      *
      * <p>这条反解最关键的一句：{@code security=full} 配 {@code ask=always} <b>反解回 {@code ASK}</b>，
      * 意思是"每条都问"。实现里别把 {@code full} 当成"什么都不问"。
-     *
-     * @param settings 三段式
      * @return 最贴近的那一档
      */
     public static ExecProperties.Mode modeOf(Settings settings) {
@@ -369,8 +355,6 @@ public final class ExecPolicy {
      * <p>差别只在 {@code security=allowlist} + {@code ask=on-miss} 下"文本命中白名单但入口说不清"这一格：
      * 白名单按整条命令匹配，{@code ./run.sh} 可以配进去，而它是什么程序取决于那个文件本身——
      * {@code full} 档不看白名单，所以不受这条影响。
-     *
-     * @param command 模型的原始命令
      * @return 至少一段、且每段都取得到可执行名时为 {@code true}
      */
     public static boolean analysisOk(String command) {
@@ -426,8 +410,6 @@ public final class ExecPolicy {
      * <p>清单照 ADR-0030 裁决四那张表抄全，不只抄七个解释器：漏一个就等于给那个解释器留了一条
      * "白名单直通任意代码"的路。按<b>可执行文件名的 basename</b> 认（{@code /usr/bin/python3} 与
      * {@code python3} 是同一个东西），参数里出现对应旗标即算命中。
-     *
-     * @param segment 一段命令
      * @return 命中时为 {@code true}
      */
     public static boolean inlineEval(String segment) {
@@ -538,8 +520,6 @@ public final class ExecPolicy {
      *   <li>首 token 含 {@code =}：{@code FOO=bar cmd} 的形式，真正的可执行名在第二个 token，本层不解析。</li>
      *   <li>首 token 以 {@code $} 或引号开头：变量展开与引号，本层都不解析。</li>
      * </ul>
-     *
-     * @param segment 一段命令
      * @return 可以落库的 pattern；表达不出来时为空
      */
     public static java.util.Optional<String> patternOf(String segment) {

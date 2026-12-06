@@ -417,7 +417,6 @@ public record ObservabilityProperties(Boolean enabled,
      * {@code http://localhost:3000/v1/traces} 上——404，而且 exporter 只记一条「导出失败」，
      * 看起来像 Langfuse 没起来。两种路径分开写死在各自的地方。
      *
-     * @param enabled 这一条出口开不开
      * @param endpoint Langfuse 的基地址，例如 {@code http://localhost:3000}（自托管）或
      *     {@code https://cloud.langfuse.com}。写全的
      *     {@code …/api/public/otel/v1/traces} 也认

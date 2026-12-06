@@ -19,7 +19,6 @@ import java.util.Objects;
  * @param completed {@code completed} 行按 {@code completedAt} 的保留期
  * @param failed {@code failed} 行按 {@code failedAt} 的保留期
  * @param maxCompleted 留多少条 completed（去重窗口的条数上限）
- * @param maxFailed 留多少条 failed
  */
 public record Retention(Duration pending,
                         Duration completed,

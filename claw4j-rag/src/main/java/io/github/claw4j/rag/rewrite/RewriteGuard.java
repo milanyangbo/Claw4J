@@ -29,7 +29,6 @@ public interface RewriteGuard {
      * 改写结果有没有把原问题里必须保留的东西带过来。
      *
      * @param question  用户原问题
-     * @param rewritten 模型给出的改写（已清洗）
      * @return false = 不接受这次改写，回落原问题
      */
     boolean keepsAll(String question, String rewritten);

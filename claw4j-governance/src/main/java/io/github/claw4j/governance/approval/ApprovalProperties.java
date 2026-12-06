@@ -58,8 +58,6 @@ public class ApprovalProperties {
 
     /**
      * 设置有效期。过期边界由应用写入 {@code expires_at}，不依赖表上的默认值。
-     *
-     * @param ttl 有效期
      */
     public void setTtl(Duration ttl) {
         this.ttl = ttl;
@@ -76,8 +74,6 @@ public class ApprovalProperties {
 
     /**
      * 设置审批人名单。传 null 等于清空。
-     *
-     * @param approvers 审批人名单
      */
     public void setApprovers(List<String> approvers) {
         this.approvers = approvers == null ? new ArrayList<>() : new ArrayList<>(approvers);
@@ -94,8 +90,6 @@ public class ApprovalProperties {
 
     /**
      * 设置要审批的工具名。传 null 等于清空。
-     *
-     * @param requiredTools 工具名清单
      */
     public void setRequiredTools(List<String> requiredTools) {
         this.requiredTools = requiredTools == null ? new ArrayList<>() : new ArrayList<>(requiredTools);
@@ -180,8 +174,6 @@ public class ApprovalProperties {
 
     /**
      * 设置过期清扫间隔。
-     *
-     * @param sweepInterval 间隔
      */
     public void setSweepInterval(Duration sweepInterval) {
         this.sweepInterval = sweepInterval == null ? Duration.ofMinutes(1) : sweepInterval;

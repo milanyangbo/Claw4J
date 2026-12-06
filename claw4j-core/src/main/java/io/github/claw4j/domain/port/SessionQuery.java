@@ -55,7 +55,6 @@ public interface SessionQuery {
     /**
      * 一条会话的逐轮。
      *
-     * @param owner 归属键
      * @param sessionId 会话 id（就是会话键，ADR-0026 修订）
      * @param limit 最多回几条，实现里钳到 1..{@link #MAX_LIMIT}
      * @return 会话；不属于这个人或不存在时为空
@@ -74,7 +73,6 @@ public interface SessionQuery {
     /**
      * 侧边栏的一行。
      *
-     * @param id 会话 id
      * @param createdAt 建的时候
      * @param lastActivityAt 最后一条事件的时刻；一条事件都没有时等于 {@code createdAt}
      * @param title 显示名：首条用户消息截断，没有消息时是"新对话"
@@ -85,9 +83,7 @@ public interface SessionQuery {
     /**
      * 一条会话的逐轮。
      *
-     * @param id 会话 id
      * @param createdAt 建的时候
-     * @param turns 从最早开始的一页
      * @param hasMore 后面还有没有
      */
     record Conversation(String id, Instant createdAt, List<Turn> turns, boolean hasMore) {
@@ -96,7 +92,6 @@ public interface SessionQuery {
     /**
      * 一轮。
      *
-     * @param id 事件编号
      * @param at 说的时刻
      * @param role {@code user} / {@code assistant} / {@code tool} / {@code system}
      * @param text 正文；工具轮可能为空（那是"调了什么"，不在这一列）

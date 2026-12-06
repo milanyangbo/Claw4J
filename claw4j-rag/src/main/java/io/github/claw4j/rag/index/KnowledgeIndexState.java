@@ -138,8 +138,6 @@ public final class KnowledgeIndexState {
 
     /**
      * 同步完成。
-     *
-     * @param result 这次的统计
      */
     public void markReady(KnowledgeIndexer.Stats result) {
         Objects.requireNonNull(result, "result");
@@ -151,8 +149,6 @@ public final class KnowledgeIndexState {
 
     /**
      * 同步失败。同样放行等待方——让人立刻拿到 503，而不是陪着一个死掉的同步干等。
-     *
-     * @param reason 失败原因（异常消息）
      */
     public void markFailed(String reason) {
         this.failure.set(reason == null ? "(没有消息)" : reason);

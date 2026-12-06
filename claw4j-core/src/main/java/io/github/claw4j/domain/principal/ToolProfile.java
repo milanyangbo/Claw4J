@@ -25,10 +25,8 @@ import java.util.stream.Stream;
  * <p>三个失败姿势都是启动失败且都点名：工具没声明画像、同一工具同时在 allow 与 deny 里、筛完一个都
  * 不剩。第三条是把安全默认配成了没有能力——模型连检索工具都看不见，表现出来是"它什么都不肯做"。
  *
- * @param profile 这个部署选的画像
  * @param allow 白名单，只能在画像之内收窄；空表示不额外收窄
  * @param deny 黑名单；压过 allow 与 alsoAllow
- * @param alsoAllow 显式放宽，能突破画像
  */
 public record ToolProfile(ToolTier profile, Set<String> allow, Set<String> deny, Set<String> alsoAllow) {
 
@@ -52,7 +50,6 @@ public record ToolProfile(ToolTier profile, Set<String> allow, Set<String> deny,
     /**
      * 不带 {@code alsoAllow} 的构造：它默认空。
      *
-     * @param profile 画像
      * @param allow   白名单
      * @param deny    黑名单
      */

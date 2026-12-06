@@ -46,9 +46,6 @@ public class JdbcExecAllowlist {
 
     private final JdbcTemplate jdbc;
 
-    /**
-     * @param jdbc 主连接池，必填
-     */
     public JdbcExecAllowlist(JdbcTemplate jdbc) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
     }
@@ -57,8 +54,6 @@ public class JdbcExecAllowlist {
      * 这条命令的每一段是不是都已经持久放行过。
      *
      * <p>读不出来按"没批过"处理：与审批账本同一个方向——出错时收紧才是安全的那一侧。
-     *
-     * @param segments 拆好的段
      * @return 每段都有条目时为 {@code true}
      */
     public boolean hasAll(List<String> segments) {
@@ -133,8 +128,6 @@ public class JdbcExecAllowlist {
 
     /**
      * 把这份计划按段记下来。
-     *
-     * @param plan 刚被批准的那份计划
      * @return 写下去的条目数；有一段表达不出来时为 0（整条不记）
      */
     public int remember(FrozenPlan plan) {

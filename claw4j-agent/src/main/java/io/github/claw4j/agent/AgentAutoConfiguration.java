@@ -301,9 +301,6 @@ public class AgentAutoConfiguration {
      * 哪怕部署的全局档位是 full），后者是「这套部署额外排除什么」，属于部署级的事实。让
      * allow / deny 跟着 agent 走的话，同一个助手换个部署就少了几个工具，而那正是 per-agent
      * 配置最容易变得说不清的地方。
-     *
-     * @param persona 选中的人设
-     * @param tools 全局工具策略
      * @return 生效的档位与收窄规则
      */
     private static ToolProfile profileOf(Persona persona, ToolsProperties tools) {
@@ -345,10 +342,7 @@ public class AgentAutoConfiguration {
      * <p>缺 embedding 时不降级（与 {@code claw4j.rag.enabled} 同一口径）：降级成"每次都搜不到"的
      * 空库，症状与"工具描述确实不匹配"分不开。
      *
-     * @param toolSearch 检索配置
      * @param jdbc       JDBC 句柄
-     * @param embeddings 向量模型
-     * @param dimensions 向量维度
      * @return 工具向量库；这一档不用向量时为 {@code null}
      * @throws IllegalStateException 这一档要向量但缺依赖
      */
@@ -440,13 +434,10 @@ public class AgentAutoConfiguration {
      * <p>计量、审计、trace 都包在这一层：父子 Agent 都走它，包在这里就不会有某条路径漏记。观测注册表
      * 必填而不是 {@code ObjectProvider}——给「没有就不画」的默认值，某条装配路径漏传参数时会静默少一段。
      *
-     * @param callbacks 单个工具形态的来源
-     * @param providers 成组工具形态的来源
      * @param registry 指标注册表，可以为 null
      * @param audit 审计接缝，可以为 null
      * @param observations 观测注册表，没有就传 {@link ObservationRegistry#NOOP}
      * @param profile 这个部署的工具策略，必填：默认「不过滤」等于漏传时静默全开
-     * @param tierRegistries 各模块声明的档位登记表
      * @return 筛过、包过的工具列表
      */
     public static List<ToolCallback> collectToolCallbacks(ObjectProvider<ToolCallback> callbacks,
@@ -466,14 +457,11 @@ public class AgentAutoConfiguration {
      * 一样」是两件不同的事。父链那条路按结论的签名去重（见 {@link #toolCatalog}），子链那条仍然
      * 每次委派报一次——它本来就是一个稀疏事件。
      *
-     * @param callbacks 单个工具形态的来源
-     * @param providers 成组工具形态的来源
      * @param registry 指标注册表，可以为 null
      * @param audit 审计接缝，可以为 null
      * @param observations 观测注册表；工具回调从中读这一次的调用编号（票 06）。没有就传
      *     {@link ObservationRegistry#NOOP}
      * @param profile 这个部署的工具策略（P09），必填
-     * @param tierRegistries 各模块声明的档位登记表
      * @param onSelection 筛完之后的回调，拿得到留下了哪些、挡掉了哪些
      * @return 筛过、包过的工具列表
      */
@@ -496,15 +484,10 @@ public class AgentAutoConfiguration {
      * 它们只能在画像的结果上继续减——这正是为什么它排在 {@code select} 之后、包装之前。
      * 排在包装之前是要紧的：被某层挡掉的工具不该连 {@code MeteredToolCallback} 都造出来。
      *
-     * @param callbacks 单个工具形态的来源
-     * @param providers 成组工具形态的来源
      * @param registry 指标注册表，可以为 null
      * @param audit 审计接缝，可以为 null
      * @param observations 观测注册表；工具回调从中读这一次的调用编号（票 06）
-     * @param profile 画像与全局白/黑
-     * @param tierRegistries 各模块声明的画像登记表
      * @param pipeline 在全局之后继续收窄的层；{@link ToolPolicyPipeline#none()} 表示没有
-     * @param onSelection 画像那一步的结论回调
      * @return 筛过、包过的工具列表
      */
     public static List<ToolCallback> collectToolCallbacks(ObjectProvider<ToolCallback> callbacks,
@@ -587,7 +570,6 @@ public class AgentAutoConfiguration {
      * 丢掉一个已经成功的结果。所以能挂上来的只能是"自己绝不抛"的观测——这一点写在
      * {@code README-adding-capabilities.md} 那一节里。
      *
-     * @param tools 收集好的工具
      * @param listener 部署方的观测器；为 null 时不加这一层
      * @return 套过观测器的清单
      */
@@ -605,7 +587,6 @@ public class AgentAutoConfiguration {
      * <p>闸在 {@code MeteredToolCallback} 外层：被拦下的调用同样是一次"发生过的工具调用"，
      * 计数与审计该照常记——它与"模型没调这个工具"是两件事。
      *
-     * @param tools 收集好的工具
      * @param approvals 审批，为 {@code null} 时原样返回
      * @param required 要人批的名单，为 {@code null} 或空时原样返回
      * @param audit 审计落点，可以为 {@code null}：带上它，执行那一行才会带 {@code approval_id}
@@ -633,9 +614,6 @@ public class AgentAutoConfiguration {
      * <p>{@code unused} 用 WARN 单独打：它既可能是「这个部署没装那个模块」（正常），也可能是
      * 「配置里拼错了」（不正常）。两者长得一样，所以列出来让人自己看，但不因此启动失败——裁剪
      * 部署时针对某个模块的 deny 条目本来就该落空。
-     *
-     * @param profile 生效的工具策略
-     * @param selection 本次筛选的结果
      */
     private static void report(ToolProfile profile, ToolProfile.Selection selection) {
         if (selection.droppedAnything()) {
@@ -666,8 +644,6 @@ public class AgentAutoConfiguration {
      * 装配时算好存着：MCP 启动时连不上、之后重连是正常路径（{@code LiveMcpTiers} 就是为它建的），
      * 快照一份的话那批工具在重连后永远看不见，而"沙箱会话不写 {@code bundle-mcp} 就看不见 MCP 工具"
      * 这条也就不成立了。
-     *
-     * @param registries 当前登记着的工具来源
      * @return MCP 工具名的集合
      */
     private static Set<String> mcpToolNames(List<ToolTierRegistry> registries) {

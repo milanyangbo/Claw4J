@@ -66,8 +66,6 @@ public final class ToolGroups {
 
     /**
      * 这个是不是 {@code group:*} 形式的组名。
-     *
-     * @param name 待判的名字
      * @return 是组名时为 {@code true}
      */
     public static boolean isGroup(String name) {
@@ -117,7 +115,6 @@ public final class ToolGroups {
      *
      * @param names         可能含组名的名字集合
      * @param allToolNames  清单里的全部工具名
-     * @param externalNames 外部来源的工具名
      * @return 展开后的名字集合，保持输入顺序
      */
     public static Set<String> expandAll(Set<String> names, Set<String> allToolNames, Set<String> externalNames) {

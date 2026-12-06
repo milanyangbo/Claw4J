@@ -81,7 +81,6 @@ public final class ProcessStdioMcpEndpoint {
      *
      * @param name server 名，只用于日志与报错
      * @param command 起哪个程序，argv 的第一个元素
-     * @param args 原样交给它的参数，空项会被拒
      * @param inheritEnv 从父进程透传哪些变量名（默认只该有 {@code PATH}）
      * @param env 显式给出的变量，值是句柄；不传任何值时子进程没有环境变量（含 PATH）
      * @param secrets 句柄的解析器，只在 {@link #openTransport()} 里被用到
@@ -151,9 +150,6 @@ public final class ProcessStdioMcpEndpoint {
      * <p>显式那一份的值是句柄，在这里才换成真值（{@link SecretValue#render}）。
      *
      * @param parent 父进程的环境，只在透传时被读
-     * @param inheritEnv 要透传的变量名，空项一律拒绝
-     * @param declared 显式给出的变量，值是句柄
-     * @param secrets 句柄的解析器
      * @return 子进程能看到的全部变量
      */
     public static Map<String, String> environment(Map<String, String> parent, List<String> inheritEnv,

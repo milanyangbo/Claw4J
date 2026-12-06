@@ -24,8 +24,6 @@ public interface ExecApprovalPort {
      *
      * <p>按段查：复合命令要每一段都有条目才算批过。少一段就回落到"要问"——这正是
      * "批一次 {@code rg}，不等于批了 {@code rg && curl}"的落法。
-     *
-     * @param segments 拆好的命令段
      * @return 每一段都有条目时为 {@code true}
      */
     boolean alreadyApproved(List<String> segments);
@@ -41,8 +39,6 @@ public interface ExecApprovalPort {
      * <p>这是与 OpenClaw 的一处形态差异：它在前台命令上等 15 秒
      * （{@code requestExecApprovalViaSocket}），因为它的操作者可能就坐在控制台前。我们的审批入口
      * 天生是异步的，等 15 秒只会把一轮对话多挂 15 秒再走同一条异步路。
-     *
-     * @param request 待批的这条命令
      * @return 结论；拿不到结论时是 {@link Decision.Kind#UNDECIDED}，由调用方按 {@code askFallback} 处置
      */
     Decision decide(Request request);
@@ -52,8 +48,6 @@ public interface ExecApprovalPort {
      *
      * <p>哪些段落不了库由实现决定（路径形态、赋值形态都不落，见
      * {@link ExecPolicy#patternOf(String)}）——一段都落不下时整条不记，下次还问。
-     *
-     * @param request 刚被批准的那条命令
      */
     void remember(Request request);
 
@@ -62,7 +56,6 @@ public interface ExecApprovalPort {
      *
      * @param command  模型的原始命令
      * @param cwd      它将在哪个目录里跑
-     * @param segments 拆好的段
      * @param reason   为什么要问（给人看的理由，不是判定依据）
      */
     record Request(String command, Path cwd, List<String> segments, String reason) {
@@ -121,8 +114,6 @@ public interface ExecApprovalPort {
 
         /**
          * 放一次。
-         *
-         * @param plan 冻结件，必填
          * @return 结论
          */
         public static Decision allowOnce(FrozenPlan plan) {
@@ -131,8 +122,6 @@ public interface ExecApprovalPort {
 
         /**
          * 放一次并记住。
-         *
-         * @param plan 冻结件，必填
          * @return 结论
          */
         public static Decision allowAlways(FrozenPlan plan) {
@@ -141,8 +130,6 @@ public interface ExecApprovalPort {
 
         /**
          * 不跑。
-         *
-         * @param detail 为什么（会进工具结果）
          * @return 结论
          */
         public static Decision deny(String detail) {

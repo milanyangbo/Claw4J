@@ -27,8 +27,6 @@ public interface ToolTierRegistry {
 
     /**
      * 查一个工具声明在哪些画像里。
-     *
-     * @param toolName 工具名
      * @return 声明的画像集合；没登记时为空
      */
     Optional<Set<ToolTier>> profilesFor(String toolName);
@@ -60,8 +58,6 @@ public interface ToolTierRegistry {
 
     /**
      * 用一张固定映射表实现。登记之后不可变，避免运行期被人塞进去一条。
-     *
-     * @param profiles 工具名到画像集合的映射
      * @return 只读的登记表
      */
     static ToolTierRegistry of(Map<String, ? extends Set<ToolTier>> profiles) {
@@ -79,7 +75,6 @@ public interface ToolTierRegistry {
      * {@link ToolProfile#select} 的未声明校验永远通过，而校验失效的表现是"新加的工具默默出现
      * 在不该出现的档里"。
      *
-     * @param toolNames 这组工具的名字
      * @param profiles  它们共同的画像
      * @return 只读的登记表
      */
@@ -95,8 +90,6 @@ public interface ToolTierRegistry {
      *
      * <p>它等价于 {@code sameFor(names, ToolTier.all())}，单列一个名字是因为"这一组在哪个画像里
      * 都不该少"是登记时最常见的一句话，写成变长参数要点四次反而看不出意图。
-     *
-     * @param toolNames 这组工具的名字
      * @return 只读的登记表
      */
     static ToolTierRegistry allProfilesFor(Collection<String> toolNames) {
@@ -113,7 +106,6 @@ public interface ToolTierRegistry {
      * 也要能被 {@code group:plugins} 一次点名。两件事必须同源，否则"档里看得见、
      * {@code deny: [group:plugins]} 关不掉"会在某次加工具之后悄悄出现。
      *
-     * @param toolNames 这组外部工具的名字
      * @param profiles  它们共同的画像，通常是 {@code {CODING, MESSAGING}}
      * @return 只读的登记表
      */

@@ -27,8 +27,6 @@ public record ToolFailure(ToolFailureCode code, String message) {
 
     /**
      * 把异常翻成一次失败。
-     *
-     * @param failure 工具抛出来的东西，可空
      * @return 失败描述；{@code null} 入参按"未知失败"处理
      */
     public static ToolFailure of(Throwable failure) {
@@ -84,8 +82,6 @@ public record ToolFailure(ToolFailureCode code, String message) {
      *
      * <p>顺序与审批摘要那边同一条理由：反过来会把手机号截成两半，两半都不再匹配规则，
      * 于是掩码失效、前半截原样进了上下文。
-     *
-     * @param failure 异常
      * @return 能给人看的一句话
      */
     private static String summarize(Throwable failure) {

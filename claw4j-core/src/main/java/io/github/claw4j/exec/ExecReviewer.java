@@ -20,8 +20,6 @@ public interface ExecReviewer {
 
     /**
      * 看一眼这条命令。
-     *
-     * @param request 待复核的命令与上下文
      * @return 复核结论
      */
     Verdict review(Request request);
@@ -61,7 +59,6 @@ public interface ExecReviewer {
      *
      * @param decision  放行一次，还是回落人工
      * @param risk      风险档（{@code low} / {@code medium} / {@code high} / {@code unknown}），只给人看
-     * @param rationale 一句话理由，只给人看
      */
     record Verdict(Decision decision, String risk, String rationale) {
 

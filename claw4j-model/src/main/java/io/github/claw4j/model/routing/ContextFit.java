@@ -30,7 +30,6 @@ public final class ContextFit {
      * 这次请求至少要多少 token。
      *
      * @param failureMessage 失败信息（可能带实际 token 数）
-     * @param failedCapacity 失败那个模型的有效容量
      * @return 需求下界；两个来源都没有时返回失败容量 + 1
      */
     public static int requiredTokens(String failureMessage, int failedCapacity) {

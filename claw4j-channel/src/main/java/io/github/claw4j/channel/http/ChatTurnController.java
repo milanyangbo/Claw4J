@@ -73,9 +73,7 @@ public class ChatTurnController {
      * <p>任务本身已经在业务线程池上（{@link HttpChatChannel#stream} 是异步的），所以这里不需要
      * 再套一层线程；返回的 202 意思是"收下了"，不是"答完了"。
      *
-     * @param request 这一轮说的话与通知策略
      * @param user 请求头里的用户标识，缺失即 401
-     * @param chatId 请求头里的会话标识
      * @return 202 已提交；409 这个会话已经有一轮在跑；503 线程池满了
      */
     @PostMapping(path = "/send", consumes = MediaType.APPLICATION_JSON_VALUE,
@@ -124,9 +122,6 @@ public class ChatTurnController {
      * <p>先订阅、再发快照：反过来的话，这两步之间产生的事件会永久丢掉——而丢掉的那几块正是
      * 用户最想看的开头。代价是极小的窗口内可能出现"增量先到、快照后到"，所以快照的 {@code seq}
      * 固定是 0，客户端按"快照只定状态、不参与排序"处理。
-     *
-     * @param user 请求头里的用户标识
-     * @param chatId 请求头里的会话标识
      * @return SSE 流；没有活动的一轮时第一条就是 {@code run.snapshot / idle}
      */
     @GetMapping(path = "/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -169,9 +164,6 @@ public class ChatTurnController {
 
     /**
      * 停掉这个会话正在跑的那一轮。
-     *
-     * @param user 请求头里的用户标识
-     * @param chatId 请求头里的会话标识
      * @return 204 已发出取消；404 这个会话没有活动的一轮
      */
     @PostMapping(path = "/abort")
@@ -193,8 +185,6 @@ public class ChatTurnController {
      * <p>抽成方法是为了让用例能接管连接的生命周期（与 {@code HttpChatController#bindLifecycle}
      * 同一个理由）：不然"连接断了要退订"这件事只能靠起 servlet 容器验，而它错了没有任何报错——
      * 服务端只会安安静静地往一条死连接上写。
-     *
-     * @param timeoutMillis 这条订阅最长挂多久
      * @return 新的 emitter
      */
     SseEmitter emitterFor(long timeoutMillis) {
@@ -240,7 +230,6 @@ public class ChatTurnController {
     /**
      * 提交的回执。
      *
-     * @param chatId 这一轮所属的会话
      * @param status {@code started} 已提交 / {@code running} 这个会话已有活动的一轮 /
      *     {@code rejected} 线程池满
      */

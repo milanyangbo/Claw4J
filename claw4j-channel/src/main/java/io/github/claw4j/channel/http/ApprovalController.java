@@ -60,9 +60,6 @@ public class ApprovalController {
      * 读一条请求现在的样子，供卡片渲染与「我刚才批的生效了吗」这类确认。
      *
      * <p>没有装配审批时也回 404：那是能力不在场，不是这个通道坏了。
-     *
-     * @param id 审批编号
-     * @param user 请求头里的用户标识，允许缺失
      * @return 200 加这条请求；编号不存在时 404
      */
     @GetMapping(path = "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -89,12 +86,6 @@ public class ApprovalController {
      * <p>{@code chat} 与 {@code sessionKey} 是两个粒度：前者是通道内的地址（HTTP 会拼成
      * {@code http:<chatId>}），后者是完整会话键。只传 {@code chat} 时按当前用户与这个地址找，
      * 于是"这段对话里还在等什么"一句话就能问出来；跨通道的场景才需要 {@code sessionKey}。
-     *
-     * @param owner 只要这个发起人的，可空
-     * @param chat 通道内的地址，可空
-     * @param sessionKey 完整会话键，可空
-     * @param limit 最多几条；超出上限按上限算
-     * @param user 请求头里的用户标识，允许缺失
      * @return 200 加待批列表；没有装配审批时 404
      */
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
@@ -126,10 +117,6 @@ public class ApprovalController {
      * <p>请求体里只有两件事：批还是拒、以及理由（拒绝时回灌给模型）。没有「谁」：
      * 点按钮的人由通道认出来（HTTP 是请求头，飞书是卡片事件的 operator），
      * 让调用方自己报身份的话，自批那一条就只是一句口头约定。
-     *
-     * @param id 审批编号
-     * @param request 决定与理由
-     * @param user 请求头里的用户标识，允许缺失
      * @return 状态码由 {@link #statusOf} 决定，body 是状态名与一句话
      */
     @PostMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE,
@@ -194,7 +181,6 @@ public class ApprovalController {
          *
          * @param approved true 批准，缺省为 false
          * @param always true 表示"以后都放行"，缺省为 false
-         * @param reason 拒绝的理由，可以不给
          * @return 一次决定的请求体
          */
         @JsonCreator
@@ -208,7 +194,6 @@ public class ApprovalController {
          * 两档那一版（兼容只有批/拒的调用方）。
          *
          * @param approved true 批准，false 拒绝
-         * @param reason 拒绝的理由
          */
         public DecisionRequest(boolean approved, String reason) {
             this(approved, false, reason);
@@ -233,7 +218,6 @@ public class ApprovalController {
      * @param verdict 小写档位名（{@code granted}、{@code denied}、{@code expired}、
      *                {@code not_found} 等），与库里 {@code approval_request.status} 不是一回事：
      *                那个只有三种
-     * @param detail 给人看的一句话
      */
     public record DecisionResponse(String verdict, String detail) {
     }
@@ -257,8 +241,6 @@ public class ApprovalController {
 
     /**
      * 认人失败时的响应体。
-     *
-     * @param error 拒绝原因
      */
     public record ErrorResponse(String error) {
     }

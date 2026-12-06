@@ -49,7 +49,6 @@ public final class SandboxPathArgs implements ToolCallback {
     /**
      * 包一层。
      *
-     * @param delegate 被包的回调
      * @param containerized 沙箱是否真的把命令放进了容器；关着时原样返回
      * @return 包好（或原样）的回调
      */
@@ -74,8 +73,6 @@ public final class SandboxPathArgs implements ToolCallback {
      * 把 JSON 参数里的容器前缀剥掉。
      *
      * <p>解析不了就原样交出去：参数不合法由工具自己报错，替它猜一个只会把错误信息推到更远的地方。
-     *
-     * @param toolInput 模型给的参数 JSON
      * @return 剥过前缀的参数 JSON
      */
     String strip(String toolInput) {

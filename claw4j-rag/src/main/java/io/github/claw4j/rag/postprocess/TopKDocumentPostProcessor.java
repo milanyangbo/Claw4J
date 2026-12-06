@@ -41,7 +41,6 @@ public class TopKDocumentPostProcessor implements DocumentPostProcessor {
      * 这里再动一次就等于有两个排序规则。
      *
      * @param query     本次查询
-     * @param documents 上游排好序的候选
      * @return 前 {@code topK} 条
      */
     @Override

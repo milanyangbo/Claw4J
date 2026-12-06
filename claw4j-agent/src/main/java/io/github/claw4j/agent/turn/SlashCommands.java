@@ -51,7 +51,6 @@ final class SlashCommands {
     /**
      * 认一遍命令。
      *
-     * @param message 入站消息
      * @param conversationKey 这一条对话的键，{@code /elevated} 改的就是它
      * @return 解析结果；{@code reply} 为空表示这一条要去模型
      */
@@ -70,10 +69,6 @@ final class SlashCommands {
      *
      * <p>审计只记成功切换：{@link ElevatedCommand.Result#changed()} 为假时（被拒、看当前档、
      * 用法提示）一行都不写。被拒是别人的探测，不该污染账本。
-     *
-     * @param invocation 已解析出的调用
-     * @param principal 发起人
-     * @param conversationKey 这一条对话的键
      * @return 要回给用户的那句话
      */
     private String elevatedReply(ElevatedCommand.Invocation invocation, Principal principal,

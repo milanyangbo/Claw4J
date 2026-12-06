@@ -48,7 +48,6 @@ public final class CooldownStore {
      *
      * @param until    到这个时刻之前别用
      * @param reason   上一次失败的原因
-     * @param failures 窗口内的失败次数
      */
     public record Cooldown(Instant until, FailoverReason reason, int failures) {
     }
@@ -99,8 +98,6 @@ public final class CooldownStore {
 
     /**
      * 现在冷却到什么时候。
-     *
-     * @param key 路由键
      * @return 还在冷却中时返回；已过期或从没冷却过时为空
      */
     public Optional<Cooldown> cooldownOf(String key) {
@@ -117,8 +114,6 @@ public final class CooldownStore {
 
     /**
      * 清掉一条冷却（探测成功、或人工恢复时用）。
-     *
-     * @param key 路由键
      */
     public void clear(String key) {
         active.remove(key);

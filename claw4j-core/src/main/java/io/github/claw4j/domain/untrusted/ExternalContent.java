@@ -228,8 +228,6 @@ public final class ExternalContent {
      *
      * <p>顺序有讲究：伪造标记的定位靠折叠后的等长文本，而替换特殊 token 会改变长度。
      * 先做标记替换，索引就不会错位。
-     *
-     * @param content 外部内容
      * @return 净化后的内容；{@code null} 当作空串
      */
     public static String sanitize(String content) {
@@ -243,7 +241,6 @@ public final class ExternalContent {
      * 加边界（不限长）。
      *
      * @param body 正文，会先过 {@link #sanitize}
-     * @param source 来源
      * @param withWarning 是否带 {@link #WARNING}。web_fetch 带，web_search 不带（与 OpenClaw 一致）
      * @return 包好的文本
      */
@@ -257,9 +254,6 @@ public final class ExternalContent {
      * <p>上限是<b>包完之后</b>的长度：先算分隔符与警告的开销，再截正文。截断永远发生在正文里，
      * 结束标记一定在——否则模型看到的是一个"没有结尾"的块，那比不包更糟。
      *
-     * @param body 正文
-     * @param source 来源
-     * @param withWarning 是否带警告句
      * @param maxChars 总长上限；{@code <= 0} 表示不限
      * @return 包好的文本
      */
@@ -291,8 +285,6 @@ public final class ExternalContent {
      *
      * <p><b>分数不用于判定</b>（ADR-0050）：它决定日志级别与指标标签，不许进任何 `if`。
      * 文本层的匹配必被绕过，拿它去阻断只会制造假安全感——真正的边界是边界标记与特殊 token 净化。
-     *
-     * @param content 原文
      * @return 分数与在场的角色；{@code null} / 空串是 0 分
      */
     public static Suspicion suspicion(String content) {
@@ -339,8 +331,6 @@ public final class ExternalContent {
      * <p>只有一个调用方：{@code UntrustedToolCallback.Sanitizing}——它见到已包的内容就原样放行，
      * 否则会把人家自己的边界当伪造标记清掉。<b>它不是一个信任判据</b>：形状可以由内容伪造，
      * 所以别拿它决定"这段能不能信"（见票 06 的缺口）。
-     *
-     * @param content 文本
      * @return 有就是 true
      */
     public static boolean isWrapped(String content) {
@@ -349,9 +339,6 @@ public final class ExternalContent {
 
     /**
      * 按字符数截断，且不把一个代理对切成两半。
-     *
-     * @param text 原文
-     * @param maxChars 最多几个 char
      * @return 截断后的文本
      */
     static String cut(String text, int maxChars) {

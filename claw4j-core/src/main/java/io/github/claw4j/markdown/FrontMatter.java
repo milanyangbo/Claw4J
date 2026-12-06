@@ -51,7 +51,6 @@ public final class FrontMatter {
     /**
      * 解析一份 markdown：{@code ---} 之间是配置，之后是正文。
      *
-     * @param markdown 整份文件内容
      * @param source   只用于报错时指明是哪一份定义
      * @param listKeys 允许用 {@code - 名字} 逐行写的键；其余的键只认同行值，这样"列表写在别的键
      *                 下面"会当场报错而不是变成一段看起来正常的值

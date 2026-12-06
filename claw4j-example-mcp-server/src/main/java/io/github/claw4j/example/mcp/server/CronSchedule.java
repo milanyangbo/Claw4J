@@ -149,7 +149,6 @@ final class CronSchedule {
      * @param min        允许的最小值
      * @param max        允许的最大值
      * @param name       字段名，只用于报错
-     * @param expression 整条表达式，只用于报错
      * @return 命中集合与"是否限定过"
      */
     private static Parsed parseField(String spec, int min, int max, String name, String expression) {

@@ -36,8 +36,6 @@ public class LangfuseScoreSink implements QualityScoreSink {
 
     /**
      * @param endpoint  基地址，例如 {@code http://localhost:3000}
-     * @param publicKey 项目公钥
-     * @param secretKey 项目私钥
      */
     public LangfuseScoreSink(String endpoint, String publicKey, String secretKey) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();

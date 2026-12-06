@@ -25,9 +25,6 @@ public class ScheduleAuthorization {
     /** 哪些工具要人先批。跟着 {@code claw4j.approval.required-tools} 走，默认为空名单。 */
     private final ApprovalRequiredTools approvals;
 
-    /**
-     * @param approvals 要人批的工具名单，必填
-     */
     public ScheduleAuthorization(ApprovalRequiredTools approvals) {
         this.approvals = Objects.requireNonNull(approvals, "approvals");
     }

@@ -45,8 +45,6 @@ final class TurnRecorder {
      * 审计的「这一轮开始」。
      *
      * <p>与结束那条成对：只有结束的话，跑了多久、两条并发的先后都只能靠时间戳猜。
-     *
-     * @param scope 审计作用域
      */
     void runStarted(AuditEvent.Scope scope) {
         if (audit != null) {
@@ -57,8 +55,6 @@ final class TurnRecorder {
     /**
      * 收尾那条审计事件。没开审计时什么都不写——账本序号没有任何人需要。
      *
-     * @param scope 审计作用域
-     * @param status 这一轮的结局
      * @param errorCode 失败时的错误码，成功时为 null
      */
     void runFinished(AuditEvent.Scope scope, AuditStatus status, AuditErrorCode errorCode) {
@@ -79,10 +75,7 @@ final class TurnRecorder {
      * 它只负责收尾——脱敏后的回答落日志、按策略投递、写审计终态。要恢复用量统计，
      * 得在新的一层上重建，不是把 {@code tokens} 参数加回来。
      *
-     * @param scope 审计作用域
-     * @param answer 这一轮的回答全文
      * @param pushTo 要推的地址；null 表示不推
-     * @param policy 通知策略
      */
     void closeTurn(AuditEvent.Scope scope, String answer,
                    DeliveryTarget pushTo, NotifyPolicy policy) {
@@ -98,9 +91,6 @@ final class TurnRecorder {
      * <p>同步请求（HTTP、飞书消息）的回答已经从响应里返回了，再推一次就是同一条内容出现两遍，
      * 那时返回 null。定时任务与审批续跑没有人等结果，于是推到这段对话（ADR-0027 决定四：结果只回到
      * 它开始的地方，不回退到「最近用过的通道」）。
-     *
-     * @param answeredAt 已经就地回答过的地址
-     * @param message 入站消息，作为推送地址的来源
      * @return 要推的地址；不推时为 null
      */
     static DeliveryTarget pushTargetOf(DeliveryTarget answeredAt, InboundMessage message) {
@@ -109,8 +99,6 @@ final class TurnRecorder {
 
     /**
      * 这一轮来自哪段对话。没有通道名时是 null（老调用方与单测）。
-     *
-     * @param message 入站消息
      * @return 推送地址；通道名为空时为 null
      */
     static DeliveryTarget addressOf(InboundMessage message) {

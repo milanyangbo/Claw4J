@@ -75,9 +75,7 @@ public class HttpChatController {
     /**
      * 同步问答：一句话进、一整段回答出。
      *
-     * @param request 这一轮说的话与通知策略
      * @param user 请求头里的用户标识，允许缺失（缺失即 401）
-     * @param chatId 请求头里的会话标识，允许缺失
      * @return 这一轮的编号、会话标识与整段回答
      */
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -102,9 +100,7 @@ public class HttpChatController {
      * 照着 {@code AgentPort} 契约实现的下一个通道必然踩坑。客户端消失要切断上游：超时或断开时
      * {@code cancel(true)} 中断模型调用，中断能生效的前提写在 {@code AgentPort#stream} 的契约里。
      *
-     * @param request 这一轮说的话与通知策略
      * @param user 请求头里的用户标识，允许缺失（缺失即 401）
-     * @param chatId 请求头里的会话标识，允许缺失
      * @return 已挂上超时与取消回调的 emitter
      */
     @PostMapping(path = "/stream", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -169,7 +165,6 @@ public class HttpChatController {
      * <p>抽成方法而不是写三行，是因为这个判断错了没有任何报错：连接断得干干净净，日志里一行
      * 错误都没有，只是这一轮的结论永远不出现。得有用例能钉住它。
      *
-     * @param emitter 这一轮的连接
      * @param agent   这一轮的任务
      */
     static void bindLifecycle(SseEmitter emitter, CompletableFuture<Void> agent) {
@@ -181,9 +176,6 @@ public class HttpChatController {
      *
      * <p>它是 HTTP 这一侧的"提问面板"：{@code /ask} 那一轮正挂在模型调用里等答案，客户端在另一个
      * 连接上问「有没有要我问的」，拿到之后再 {@code POST /answer}。
-     *
-     * @param user 请求头里的用户标识
-     * @param chatId 请求头里的会话标识
      * @return 正在等的问题；一条都没有时是空表
      */
     @GetMapping(path = "/questions", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -209,10 +201,6 @@ public class HttpChatController {
      * <p>三种结果三种码（ADR-0074）：{@code 204} 当答案用了；{@code 422} 有人答了但格式拆不开，
      * 正文用 {@link ProblemDetail} 写清"期望几题、实收几段"；{@code 409} 这段对话没人在等。
      * 拆不开不能回 204——那是"收下了"，调用方会以为答上了，而模型那边收到的是"格式不对"。
-     *
-     * @param request 说了什么
-     * @param user 请求头里的用户标识
-     * @param chatId 请求头里的会话标识
      * @return 204 / 422 / 409
      */
     @PostMapping(path = "/answer", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -247,8 +235,6 @@ public class HttpChatController {
 
     /**
      * 认人失败是「不该进来」，回 401；不给 500，也不在响应里暴露系统里登记了哪些角色。
-     *
-     * @param exception 认人被拒的原因
      * @return 401 与拒绝原因
      */
     @ExceptionHandler(PrincipalRejectedException.class)
@@ -259,8 +245,6 @@ public class HttpChatController {
 
     /**
      * 请求体不合法，回 400。
-     *
-     * @param exception 不合法之处
      * @return 400 与原因
      */
     @ExceptionHandler(InvalidRequestException.class)
@@ -271,8 +255,6 @@ public class HttpChatController {
 
     /**
      * 服务过载而不是请求错，回 503。
-     *
-     * @param exception 过载信号
      * @return 503 与原因
      */
     @ExceptionHandler(TooBusyException.class)
@@ -362,7 +344,6 @@ public class HttpChatController {
      * {@code docs/concepts/session.md:141}）。留着这个字段的话，它会静默变成一个没人读的摆设，
      * 下一个人会以为带上它就能续。
      *
-     * @param text 这一轮说的话
      * @param notifyPolicy 这一轮的通知策略（A05）；不写就走 {@link NotifyPolicy#DEFAULT}，
      *     定时任务那一类跑完放着的事传 {@code silent}
      */
@@ -376,8 +357,6 @@ public class HttpChatController {
     /**
      * 一轮问答的回答。
      *
-     * @param chatId 这轮所属的会话标识
-     * @param text 回答的整段文本
      * @param executionId 这一轮的编号（ADR-0027），串日志用，不能用来续跑
      */
     public record AskResponse(String chatId, String text, String executionId) {
@@ -385,8 +364,6 @@ public class HttpChatController {
 
     /**
      * 出错的响应体。
-     *
-     * @param error 错误原因
      */
     public record ErrorResponse(String error) {
     }
@@ -395,9 +372,6 @@ public class HttpChatController {
      * 一个正在等答案的问题。不带宽的 {@code creator}：客户端不需要知道是谁在问，
      * 它自己就是那个人。
      *
-     * @param header 短标签
-     * @param question 完整问句
-     * @param options 可选项
      * @param multiSelect 能不能多选
      */
     public record PendingQuestion(String header, String question, List<QuestionGate.Option> options,

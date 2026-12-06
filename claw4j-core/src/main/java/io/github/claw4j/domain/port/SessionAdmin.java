@@ -27,7 +27,6 @@ public interface SessionAdmin {
      * <p>标题是"给人认的"，不是会话身份：改它不动 id、不动事件、不动归属。
      *
      * @param owner 归属键（{@code SessionKeys.ownerOf} 的输出）
-     * @param sessionId 会话 id
      * @param title 新的显示名，调用方负责判长度与空白
      * @return true 改到了；false 没有这条会话，或者不是这个人的
      */
@@ -38,9 +37,6 @@ public interface SessionAdmin {
      *
      * <p>删的是真数据：会话行与它的事件一起没，没有回收站。照 OpenClaw 的
      * {@code sessions.delete}——它的确认框原文就是"不可撤销"。
-     *
-     * @param owner 归属键
-     * @param sessionId 会话 id
      * @return true 删掉了；false 没有这条会话，或者不是这个人的
      */
     boolean remove(String owner, String sessionId);

@@ -70,7 +70,6 @@ public final class ToolPolicyAssembler {
     /**
      * 这一轮用哪个画像、还要跑哪几层。
      *
-     * @param config 工具策略配置
      * @param context 本轮上下文；用 {@link ToolPolicyContext#anonymous()} 得到"只有全局层"
      * @return 画像与层的列表，层按作用顺序排好
      */
@@ -125,8 +124,6 @@ public final class ToolPolicyAssembler {
 
         /**
          * 对一份已经过画像与全局筛选的清单继续收窄。
-         *
-         * @param kept 已经留下的工具名
          * @return 收窄结果
          */
         public ToolPolicyPipeline.Outcome narrow(List<String> kept) {
@@ -216,7 +213,6 @@ public final class ToolPolicyAssembler {
      *
      * @param ctx      本轮上下文，只有 {@code sandboxed} 为真时才建层
      * @param tools    沙箱工具配置
-     * @param mcpTools MCP 工具名
      * @return 这一层；不需要时返回 {@code null}
      */
     private static ToolPolicyLayer sandboxLayer(ToolPolicyContext ctx, SandboxProperties.Tools tools,

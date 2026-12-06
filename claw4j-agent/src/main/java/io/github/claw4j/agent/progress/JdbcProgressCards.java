@@ -127,8 +127,6 @@ public final class JdbcProgressCards implements ProgressCards {
 
     /**
      * 读一行（含墓碑）。
-     *
-     * @param sessionKey 会话
      * @return 行在就有值，不判空内容
      */
     private Optional<Card> read(String sessionKey) {

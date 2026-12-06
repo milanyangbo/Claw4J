@@ -35,8 +35,6 @@ public final class PromptData {
      *
      * <p>逐行处理：{@code \p{Cc}} 本身包含换行，整体替换会把多行文本压成一行。这里先按行切开，
      * 每行内部剥，再拼回去——换行是结构，不是"控制字符"。
-     *
-     * @param value 运行期字符串
      * @return 净化后的单行安全文本；{@code null} 当作空串
      */
     public static String sanitizeLiteral(String value) {
@@ -60,7 +58,6 @@ public final class PromptData {
      * 包成一个数据块。
      *
      * @param label 这块数据是什么（会出现在首行，给模型看）
-     * @param text 内容
      * @param maxChars 总长上限；{@code <= 0} 表示不限
      * @return 包好的文本；内容为空时返回空串（调用方决定要不要写一句"没有内容"）
      */

@@ -65,7 +65,6 @@ public interface InboundStore {
      * 交还：回 pending、{@code attempts + 1}、记下原因。
      *
      * @param claim     认领凭据
-     * @param lastError 这一次失败的原因
      * @return 令牌对不上时为 {@code false}
      */
     boolean release(ClaimRef claim, String lastError);
@@ -75,7 +74,6 @@ public interface InboundStore {
      *
      * @param claim   认领凭据
      * @param reason  机器可读的原因码
-     * @param message 人可读的说明
      * @return 令牌对不上时为 {@code false}
      */
     boolean fail(ClaimRef claim, String reason, String message);
@@ -86,7 +84,6 @@ public interface InboundStore {
      * <p>丢了一个认领人不算一次投递失败，它的重试历史该保留。涨 {@code attempts} 的话，
      * "进程重启三次"就能把一条完全正常的消息的额度耗光。
      *
-     * @param queueName 队列名
      * @param lease     认领多久没结算算超时。启动时传 {@link Duration#ZERO}：那一刻只有一个进程，
      *                  所有 {@code claimed} 都是孤儿
      * @return 收回了几条
@@ -95,8 +92,6 @@ public interface InboundStore {
 
     /**
      * 按 {@link Retention} 清理过期的与超量的行。
-     *
-     * @param retention 保留策略
      * @return 删掉了几行
      */
     int prune(Retention retention);

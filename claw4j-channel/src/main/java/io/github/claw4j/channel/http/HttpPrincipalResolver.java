@@ -57,7 +57,6 @@ public class HttpPrincipalResolver {
      * 由 Agent 侧决定，这里不预判（ADR-0005）。没带该头时回落到用户标识，
      * 于是一个人一条对话，本机演示够用。
      *
-     * @param userId 已经认证过的用户标识
      * @param explicitChatId 请求头里的会话标识，可为 {@code null}
      * @return 加了 {@code http:} 前缀的会话标识
      */

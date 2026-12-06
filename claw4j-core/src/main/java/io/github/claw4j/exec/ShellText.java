@@ -84,8 +84,6 @@ final class ShellText {
 
     /**
      * 这个字符是不是 shell 的段分隔符。
-     *
-     * @param c 一个字符
      * @return 是分隔符时为 {@code true}
      */
     static boolean separator(char c) {
@@ -97,8 +95,6 @@ final class ShellText {
      *
      * <p>{@code &&} / {@code ||} / {@code ;} / {@code |} / 换行 / 单个 {@code &} 都算分隔符，
      * 空的段丢掉。引号原样留在段里——它们是命令的一部分，由调用方决定怎么读。
-     *
-     * @param command 整条命令
      * @return 段清单；命令为空时为空清单
      */
     static List<String> segments(String command) {
@@ -155,8 +151,6 @@ final class ShellText {
      * <p>包装器自己的参数按形状跳：以 {@code -} 开头的选项、纯数字与时长（{@code 30} / {@code 10s}）。
      * 形状不像参数的（{@code timeout -s KILL 30 cat a} 里的 {@code KILL}）就停在它身上，
      * 后面那段自然匹配不上白名单——同样是"宁可多问一次"。
-     *
-     * @param segment 一段命令
      * @return 真正要执行的那一段；全是包装器/赋值时返回空串
      */
     static String withoutWrappers(String segment) {

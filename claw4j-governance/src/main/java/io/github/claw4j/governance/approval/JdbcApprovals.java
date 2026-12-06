@@ -228,13 +228,10 @@ public class JdbcApprovals implements Approvals {
     private volatile boolean degraded;
 
     /**
-     * @param jdbc 主连接池，必填
-     * @param roster 审批人名单，必填
      * @param agent 批准之后续跑用的门，可为 null
      * @param allowlist 持久放行的落点，可为 null
      * @param exec exec 配置，可为 null
      * @param cards 卡片能力，可为 null
-     * @param ttlMillis 一条请求等多久，毫秒
      * @param retention 审批行留多久，必须为正
      * @param maxRows 审批行最多留几行，必须为正
      * @param runner 批准之后替模型执行的那一趟，必填
@@ -268,8 +265,6 @@ public class JdbcApprovals implements Approvals {
      * 登记一条请求，然后试着把卡片推出去。
      *
      * <p>推不出去不影响这一轮：登记成了、编号也回给调用方了，缺的只是"更方便的那个按钮"。
-     *
-     * @param ask 待批请求
      * @return 审批编号；记不下来时为 empty（调用方仍然要拦下这次调用）
      */
     @Override
@@ -305,9 +300,7 @@ public class JdbcApprovals implements Approvals {
      * 按命令段往 {@code exec_allowlist} 里落条目。落不进去只记日志——结论已经生效，缺的是
      * "下次不用再问"，不是"这次没放行"。
      *
-     * @param approvalId 审批编号
      * @param approver 点按钮的人的 {@code userId}
-     * @param choice 结论档位
      * @param reason 拒绝理由，可为 null
      * @return 结论与回给操作者的那句话
      */
@@ -377,8 +370,6 @@ public class JdbcApprovals implements Approvals {
      *
      * <p>{@code expired} 在 SQL 里算：{@code expires_at <= now()} 用的是库的时钟，与写下那一行时
      * 同一个来源。拿 JVM 时钟去比，会在两者有偏差的部署里让卡片显示"还有 3 分钟"而点下去直接失败。
-     *
-     * @param approvalId 审批编号
      * @return 待批视图；编号为空或读不出来时为 empty
      */
     @Override
@@ -474,8 +465,6 @@ public class JdbcApprovals implements Approvals {
      *
      * <p>判据不看工具名：只有 exec 会写冻结件，所以"有没有冻结件"就是"它有没有持久放行的落点"。
      * 拿工具名比字符串的话，库那边改一次名字，这里就静默退化成 {@code not_applicable}。
-     *
-     * @param frozenPlan 那一行冻结的计划，可空
      * @return 接受时为 {@code true}
      */
     private boolean allowsAlways(String frozenPlan) {
@@ -495,9 +484,6 @@ public class JdbcApprovals implements Approvals {
     /**
      * 落结论。
      *
-     * @param approvalId 审批编号
-     * @param approver 审批人
-     * @param choice 结论档位
      * @param reason 拒绝理由，可为 null
      * @return 影响的行数，0 表示那一行已经不是「等着且没过期」了
      */
@@ -526,8 +512,6 @@ public class JdbcApprovals implements Approvals {
 
     /**
      * 只落这一条到期行。
-     *
-     * @param approvalId 审批编号
      * @return true 表示它确实是「还挂着且已过期」，刚刚被落成了 expired
      */
     private boolean expireOne(String approvalId) {
@@ -605,8 +589,6 @@ public class JdbcApprovals implements Approvals {
      * 读一条请求现在的样子。
      *
      * <p>读不出来按「没有这一条」处理：这一侧是做决定的那一侧，读不到就什么都不能落。
-     *
-     * @param approvalId 审批编号
      * @return 那一行；读不出来时为 empty
      */
     private Optional<Row> look(String approvalId) {
@@ -708,8 +690,6 @@ public class JdbcApprovals implements Approvals {
      * 审批行。
      *
      * @param sessionKey 这条请求来自哪一段对话（含段）
-     * @param channel 卡片与结果的投递通道，可空
-     * @param chatRef 通道内的会话地址
      * @param principalSnapshot 发起人的身份快照（JSON），可空
      * @param frozenPlan 批准那一刻冻结的执行计划（JSON），可空；只有 exec 会写
      */

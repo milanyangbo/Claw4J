@@ -54,8 +54,6 @@ public enum KnowledgeHitKind {
      *
      * <p>取最大值而不是第一条：重排之后的第一条确实最高，但融合、截断任一步换了顺序，
      * 「第一条」就不再等于「最高分」——那时低分档会漏判。
-     *
-     * @param documents 注入的段落
      * @return 最高分；一个分数都没有时为 {@code null}
      */
     private static Double topScore(List<Document> documents) {

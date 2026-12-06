@@ -43,10 +43,8 @@ import java.util.Map;
  * @param profile 选哪个画像，缺省 {@link ToolTier#FULL}
  * @param allow 白名单，只能在画像之内收窄；空表示不额外收窄
  * @param deny 黑名单；压过 allow 与 alsoAllow
- * @param alsoAllow 显式放宽，能突破画像
  * @param byProvider 按模型。键是 {@code provider} 或 {@code provider/model}
  * @param toolsBySender 按发送者。键是 {@code id:<userId>} / {@code channel:<ch>:<userId>} / {@code *}
- * @param subagents 子 Agent 那一层
  */
 // 只能有<b>一个</b>构造器：{@code @ConfigurationProperties} 的 record 绑定靠它找 canonical constructor，
 // 多一个之后 Spring 会去找无参构造，启动时报 "No default constructor found"。按维度的层传 null 即可。
@@ -97,7 +95,6 @@ public record ToolsProperties(ToolTier profile,
      * @param profile   这一层换成哪个画像；{@code null} 表示不换
      * @param allow     白名单
      * @param deny      黑名单
-     * @param alsoAllow 显式放宽
      */
     public record PolicyRule(ToolTier profile, List<String> allow, List<String> deny, List<String> alsoAllow) {
 

@@ -87,8 +87,6 @@ public final class RagMetadata {
 
     /**
      * 出处：{@code 文档路径 第 N 段}。取不到路径时返回空串，由调用方决定怎么处理。
-     *
-     * @param document 一块文档
      * @return 出处文本，没有路径时是空串
      */
     public static String citation(Document document) {

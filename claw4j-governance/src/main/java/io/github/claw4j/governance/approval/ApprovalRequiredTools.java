@@ -16,8 +16,6 @@ import java.util.Set;
  * <p>只有一个 bean：这份名单是"整份"，不是"几个来源各报一份"。将来两个模块都要报时，改成一个
  * 聚合点把清单合并起来，而不是让容器里出现两个 {@code ApprovalRequiredTools}——那样注入方拿到的
  * 是"其中一个"，而它是哪一个取决于装配顺序。
- *
- * @param names 要人批的工具名
  */
 public record ApprovalRequiredTools(Set<String> names) {
 

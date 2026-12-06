@@ -62,15 +62,12 @@ public final class AskUserTool {
 
     /**
      * 不带事件流：headless、定时任务、以及不需要页面的部署走这个。
-     *
-     * @param gate 提问登记表
      */
     public AskUserTool(QuestionGate gate) {
         this(gate, null);
     }
 
     /**
-     * @param gate 提问登记表
      * @param events 会话事件流，可为 null
      */
     public AskUserTool(QuestionGate gate, TurnEventSink events) {
@@ -81,7 +78,6 @@ public final class AskUserTool {
     /**
      * 问用户。阻塞到有人答、超时、或者发现这个通道没有提问面。
      *
-     * @param questions 一到四个问题
      * @param toolContext 这一轮的地址与身份（模型改不了）
      * @return JSON：{@code answered} 带答案，{@code no_answer} / {@code unsupported} 带一句怎么办
      */
@@ -151,9 +147,6 @@ public final class AskUserTool {
      * 页面不必再定时来问；没有汇的时候什么都不发，提问本身不受影响。
      *
      * <p>正文只报题数：题面仍在 {@code GET /api/chat/questions} 那一条路上，答复的形状校验也在那里。
-     *
-     * @param call 这一轮的地址
-     * @param count 这次问了几题
      */
     private void announce(Call call, int count) {
         if (events == null || call.chatRef() == null || call.chatRef().isBlank()) {
@@ -214,9 +207,7 @@ public final class AskUserTool {
      * 两边对得上）；不合规、重复、缺失时补成 {@code q1}、{@code q2}……——最终用的 {@code id} 会随答案一起
      * 回给模型，所以它不必猜。
      *
-     * @param raw 模型给的 id
      * @param index 这一题在本次提问里的序号，从 1 起
-     * @param used 已经用掉的
      * @return 最终用的 id
      */
     private static String uniqueId(String raw, int index, Set<String> used) {
@@ -312,9 +303,6 @@ public final class AskUserTool {
      * 这一轮的地址与身份。
      *
      * @param channel 通道标识，可能为 {@code null}（没有通道名的内部调用）
-     * @param chatRef 通道内的会话地址
-     * @param who 提问人
-     * @param executionId 这一轮的编号
      */
     private record Call(String channel, String chatRef, Principal who, String executionId) {
     }
@@ -324,7 +312,6 @@ public final class AskUserTool {
      *
      * @param id 答案键，同一批里唯一，{@code snake_case}
      * @param header 短标签，最多 12 字
-     * @param question 一句话问句
      * @param options 选项；可以为空——空表示自由问答
      * @param multiSelect 能不能多选
      */
@@ -348,7 +335,6 @@ public final class AskUserTool {
      * 一个选项。
      *
      * @param label 选项名，一到五个词，最多 64 字
-     * @param description 一句解释，可选
      */
     public record Option(
             @JsonPropertyDescription("Display text the user picks, 1-5 words, at most 64 characters.")

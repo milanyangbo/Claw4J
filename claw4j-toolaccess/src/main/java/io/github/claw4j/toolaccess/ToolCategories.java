@@ -49,8 +49,6 @@ public final class ToolCategories {
 
     /**
      * 某个工具属于哪一组：配置优先，否则取名字第一个下划线之前的部分。
-     *
-     * @param toolName 工具名
      * @return 组名；{@code null} 或空名字返回空串
      */
     public String categoryOf(String toolName) {

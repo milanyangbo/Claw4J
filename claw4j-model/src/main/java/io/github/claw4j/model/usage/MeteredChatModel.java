@@ -50,10 +50,6 @@ public class MeteredChatModel implements ChatModel {
 
     /**
      * 包住一条 route 的模型调用。
-     *
-     * @param delegate 真正调用的模型，必填
-     * @param route 路由名，作为指标标签
-     * @param registry 指标注册表，必填
      */
     /** 角色标签；没有角色（老构造器）时不打这个标签。 */
     private final String role;
@@ -63,10 +59,8 @@ public class MeteredChatModel implements ChatModel {
     }
 
     /**
-     * @param delegate 被包的模型
      * @param route    路由名（{@code provider/model}）
      * @param role     角色名（{@code main} / {@code utility}），可以为 null
-     * @param registry 指标出口
      */
     public MeteredChatModel(ChatModel delegate, String route, String role, MeterRegistry registry) {
         this.role = role;

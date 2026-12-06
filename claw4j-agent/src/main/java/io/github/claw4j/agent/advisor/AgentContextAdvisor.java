@@ -67,9 +67,7 @@ public class AgentContextAdvisor implements CallAdvisor, StreamAdvisor {
     /**
      * 构造。
      *
-     * @param persona 这份部署的人设
      * @param sections 要接在正文后面的共享段，按人设声明的顺序
-     * @param glossary 要拼进提示词的口径段落
      * @param clock 必须带时区（{@code Clock.system(zone)}）。传 {@code Clock.systemUTC()} 也
      *     能用，但那正是这里要防的事：容器里的默认时区通常是 UTC，晚上八点之后今天在模型
      *     那里已经是明天
@@ -121,8 +119,6 @@ public class AgentContextAdvisor implements CallAdvisor, StreamAdvisor {
      * 且跨天不变，日切只影响后面那条。合成一条的话，跨天之后缓存键全换（票 03）。
      *
      * <p>两段都过预算：超长时先截后面那条，稳定段是人设与口径，砍它等于换了个人。
-     *
-     * @param request 进来的请求
      * @return 加上提示词的请求
      */
     private ChatClientRequest withContext(ChatClientRequest request) {

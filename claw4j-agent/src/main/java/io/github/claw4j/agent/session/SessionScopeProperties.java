@@ -96,8 +96,6 @@ public record SessionScopeProperties(String dmScope, String groupScope) {
      * <p>"没配"仍然是 {@code main}（对齐 ADR-0029 与上游默认值）；它可不可接受由装配层判：
      * {@code claw4j-app} 的 {@code SessionBoundaryCheck} 拿准入名单的并集与它对照，
      * 多个人共用一段就拒绝启动。
-     *
-     * @param value 配置里写的值
      * @return 认得的那个值；{@code null} 或空白返回 {@code main}
      * @throws IllegalArgumentException 写了值但不在四档之内
      */

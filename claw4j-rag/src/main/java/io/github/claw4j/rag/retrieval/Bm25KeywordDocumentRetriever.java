@@ -68,7 +68,6 @@ public class Bm25KeywordDocumentRetriever implements DocumentRetriever {
 
     /**
      * @param jdbc       JDBC 句柄
-     * @param sourceKind 只查这个来源的块
      * @param candidates 候选上限，交给 SQL 的 {@code limit}
      */
     public Bm25KeywordDocumentRetriever(JdbcTemplate jdbc, String sourceKind, int candidates) {
@@ -79,8 +78,6 @@ public class Bm25KeywordDocumentRetriever implements DocumentRetriever {
 
     /**
      * 检索。异常不在这里吞：这一路挂了要不要影响整体，是混合检索那层的判断。
-     *
-     * @param query 本次检索
      * @return 命中块，分是 BM25 分数；查询为空或没有可搜的字时是空列表
      */
     @Override
@@ -126,8 +123,6 @@ public class Bm25KeywordDocumentRetriever implements DocumentRetriever {
      *
      * <p>失败消息里必须写两条出路：这个错是部署级的，看到它的人手上一定有"改配置"这个选项，
      * 而"换镜像"可能要等下一次发版。
-     *
-     * @param jdbc JDBC 句柄
      * @throws IllegalStateException 当前库装不了 {@code pg_search}，或索引建不出来时
      */
     public static void ensureIndex(JdbcTemplate jdbc) {

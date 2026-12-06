@@ -47,9 +47,6 @@ final class SkillTrust {
 
     /**
      * 一次签字。
-     *
-     * @param by 谁签的
-     * @param sha256 他审的那一版目录的摘要
      */
     record Decision(String by, String sha256) {
     }
@@ -58,7 +55,6 @@ final class SkillTrust {
      * 读审批标记。
      *
      * @param reviewDirectory 标记目录（必须与技能目录分开：技能目录对模型可读）
-     * @param skillName 技能名，决定标记文件名
      * @return 通过时返回签字；没标记、写错、摘要不符都返回 {@code null}
      */
     static Decision decision(Path reviewDirectory, String skillName, String actualDigest) {
@@ -88,8 +84,6 @@ final class SkillTrust {
     /**
      * 标记文件名。<b>技能名来自 front matter，是输入</b>：里面出现 {@code ../} 就能把标记指到别处，
      * 所以先换成安全字符再拼后缀。
-     *
-     * @param skillName 技能名
      * @return 标记文件名
      */
     static String markerName(String skillName) {
@@ -99,8 +93,6 @@ final class SkillTrust {
     /**
      * 目录摘要：所有文件按相对路径排序后逐个喂给 SHA-256。排序是必要的——文件系统的遍历顺序不稳定，
      * 不排序会让同一个目录两次算出不同的摘要；路径也进摘要，改名与改内容一样算变更。
-     *
-     * @param skillDirectory 一份技能的目录
      * @return 十六进制摘要
      * @throws IllegalStateException 读不了目录
      */
@@ -131,9 +123,6 @@ final class SkillTrust {
      *
      * <p>只有一条硬规则：不说"这是数据"，只说"它的优先级低于用户与系统"。前者会废掉技能，后者只是给它
      * 排了个位置。这两种东西看起来很像，所以有测试钉着。
-     *
-     * @param name 技能名
-     * @param by 审批人
      * @return 要拼在正文前面的那段话
      */
     static String statement(String name, String by) {
@@ -146,8 +135,6 @@ final class SkillTrust {
      * 从社区包的 {@link Skill} 里取描述。
      *
      * <p>{@code Skill} record 上只有 {@code name()}，描述在 {@code frontMatter} 里。
-     *
-     * @param skill 一份技能
      * @return 描述；缺失时给名字，免得技能清单里出现一个空条目
      */
     static String descriptionOf(Skill skill) {

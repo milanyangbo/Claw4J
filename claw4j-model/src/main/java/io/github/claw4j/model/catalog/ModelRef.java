@@ -13,7 +13,6 @@ import java.util.Objects;
  * <p>切分只认<b>第一个</b>斜杠：模型 id 里可以带斜杠（{@code meta-llama/Llama-3}、
  * {@code Qwen/Qwen3} 这类托管命名），供应商 id 里不带。
  *
- * @param provider 供应商 id
  * @param model    模型 id
  */
 public record ModelRef(String provider, String model) {

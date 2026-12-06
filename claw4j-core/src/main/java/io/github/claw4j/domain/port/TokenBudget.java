@@ -36,8 +36,6 @@ public interface TokenBudget {
 
     /**
      * 这个人今天还能不能用模型。
-     *
-     * @param principal 提问的人
      * @return false 表示今天已经到上限；读不到用量时必须是 true
      */
     boolean allows(Principal principal);
@@ -48,7 +46,6 @@ public interface TokenBudget {
      * <p>实现必须是<b>累加</b>而不是"读出来加一遍再写回"：后者在并发下会用旧值覆盖新值，
      * 表现是额度凭空多出来，而额度最要紧的性质就是它只会变少。
      *
-     * @param principal 用掉额度的人
      * @param tokens 这一轮的总量；{@code <= 0} 表示没有数，此时不记
      */
     void charge(Principal principal, long tokens);

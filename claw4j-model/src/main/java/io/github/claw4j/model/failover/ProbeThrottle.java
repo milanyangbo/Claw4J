@@ -69,8 +69,6 @@ public final class ProbeThrottle {
 
     /**
      * 记下一次探测（成功或失败都算一次，下一次要隔 30 秒）。
-     *
-     * @param key 路由键
      */
     public synchronized void markProbed(String key) {
         remember(key, clock.instant());

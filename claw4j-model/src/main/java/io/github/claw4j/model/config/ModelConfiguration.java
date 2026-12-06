@@ -101,8 +101,6 @@ public class ModelConfiguration {
 
     /**
      * 目录：每一行的元数据摊平成 {@code provider/model → 行}，主模型那一行也从这里定。
-     *
-     * @param properties 供应商表
      * @return 目录
      */
     /**
@@ -158,8 +156,6 @@ public class ModelConfiguration {
      * 用 JDK 自带的 HttpClient，不为此引 reactor-netty。
      *
      * @param config  这一家的配置
-     * @param secrets 密钥解析器
-     * @param observations 观测注册表
      * @return 同步与流式聊天模型
      */
     private static ChatModel deepSeek(ModelProperties.Provider config,
@@ -212,8 +208,6 @@ public class ModelConfiguration {
      * 拖成"在这一家上死等三轮"。
      *
      * @param config  这一家的配置
-     * @param secrets 密钥解析器
-     * @param observations 观测注册表
      * @return 走 OpenAI 兼容端点的同步与异步聊天模型
      */
     private static ChatModel openAiCompatible(ModelProperties.Provider config,

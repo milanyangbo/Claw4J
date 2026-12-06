@@ -192,8 +192,6 @@ public class HybridDocumentRetriever implements DocumentRetriever {
      *
      * <p>读的是 {@link Query#context()}：advisor 在那里放了 {@code ChatClientRequest.context()} 的
      * 副本。有身份就检索——"能看哪些资料"这一层现在没有判据，见类注释。
-     *
-     * @param query 本次检索
      * @return 有身份时为 true
      */
     private static boolean permitted(Query query) {

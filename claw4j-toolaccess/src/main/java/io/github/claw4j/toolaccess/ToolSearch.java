@@ -160,11 +160,6 @@ public final class ToolSearch {
      */
     /**
      * 单工具上限取默认值时的那一版，给只关心整轮上限的调用方（测试、脚本）。
-     *
-     * @param properties 检索配置
-     * @param toolIndex 检索索引
-     * @param observations 观测注册表
-     * @param toolCallLimit 整轮上限
      * @return 配好的 builder
      */
     public static DisclosureToolCallingAdvisor.Builder toolLoop(ToolSearchProperties properties,

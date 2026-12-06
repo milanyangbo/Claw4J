@@ -58,7 +58,6 @@ public class MeteredToolCallback implements ToolCallback {
     /**
      * 只加计量的包装。
      *
-     * @param delegate 被包装的工具，必填
      * @param registry 指标注册表；为 null 表示调用方没装 actuator，照常记录调用，只是没有指标可报
      */
     public MeteredToolCallback(ToolCallback delegate, MeterRegistry registry) {
@@ -68,7 +67,6 @@ public class MeteredToolCallback implements ToolCallback {
     /**
      * 加上审计的包装。
      *
-     * @param delegate 被包装的工具，必填
      * @param registry 指标注册表，可为 null
      * @param audit 为 null 表示没装配审计：计量照常，只是这一次调用不会留下一行审计
      */
@@ -79,7 +77,6 @@ public class MeteredToolCallback implements ToolCallback {
     /**
      * 完整包装，并且能读到工具调用编号。
      *
-     * @param delegate 被包装的工具，必填
      * @param registry 指标注册表，可为 null
      * @param audit 审计接缝，可为 null
      * @param observations 框架那个观测注册表；为 null 按
@@ -107,8 +104,6 @@ public class MeteredToolCallback implements ToolCallback {
     /**
      * 单参重载：这一层拿不到 {@code executionId}，于是不会有审计行。计量照记——它记的是这个工具被调了
      * 多少次、成没成，与有没有 run 无关。
-     *
-     * @param toolInput 模型给出的工具参数
      * @return 工具的返回内容
      */
     @Override
@@ -142,7 +137,6 @@ public class MeteredToolCallback implements ToolCallback {
      * 与 agent，出错时多一个 errorCategory（{@code docs/gateway/opentelemetry/spans-and-events.md:37}），
      * 账本序号留在账本里，给排序、翻页与上限淘汰用。
      *
-     * @param toolInput 模型给出的工具参数
      * @param toolContext 工具上下文，{@code executionId} 与身份从这里取
      * @return 工具的返回内容
      */
@@ -185,10 +179,6 @@ public class MeteredToolCallback implements ToolCallback {
      * 词表是与外部 schema 对齐的闭合表，为一个中间状态加值要连迁移与配对约束一起动；
      * 代价是「被拒」与「等批」在按 code 统计时混在一起，要看细分就看有没有对应的
      * {@code approval_request} 行。
-     *
-     * @param scope 这一轮的身份与位置
-     * @param toolInput 工具参数原文
-     * @param toolCallId 这次调用的编号
      */
     private void awaitingApproval(AuditEvent.Scope scope, String toolInput, String toolCallId) {
         if (audit != null) {
@@ -208,8 +198,6 @@ public class MeteredToolCallback implements ToolCallback {
     /**
      * 写结束那条审计事件。
      *
-     * @param scope 审计作用域
-     * @param toolInput 工具参数原文，只用来算指纹
      * @param failure 异常类型名；null 表示正常返回
      * @param toolCallId 这次调用的编号，可为 null
      */
@@ -281,8 +269,6 @@ public class MeteredToolCallback implements ToolCallback {
      * 的工具调用看起来跟成功一模一样。失败只有这里知道，记一笔让 span 结束前能读出来。
      *
      * <p>不抛、不打断：写不上就少一条属性，不该把工具的结果改掉。
-     *
-     * @param failure 工具抛出来的异常
      */
     private void markFailure(RuntimeException failure) {
         Observation current = observations.getCurrentObservation();

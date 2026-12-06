@@ -139,8 +139,6 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
 
     /**
      * 只连 ChatClient 的门：无压缩、无投递、无观测、无审计，给测试与最小例子用。
-     *
-     * @param chatClient 对话客户端，必填
      */
     public ChatClientAgentPort(ChatClient chatClient) {
         this(builder(chatClient));
@@ -171,8 +169,6 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
 
     /**
      * 开始装一个门。依赖都有默认值（缺席 = 这项能力不在场），最小调用只要一个 ChatClient。
-     *
-     * @param chatClient 对话客户端，必填
      * @return builder
      */
     public static Builder builder(ChatClient chatClient) {
@@ -445,8 +441,6 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
      *
      * <p>结果只回到它开始的那段对话：就地回答过的地址不再推，推一遍就是同一条内容出现两次；
      * 定时任务与审批续跑没有人等，才按通知策略推。
-     *
-     * @param message 入站消息
      * @return 出站消息，带这一轮的 {@code executionId}
      */
     @Override
@@ -469,8 +463,6 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
     /**
      * 没有人说话，但有一件事该做了：到点的定时任务从这里进来。与 {@link #reply} 只差"有没有就地回答的
      * 地址"：有就不再推那一个，否则同一条内容出现两遍；没有就按通知策略送到每个登记过的地址。
-     *
-     * @param message 到点的那一次提问
      * @return 这一轮的回答；模型侧抛异常时为空
      */
     @Override
@@ -606,9 +598,6 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
      * <p>消息编号传 null（{@link InboundMessage} 上没有这个字段），代价是这类行不参与来源键去重——
      * 平台重投由入站派发器那一侧的 {@code duplicate} 挡住。
      *
-     * @param message 入站消息
-     * @param executionId 这一轮的编号，命令类回执没有
-     * @param outcome 结果
      * @param reasonCode 原因码，没有时为 null
      * @param startedAtNanos 到达时刻（{@link System#nanoTime()}）
      */
@@ -910,9 +899,6 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
      *
      * <p>拿不到就回一句话、不抛：已 ACK 的消息没有回音，用户只会以为机器人坏了。也不落盘排队——
      * 单实例是既定形态（ADR-0009）。
-     *
-     * @param message 入站消息
-     * @param work 要跑的这一轮
      * @return 这一轮的结果；拿不到锁时是一句忙的回复，{@code executionId} 为 null
      */
     private Turn inLane(InboundMessage message, Supplier<Turn> work) {

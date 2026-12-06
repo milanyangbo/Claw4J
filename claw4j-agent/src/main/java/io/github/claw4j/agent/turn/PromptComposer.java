@@ -53,7 +53,6 @@ final class PromptComposer {
      * <p>失败不阻塞回复（ADR-0036 决定四）：库抖一下的代价只能是"这次没提醒"，不能是
      * "这条消息没人理"。所以整段包在 try 里，异常只记一行日志。
      *
-     * @param principal 这一轮的身份
      * @param message   入站消息，取频道做作用域
      * @param text      用户这一句（已脱敏）
      * @return 有界提醒块；没有命中或降级时为空串
@@ -115,7 +114,6 @@ final class PromptComposer {
     private final String agentId;
 
     /**
-     * @param chatClient 对话客户端，必填
      * @param catalog 工具清单，可以为 null（按"只有全局层"解析）
      * @param providerKey 当前供应商名，可以为 null
      * @param elevations 提权状态，可以为 null
@@ -156,10 +154,6 @@ final class PromptComposer {
      * 那一层（审批要挂起 run，P02）。只在工具上下文里放的话，Advisor 拦下工具调用时手里没有
      * {@code executionId}，这一等就只能挂在库里没有落点的位置上。
      *
-     * @param message 入站消息
-     * @param owner 归属键
-     * @param sessionId 本轮的会话 id
-     * @param conversationKey 会话节点键（不含段）
      * @param text 剥掉斜杠命令之后的原文（尚未脱敏）
      * @param executionId 这一轮的编号，可为 null
      * @return 待执行的请求
@@ -267,8 +261,6 @@ final class PromptComposer {
      * <p>order 用库的默认值（工具循环内层），于是每次工具往返之后、下一次模型请求之前都会重查一遍。
      * 这一条已核过框架：{@code DefaultAroundAdvisorChain.Builder#pushAll} 末尾的 {@code reOrder()}
      * 会把 default 与 per-request 的 advisor 一起按 order 排序，两者一视同仁。
-     *
-     * @param request 这一轮的请求
      * @return 挂上墙钟的请求；不设墙钟时原样返回
      */
     private ChatClient.ChatClientRequestSpec withTurnDeadline(ChatClient.ChatClientRequestSpec request) {

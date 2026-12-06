@@ -21,8 +21,6 @@ public enum ModelRole {
 
     /**
      * 从配置键解析。
-     *
-     * @param text 角色名
      * @return 角色
      * @throws IllegalArgumentException 不认识的名字
      */

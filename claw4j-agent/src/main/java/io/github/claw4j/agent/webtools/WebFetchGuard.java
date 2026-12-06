@@ -50,8 +50,6 @@ public final class WebFetchGuard implements ToolCallback {
 
     /**
      * 包一层校验。
-     *
-     * @param delegate 真正抓网页的工具
      * @return 带出网边界的工具
      */
     public static ToolCallback guarding(ToolCallback delegate) {
@@ -82,8 +80,6 @@ public final class WebFetchGuard implements ToolCallback {
 
     /**
      * 校验这次请求的 URL。
-     *
-     * @param toolInput 工具入参 JSON
      * @return 拒绝理由；允许时为 {@code null}
      */
     static String refusalFor(String toolInput) {
@@ -106,8 +102,6 @@ public final class WebFetchGuard implements ToolCallback {
      * 校验一个 URL：协议、以及主机解析出来的<b>每一个</b>地址。
      *
      * <p>按解析后的 IP 判，不按域名文本：{@code http://127.0.0.1.nip.io} 解析出来就是环回。
-     *
-     * @param url 目标地址
      * @return 拒绝理由；允许时为 {@code null}
      */
     static String refusalForUrl(String url) {

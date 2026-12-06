@@ -62,8 +62,6 @@ public record ToolGold(String id, String question, String category, List<String>
      *
      * <p>严格校验的理由与 {@link RetrievalGold#from} 同一条：打错一个键名不该变成"这条题没生效"，
      * 那种错会让分数虚高而没人发现。
-     *
-     * @param raw YAML 解析出来的一个条目
      * @return 校验过的 gold
      * @throws IllegalArgumentException 缺字段、键写错、分类不认识
      */

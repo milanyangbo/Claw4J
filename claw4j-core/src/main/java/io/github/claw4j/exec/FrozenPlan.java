@@ -34,7 +34,6 @@ public record FrozenPlan(String command, String cwd) {
     /**
      * 从一次待批请求（或一次要跑的命令）冻结一份计划。
      *
-     * @param command 整条命令
      * @param cwd     工作目录
      * @return 冻结件
      */

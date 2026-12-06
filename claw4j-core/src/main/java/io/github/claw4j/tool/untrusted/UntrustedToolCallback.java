@@ -60,8 +60,6 @@ public final class UntrustedToolCallback implements ToolCallback {
     /**
      * 包装：内容进上下文之前加边界与来源行。
      *
-     * @param delegate 原工具
-     * @param source 来源标签
      * @param withWarning 是否带边界提示句。web_search 不带（与 OpenClaw 一致），其余带
      * @param meters 计数用；可以为 null
      * @return 包装过的工具
@@ -73,8 +71,6 @@ public final class UntrustedToolCallback implements ToolCallback {
 
     /**
      * 只净化特殊 token，不贴来源。
-     *
-     * @param delegate 原工具
      * @return 净化过的工具
      */
     public static ToolCallback sanitizing(ToolCallback delegate) {
@@ -87,8 +83,6 @@ public final class UntrustedToolCallback implements ToolCallback {
      * <p>给收集侧用：判断"这份清单是不是已经被包过"，必须能穿过装饰器看懂里面。
      * 只看最外层的类型会漏——{@code Sanitizing(MeteredToolCallback(…))} 的最外层是净化器，
      * 收集侧于是又包一层计量，同一次调用就写两遍审计。
-     *
-     * @param callback 任意工具回调
      * @return 里面的那个；这一层不是装饰器时返回 {@code null}
      */
     public static ToolCallback unwrap(ToolCallback callback) {

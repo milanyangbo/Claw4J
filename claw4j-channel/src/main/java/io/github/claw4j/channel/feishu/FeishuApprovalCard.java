@@ -56,8 +56,6 @@ public final class FeishuApprovalCard {
      * 把一条审批渲染成卡片对象树。
      *
      * <p>{@code status} 与 {@code expired} 决定卡片颜色、标题、正文，以及带不带按钮。
-     *
-     * @param card 这条请求现在的样子
      * @return 可以直接作为消息体发出的卡片 1.0 对象树
      */
     public static Map<String, Object> of(Approvals.Pending card) {

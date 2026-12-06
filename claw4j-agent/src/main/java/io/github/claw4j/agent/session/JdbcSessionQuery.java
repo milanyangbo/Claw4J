@@ -124,8 +124,6 @@ public final class JdbcSessionQuery implements SessionQuery {
      *
      * <p>不看压缩边界：压缩归档的照样读得到，否则聊长了之后侧边栏的标题
      * 会突然变成"新对话"——归档的是上下文窗口，不是这段对话叫什么。
-     *
-     * @param sessionId 会话 id
      * @return 正文；没有用户消息时为 null
      */
     private String firstUserText(String sessionId) {
@@ -149,8 +147,6 @@ public final class JdbcSessionQuery implements SessionQuery {
      * {@link SessionMemoryConfiguration#OWNER_ATTRIBUTE}）。判它在 {@link SessionMetadata}，
      * 写入口（{@link JdbcSessionAdmin}）用的是同一份判据——两处各写一遍，
      * 改一处就有一条路认错人。
-     *
-     * @param session 框架那一行
      * @return 归属键；没有这一格时是空串
      */
     private static String ownerOf(Session session) {
@@ -159,8 +155,6 @@ public final class JdbcSessionQuery implements SessionQuery {
 
     /**
      * 一条事件 → 一轮。
-     *
-     * @param event 事件
      * @return 一轮
      */
     private static SessionQuery.Turn turnOf(SessionEvent event) {
@@ -190,8 +184,6 @@ public final class JdbcSessionQuery implements SessionQuery {
 
     /**
      * 每页条数的上限与下限。
-     *
-     * @param limit 调用方给的数
      * @return 1..{@link SessionQuery#MAX_LIMIT}
      */
     private static int clamp(int limit) {
@@ -208,7 +200,6 @@ public final class JdbcSessionQuery implements SessionQuery {
      * 毫秒数里没有冒号，这样切永远不含糊。
      *
      * @param at 最后活动时刻
-     * @param id 会话 id
      */
     private record Cursor(Instant at, String id) {
 
@@ -240,8 +231,6 @@ public final class JdbcSessionQuery implements SessionQuery {
 
         /**
          * 这一行是否已经翻过去了（在游标那一行之前或就是它）。
-         *
-         * @param row 一行
          * @return 是则真
          */
         boolean covers(SessionQuery.Summary row) {

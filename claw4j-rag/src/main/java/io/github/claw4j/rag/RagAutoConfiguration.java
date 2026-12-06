@@ -125,8 +125,6 @@ public class RagAutoConfiguration {
      *
      * <p>不改成"没目录就当关着"：那等于让一次配置失误静默变成"知识库不存在"，而症状是
      * 每次检索都答"没有相关资料"，与"文档确实没写"分不开。
-     *
-     * @param properties 知识库配置
      * @throws IllegalStateException 没有配 {@code claw4j.rag.directory} 时
      */
     public RagAutoConfiguration(RagProperties properties) {
@@ -203,7 +201,6 @@ public class RagAutoConfiguration {
      * 但会让人以为改 {@code anchor-pattern} 能影响 BM25 的结果。
      *
      * @param jdbc       JDBC 句柄
-     * @param properties 知识库配置
      * @return 全文那一路的检索器
      */
     private static DocumentRetriever keywordRetriever(JdbcTemplate jdbc, RagProperties properties) {
@@ -231,7 +228,6 @@ public class RagAutoConfiguration {
      * 写成参数就得替每个切片补一份 JSON 装配。
      *
      * @param properties  知识库配置，取重排端点、模型、超时、候选数与凭据句柄
-     * @param environment 用来解析密钥句柄
      * @return 重排器
      */
     @Bean
@@ -514,8 +510,6 @@ public class RagAutoConfiguration {
      * <p>{@code {query}} 与 {@code {context}} 两个占位符是 {@code PromptAssert} 要求的，
      * 少一个会在构建时抛。所以自定义"用法"里不许再出现花括号——它会和占位符语法撞车，
      * 而那种错在运行期表现为"问题被吃掉一段"，很难归因。
-     *
-     * @param config 回答范围配置
      * @return 完整模板
      */
     static String promptTemplate(RagProperties.Answer config) {
@@ -535,8 +529,6 @@ public class RagAutoConfiguration {
      * <p>三种命中档（{@link io.github.claw4j.rag.retrieval.KnowledgeHitKind}）各有一套用法，
      * 但拼法只有这一处——三处各拼一遍，迟早在某一份里漏掉占位符，而那种错要等到
      * 第一次问知识型问题才炸。
-     *
-     * @param usage 用法那几行
      * @return 完整模板
      */
     static String wrap(String usage) {
@@ -553,8 +545,6 @@ public class RagAutoConfiguration {
      *
      * <p>带出处这条从"工具返回值"搬到了这里。拼法只该有一处——两处拼就会写出两种格式，
      * 而其中一种一定漏掉出处，模型照着漏的那种引用，用户就回不到原文。
-     *
-     * @param documents 检索到的块，按最终顺序
      * @return 拼好的上下文文本
      */
     static String formatDocuments(List<Document> documents) {
@@ -658,8 +648,6 @@ public class RagAutoConfiguration {
      *
      * <p>失败只 WARN：没有这个索引时 {@code ilike '%q%'} 走全表扫描，结果一样，只是慢。
      * 把一个性能优化做成启动失败，等于"索引没建起来就用不了知识库"。
-     *
-     * @param jdbc JDBC 句柄
      */
     private static void ensureTrigramIndex(JdbcTemplate jdbc) {
         try {

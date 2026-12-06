@@ -125,8 +125,6 @@ public final class PromptComposition {
      * 混进去的话指纹每小时都在动，等于没有指纹。
      *
      * @param persona  人设
-     * @param sections 共享段
-     * @param glossary 口径
      * @return 稳定段全文
      */
     private static String stableOf(Persona persona, List<PromptSection> sections,
@@ -167,8 +165,6 @@ public final class PromptComposition {
      * 都可能变，指纹不变就是漏。
      *
      * @param persona  人设
-     * @param sections 共享段
-     * @param glossary 口径
      * @return 8 位十六进制
      */
     public static String fingerprint(Persona persona, List<PromptSection> sections,

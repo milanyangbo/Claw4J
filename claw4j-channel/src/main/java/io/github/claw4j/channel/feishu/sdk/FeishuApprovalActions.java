@@ -45,7 +45,6 @@ class FeishuApprovalActions {
      * 一次按钮点击带来的三个值。
      *
      * @param operatorOpenId 点按钮的人（事件里的 {@code operator.open_id}）
-     * @param approvalId 按钮带来的编号
      * @param decision 按钮带来的决定：{@code approve} 或 {@code deny}
      */
     record Click(String operatorOpenId, String approvalId, String decision) {
@@ -55,7 +54,6 @@ class FeishuApprovalActions {
      * 一次点击要回给飞书的东西。
      *
      * @param toastType 飞书提示的档位：success / info / warning / error
-     * @param toastText 一句话
      * @param card 更新之后的卡片；null 表示这张卡片不改，因为这次点击没有改变任何东西
      */
     record Outcome(String toastType, String toastText, Map<String, Object> card) {
@@ -109,8 +107,6 @@ class FeishuApprovalActions {
      *
      * <p>认不出来返回 {@code null}：卡片会被转发、被截图复制，{@code value} 里的东西不可信，
      * 也不该因为多了一个不认识的字段就当成"拒绝"——那等于把一次误点变成一次否掉。
-     *
-     * @param decision 按钮里的取值
      * @return 结论档位；不认识时为 {@code null}
      */
     private static ApprovalChoice choiceOf(String decision) {

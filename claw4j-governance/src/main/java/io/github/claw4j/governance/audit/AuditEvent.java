@@ -23,9 +23,6 @@ import java.util.UUID;
  * 通道来」。合成一个扁平 record 之后，每造一条事件都要把七个相同字段再抄一遍，而抄错一格不会有任何
  * 编译错误——它会变成一行看起来正常的脏数据。
  *
- * @param scope 这一轮的身份与位置
- * @param action 四类之一
- * @param status 闭合词表里的结局
  * @param errorCode 归一化错误码（{@link AuditErrorCode}），不是异常消息原文
  * @param toolCallId 这次调用在模型侧的编号，落库形状是 {@code sha256:<64 hex>}：原值只在
  *     {@code ToolContext} 里流转，进账本前哈希（同 OpenClaw 的 {@code auditToolCallId}）。它标识
@@ -59,10 +56,7 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
      * <p>其余四个字段可空：审计不能因为取不到身份就不写——「有个工具跑了」本身就是事实，只是那一格
      * 没人。为一行缺字段的审计去拒绝整个工具调用，是把记账当成了前置条件。
      *
-     * @param executionId 这一轮的编号
-     * @param sessionKey 会话键（不含段）
      * @param sessionId 那一段（含段的 id）；与 OpenClaw 的同名两列一致（{@code audit-event-store.ts:97-98}）
-     * @param agentId 哪个 agent 干的
      * @param requestedBy 触发这一轮的人。**扩展字段**：OpenClaw 的事件里没有它（人放在 execution
      *     decision 那一层），我们放在库里供 SQL 追；读接口不返回
      * @param channel 通道名；只有消息行会落库（{@code audit-event-store.ts:103}）
@@ -76,8 +70,6 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
         /**
          * 从身份与位置组一份（没有段号）。{@code principal} 为空时只留位置。
          *
-         * @param executionId 这一轮的编号
-         * @param sessionKey 会话键
          * @param principal 身份，可为 null
          * @param channel 通道名，可为 null
          * @return 事件作用域
@@ -92,9 +84,6 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
          * <p>{@code agentId} 为空白时落成 {@code unknown}：与 OpenClaw 的 {@code agentId} 必填
          * （{@code audit.ts:53}）同一个要求，取不到也要留一个可数的值，而不是一格没人。
          *
-         * @param executionId 这一轮的编号
-         * @param sessionKey 会话键
-         * @param agentId 哪个 agent 干的
          * @param principal 身份，可为 null
          * @param channel 通道名，可为 null
          * @return 事件作用域
@@ -107,10 +96,6 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
         /**
          * 完整的一份：两把会话键都在。
          *
-         * @param executionId 这一轮的编号
-         * @param sessionKey 会话键（不含段）
-         * @param sessionId 那一段（含段的 id）
-         * @param agentId 哪个 agent 干的
          * @param principal 身份，可为 null（消息行没有"请求的人"这一说，它是通道来的人）
          * @param channel 通道名，可为 null
          * @return 事件作用域
@@ -134,8 +119,6 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
 
     /**
      * 一轮开始。
-     *
-     * @param scope 这一轮的身份与位置
      * @return 开始事件
      */
     public static AuditEvent runStarted(Scope scope) {
@@ -146,7 +129,6 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
     /**
      * 一轮结束。
      *
-     * @param scope 这一轮的身份与位置
      * @param status 结局，只能是 succeeded / failed / cancelled / timed_out / unknown
      * @param errorCode 归一化错误码，成功时为 null
      * @return 结束事件
@@ -159,10 +141,7 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
     /**
      * 一个工具开始执行。被策略挡住的调用没有这一条——它根本没开始。
      *
-     * @param scope 这一轮的身份与位置
      * @param toolCallId 这次调用的编号，可为 null（没开观测 / 非标准 provider）
-     * @param toolName 工具名
-     * @param argsDigest 参数指纹
      * @return 开始事件
      */
     public static AuditEvent toolStarted(Scope scope, String toolCallId, String toolName,
@@ -175,11 +154,7 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
     /**
      * 一个工具结束。成功、失败、被拒、超时都走这一条，用 {@code status} 分开。
      *
-     * @param scope 这一轮的身份与位置
      * @param toolCallId 这次调用的编号，可为 null
-     * @param toolName 工具名
-     * @param argsDigest 参数指纹
-     * @param status 结局
      * @param errorCode 归一化错误码，成功时为 null
      * @param approvalId 放行这次调用的审批编号，没有审批时为 null
      * @return 结束事件
@@ -264,19 +239,12 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
      * 反复没收到"，而回答那个问题不需要知道他是谁。形状照 OpenClaw 的
      * {@code hmac-sha256:v1:<keyId>:<digest>}（{@code docs/gateway/protocol/ledgers.md:41-48}）。
      *
-     * @param direction 进来还是出去
      * @param outcome 具体结果（completed / skipped / sent / suppressed / failed / unknown）
      * @param reasonCode 为什么是这个结果，闭集见 {@link MessageReason}
      * @param conversationKind 私聊 / 群 / 频道 / 不知道
-     * @param deliveryKind 文本 / 媒体 / 其它
-     * @param failureStage 失败发生在排队还是在平台发送
      * @param durationMs 从到达（或开始投递）到收尾的毫秒数
      * @param resultCount 一条入站产出几条回复；出站为空
      * @param actorType 谁在说这句话（channel_sender / agent / system）
-     * @param accountRef 发送者账号的假名
-     * @param conversationRef 会话地址的假名
-     * @param messageRef 这条消息编号的假名
-     * @param targetRef 投递目标的假名
      */
     public record Message(MessageDirection direction, MessageOutcome outcome, String reasonCode,
                           String conversationKind, String deliveryKind, String failureStage,
@@ -294,8 +262,6 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
      * @param scope 这一轮的身份与位置（可能没有 executionId：入站可能在开跑之前就结束了）
      * @param status 通用结局：succeeded / blocked / failed
      * @param errorCode 失败时的归一化错误码
-     * @param message 消息专有的一组
-     * @param sourceId 这条消息的来源键
      * @return 入站事件
      */
     public static AuditEvent inboundMessage(Scope scope, AuditStatus status, AuditErrorCode errorCode,
@@ -315,11 +281,8 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
     /**
      * 一条出站消息投递结束。
      *
-     * @param scope 这一轮的身份与位置
      * @param status 通用结局：succeeded / blocked / failed / unknown
      * @param errorCode 失败时的归一化错误码
-     * @param message 消息专有的一组
-     * @param sourceId 这条投递的来源键
      * @return 出站事件
      */
     public static AuditEvent outboundMessage(Scope scope, AuditStatus status, AuditErrorCode errorCode,
@@ -336,7 +299,6 @@ public record AuditEvent(Scope scope, AuditAction action, AuditStatus status,
      * 这条行既能落下去，也不会污染任何一次真实运行的查询。
      *
      * @param scope 这次变更发生在哪段会话、谁改的
-     * @param from 改之前的档
      * @param to 改之后的档
      * @param until 到什么时候自动失效；为 null 表示这段配置没有到期（{@code ttl} 被关掉）
      * @return 一条变更事件

@@ -21,7 +21,6 @@ final class MarkdownOutline {
     /**
      * 一行标题及其在原文里的起始下标。
      *
-     * @param offset 该行第一个字符在原文中的下标
      * @param level  级别，1–6
      * @param text   标题文本（已去掉 {@code #} 与前后的空白）
      */
@@ -31,7 +30,6 @@ final class MarkdownOutline {
     /**
      * 一个可作为"章节"的位置：某条标题的起点，加上它到根的完整路径。
      *
-     * @param offset 标题行在原文中的下标
      * @param path   章节链，例如 {@code 第二章 退货 › 2.3 运费承担}
      */
     record Section(int offset, String path, String title) {
@@ -54,7 +52,6 @@ final class MarkdownOutline {
      * <p>回退到文件名而不是返回空串：知识库里的文件都是有意义的名字（{@code after-sales.md}），
      * 而空标题会让前缀变成 {@code 【 › 第二章】}，读起来像 bug。
      *
-     * @param content 原文
      * @param path    相对文档目录的路径
      * @return 非空的标题文本
      */
@@ -69,8 +66,6 @@ final class MarkdownOutline {
 
     /**
      * 所有能当章节起点的位置，按出现顺序。
-     *
-     * @param content 原文
      * @return 每个标题一条，路径已按层级压平
      */
     static List<Section> sections(String content) {

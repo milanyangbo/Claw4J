@@ -59,7 +59,6 @@ public final class ModelReasoning {
     /**
      * 把各段推理拼起来。
      *
-     * @param parts 推理段
      * @param preferText true 取 {@code text}，false 取 {@code summary}
      * @return 拼好的串；全为空时返回 null
      */

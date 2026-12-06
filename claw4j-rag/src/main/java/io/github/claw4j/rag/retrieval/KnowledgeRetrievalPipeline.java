@@ -65,7 +65,6 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
     /**
      * 由四段部件拼出这条链。
      *
-     * @param retriever 两路召回
      * @param joiner    去重与按融合分排序
      * @param reranker  重排，没装时传 null
      * @param topK      最终留几段
@@ -78,7 +77,6 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
     /**
      * 带父块回填的完整链。
      *
-     * @param retriever 两路召回
      * @param joiner    去重与按融合分排序
      * @param reranker  重排，没装时传 null
      * @param expander  章节父块回填，没装时传 null
@@ -215,8 +213,6 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
      * 而排在末尾的那些分数本来也不会改变「这次检索得好不好」的判断。
      *
      * <p>没有分数的段落写 {@code n/a}，不写 0——0 会被读成「相关度为零」，那是另一件事。
-     *
-     * @param documents 最终注入的段落，按名次
      * @return 例如 {@code 0.82,0.74,0.61}
      */
     private static String scores(List<Document> documents) {
@@ -261,8 +257,6 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
      *
      * <p>没有出处的段落退回文档 id：id 不好读，但比"前五段里有一条是空的"强——
      * 空串会被读成"这一段没有来源"，那是另一回事。
-     *
-     * @param documents 最终注入的段落，按名次
      * @return 例如 {@code a.md 第 1 段@0.82, b.md 第 3 段@0.74}
      */
     private static String documents(List<Document> documents) {
@@ -294,7 +288,6 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
      * 相关度为零"，比不记更误导。
      *
      * @param stage    召回与候选池
-     * @param injected 最终注入提示词的段落
      */
     private void recordRetrieval(Stage stage, List<Document> injected) {
         if (meters == null) {
@@ -335,8 +328,6 @@ public class KnowledgeRetrievalPipeline implements DocumentRetriever {
      *
      * <p>评分侧按 k 截之后再算：k 不超过 top-k 时，这里的 Recall@k 就是模型真正看到的那几段；
      * k 更大时它只是候选池里的名次，模型的上下文并没有那么长。
-     *
-     * @param query 本次查询
      * @return 候选池，按重排后的名次
      */
     public List<Document> candidates(Query query) {

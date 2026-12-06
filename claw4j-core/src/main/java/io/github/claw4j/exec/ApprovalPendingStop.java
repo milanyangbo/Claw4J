@@ -51,8 +51,6 @@ public final class ApprovalPendingStop extends ToolCallConfirmationRequiredExcep
 
     /**
      * 这个 key 是不是我们发的，是的话取出编号。
-     *
-     * @param key 框架元数据里的一项
      * @return 编号；不是我们发的（或是空编号）时为 {@code null}
      */
     public static String approvalIdOf(String key) {

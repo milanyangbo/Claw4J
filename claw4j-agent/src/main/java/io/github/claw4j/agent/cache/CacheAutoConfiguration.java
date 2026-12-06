@@ -112,8 +112,6 @@ public class CacheAutoConfiguration {
      *
      * <p>无身份时给一个固定值而不是 {@code null}：框架把空范围当成"没有上下文哈希"，
      * 退化成全局命中，那是最坏的一种。本仓库的通道在入口就认人，这一档只是兜底。
-     *
-     * @param request 这一轮的请求
      * @return 范围串
      */
     private static String scopeOf(ChatClientRequest request) {

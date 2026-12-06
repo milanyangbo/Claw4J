@@ -125,12 +125,10 @@ public class ScheduleStore {
      * 新建一条定时任务要的东西。
      *
      * @param owner 归属键，与 run 的口径一致（{@code SessionKeys.ownerOf}）
-     * @param goal 每次到点要问的那句话
      * @param cron 6 段 cron，创建时就解析一遍：写错了要当场说，而不是等到明天九点
      * @param zone 时区；null 表示用部署所在时区
      * @param notifyPolicy 通知策略；null 按 {@link NotifyPolicy#SILENT} 落库
      * @param channel 结果推回的通道；null 表示不推
-     * @param channelRef 通道内的收件地址
      * @param principal 任务主人。只取 {@code userId} 落库——它是到点起跑时唯一的身份事实
      * @param requiredTools 这条任务会用到的工具名，建的时候已经核过一遍
      */
@@ -151,8 +149,6 @@ public class ScheduleStore {
 
     /**
      * 建一条定时任务，第一次触发时间按 cron 从此刻往后算。
-     *
-     * @param request 任务的主人与内容
      * @return 落库后回读的那条；写不进库时为空
      * @throws IllegalArgumentException cron 或时区解析不了。调用方（P05 的工具）把这句话
      *     原样告诉模型，而不是自己编一句「创建失败」
@@ -208,7 +204,6 @@ public class ScheduleStore {
      *
      * @param cron 6 段 cron 原文
      * @param zone 时区；null 表示部署所在时区
-     * @param after 起点
      * @return 下一个时间点；空表示没有下一次，例如一次性日期已经过去
      */
     public static Optional<Instant> nextRunAt(String cron, String zone, Instant after) {
@@ -221,8 +216,6 @@ public class ScheduleStore {
      *
      * <p>只认 6 段（秒 分 时 日 月 周）：Spring 的 {@link CronExpression} 不接受 5 段，
      * 少写一段不会被猜一个秒，而是当场报错。这条错误原样交给模型，比一句「格式不对」有用。
-     *
-     * @param cron cron 原文
      * @return 解析后的表达式
      * @throws IllegalArgumentException cron 为空或解析不了
      */
@@ -266,7 +259,6 @@ public class ScheduleStore {
      * 「这张表根本读不出来」。前者是常态，后者要么该告警，要么该有人去跑迁移。
      * 喊几次由 {@link ScheduleScanner} 决定，它只喊一次。
      *
-     * @param max 这一轮最多认领几条
      * @param lease 认领之后占用多久
      * @return 本轮认领到的任务
      */
@@ -287,10 +279,8 @@ public class ScheduleStore {
     /**
      * 这一轮没跑成：记一次，可能顺手停用。
      *
-     * @param id 任务编号
      * @param nextRunAt 这一次之后的下一个时间点，照样推进，理由见 {@link #FAIL_SQL}
      * @param error 给人看的失败原因，超长会截断到列宽
-     * @param threshold 连续几次就停用
      * @return 记完之后的样子；写不进去时为空，那时宁可不通知，也不能假装停用了
      */
     public Optional<AfterFailure> fail(String id, Instant nextRunAt, String error, int threshold) {
@@ -313,7 +303,6 @@ public class ScheduleStore {
      * <p>用于 cron 坏了、没有下一次这类问题：它们不会因为再试三次而变好，走失败计数只是
      * 让停用晚三天发生。
      *
-     * @param id 任务编号
      * @param reason 停用原因，写进 {@code disabled_reason}
      */
     public void disable(String id, String reason) {
@@ -326,8 +315,6 @@ public class ScheduleStore {
 
     /**
      * 回读一条任务。
-     *
-     * @param id 任务编号
      * @return 任务；没有这条记录或读不到库时为空
      */
     public Optional<Schedule> find(String id) {

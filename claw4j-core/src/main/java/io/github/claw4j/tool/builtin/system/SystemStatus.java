@@ -40,9 +40,7 @@ public record SystemStatus(long heapUsedBytes,
      * 采样一次，读数来源由外部给定（测试用）。
      *
      * @param runtime JVM 运行时，堆与处理器数从这里取
-     * @param threads 线程 MXBean
      * @param runtimeMxBean 运行时 MXBean，已运行时长从这里取
-     * @param limits 容器限额的取数动作
      * @return 这一次采到的读数
      */
     public static SystemStatus sample(Runtime runtime,

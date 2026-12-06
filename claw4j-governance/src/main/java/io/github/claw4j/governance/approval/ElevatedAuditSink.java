@@ -25,9 +25,6 @@ public final class ElevatedAuditSink implements ElevationAudit {
 
     private final AuditSink ledger;
 
-    /**
-     * @param ledger 账本，必填
-     */
     public ElevatedAuditSink(AuditSink ledger) {
         this.ledger = Objects.requireNonNull(ledger, "ledger");
     }

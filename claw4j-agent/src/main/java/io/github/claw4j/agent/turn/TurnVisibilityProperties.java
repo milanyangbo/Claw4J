@@ -88,10 +88,8 @@ public record TurnVisibilityProperties(String reasoning, String toolProgress) {
      * {@code on} 是 OpenClaw 的第三档，它要保留历史，本仓没做——静默降级成 stream 会让
      * "配了不生效"藏起来，而这正是 AGENTS.md「拼错不回落」要挡的那件事。
      *
-     * @param key 配置项名
      * @param raw 配的值，可为 null
      * @param fallback 没配时的默认值
-     * @param allowed 允许的取值
      * @return 规范化后的取值（小写）
      */
     private static String parse(String key, String raw, String fallback, String... allowed) {

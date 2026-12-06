@@ -51,8 +51,6 @@ public class JdbcMessageAudit implements MessageAudit {
     private final boolean enabled;
 
     /**
-     * @param ledger 账本，必填
-     * @param pseudonyms 假名，必填
      * @param enabled 是否写消息行（配置 {@code claw4j.audit.messages}）
      */
     public JdbcMessageAudit(AuditLedger ledger, AuditPseudonyms pseudonyms, boolean enabled) {
@@ -63,8 +61,6 @@ public class JdbcMessageAudit implements MessageAudit {
 
     /**
      * 一条入站消息处理完了。
-     *
-     * @param record 这一条的事实
      */
     @Override
     public void inbound(Inbound record) {
@@ -84,8 +80,6 @@ public class JdbcMessageAudit implements MessageAudit {
 
     /**
      * 一条出站消息投递结束。
-     *
-     * @param record 这一条的事实
      */
     @Override
     public void outbound(Outbound record) {
@@ -135,7 +129,6 @@ public class JdbcMessageAudit implements MessageAudit {
      * 的 {@code withoutDeliveryKind}）：前者的字节没有交付形态，后者的形态连是否发生都不知道。
      * 从前这里给所有出站行补 {@code text}，于是"被抑制的投递"在账本上看起来像一次文本发送。
      *
-     * @param outcome 结果
      * @param deliveryKind 通道给的形态，可为 null
      * @return 落库的写法
      */

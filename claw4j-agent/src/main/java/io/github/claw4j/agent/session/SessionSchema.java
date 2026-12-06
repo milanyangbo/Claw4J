@@ -27,7 +27,6 @@ public final class SessionSchema {
      * 在 JDBC URL 上追加 {@code currentSchema} 参数。
      *
      * @param url    主库的 JDBC URL
-     * @param schema 会话 schema 名
      * @return 带 {@code currentSchema} 的 URL
      * @throws IllegalArgumentException schema 为空或带空白时。拼进 URL 的空参数不会报错，
      *                                  它只是让会话表悄悄落到 public——那正是这段代码要防的事
@@ -55,8 +54,6 @@ public final class SessionSchema {
      *
      * <p>口径比 {@link #urlWithSchema} 严：那边只挡空白与 {@code ?}（URL 里够用），这边按
      * Postgres 的未加引号标识符收（首字母或下划线开头，其余字母数字下划线美元符，63 字节内）。
-     *
-     * @param schema 会话 schema 名
      * @return 带结尾点的 schema 前缀
      * @throws IllegalArgumentException 不是合法标识符时。拼错了会让每条 SQL 都报
      *                                  {@code BadSqlGrammarException}，而那条错误在跨会话那一档

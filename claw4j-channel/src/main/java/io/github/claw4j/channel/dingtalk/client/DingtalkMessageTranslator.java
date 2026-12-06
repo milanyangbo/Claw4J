@@ -38,7 +38,6 @@ class DingtalkMessageTranslator {
     /**
      * 解析结果：去向，加随路数据（{@code userId}、{@code eventId}、{@code event}）。
      *
-     * @param kind 这条回调该往哪儿走
      * @param userId 发消息的人；{@link Kind#NO_IDENTITY} 时是 null
      * @param eventId {@code msgId}；可能缺失，日志里用来对上一条具体消息
      * @param event 只有 {@link Kind#TEXT} 时非空

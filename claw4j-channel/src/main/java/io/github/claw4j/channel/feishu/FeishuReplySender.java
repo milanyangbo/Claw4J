@@ -21,7 +21,6 @@ public interface FeishuReplySender extends ReplySender {
     /**
      * 把一段已经切好的文本发到指定会话。
      *
-     * @param chatId 回哪条会话
      * @param text 已经切好的一段文本，不会为空
      */
     void send(String chatId, String text);

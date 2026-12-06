@@ -37,8 +37,6 @@ public class AuditProperties {
 
     /**
      * 开关采集。关掉只停止新事件，已有记录与清理都不受影响。
-     *
-     * @param enabled 是否采集
      */
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
@@ -55,8 +53,6 @@ public class AuditProperties {
 
     /**
      * 开关消息审计。
-     *
-     * @param messages 是否写消息行
      */
     public void setMessages(boolean messages) {
         this.messages = messages;

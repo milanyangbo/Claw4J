@@ -17,7 +17,6 @@ public interface TurnEventSink {
      *
      * <p>实现必须保证：没有订阅者时什么都不发生，而且不抛异常——**没人看不能变成这一轮的失败**。
      *
-     * @param chatId 会话标识
      * @param type 事件类型，见 {@link TurnEvent} 的常量
      * @param text 正文，可为空串
      * @param executionId 这一轮的编号，可为 null

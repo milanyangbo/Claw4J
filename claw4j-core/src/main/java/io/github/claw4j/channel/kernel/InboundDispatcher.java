@@ -190,11 +190,7 @@ public class InboundDispatcher {
     /**
      * 八参的那个：带通道标识、回执与落点，但没有提问设施（那句「答复」不存在，所有消息走正常一轮）。
      *
-     * @param agentPort 回答的来源
-     * @param executor 执行认领与执行任务的线程池
      * @param principalResolver 平台用户标识到 {@link Principal} 的解析
-     * @param replySender 回推的目标通道
-     * @param platformName 答复里用来称呼平台的名字
      * @param channel 本通道的标识。null 表示这条消息不登记收件地址
      * @param receipt 认出人之后先推的那句"收到了"；null 或空白表示不回执
      * @param store 入站事件的落点，null 表示不落库
@@ -213,11 +209,7 @@ public class InboundDispatcher {
     /**
      * 建一个完整配置的调度器。
      *
-     * @param agentPort 回答的来源
-     * @param executor 执行认领与执行任务的线程池
      * @param principalResolver 平台用户标识到 {@link Principal} 的解析
-     * @param replySender 回推的目标通道
-     * @param platformName 答复里用来称呼平台的名字
      * @param channel 本通道的标识。null 表示这条消息不登记收件地址（A05）
      * @param receipt 认出人之后先推的一句"收到了"（例如企业微信）。null 或空白表示不回执：
      *                通道自己能被动回复时（飞书）就不需要它，多推一句只是噪音
@@ -246,15 +238,8 @@ public class InboundDispatcher {
      * Agent 那一侧记——消息到了那边才有 executionId，而"这条消息被哪一轮答的"只有那边知道。
      * 两边各记各的那一段，同一条消息因此只有一行终态，不会一个事实写两边。
      *
-     * @param agentPort 真正跑一轮的那一侧
-     * @param executor 编排用的执行器
      * @param principalResolver 平台用户标识到 {@link Principal} 的解析
-     * @param replySender 回推的目标通道
-     * @param platformName 答复里用来称呼平台的名字
-     * @param channel 本通道的标识
      * @param receipt 认出人之后先推的一句"收到了"
-     * @param store 入站事件的落点
-     * @param questions 交互提问的登记表
      * @param audit 消息审计，null 时按空实现
      */
     public InboundDispatcher(AgentPort agentPort,
@@ -324,8 +309,6 @@ public class InboundDispatcher {
      *
      * <p>落不了库就抛：平台会因此重推，也就没有越过一条没落库的消息。这是本类唯一允许抛的地方，其余
      * 失败都在执行那一侧收口。
-     *
-     * @param event 平台上刚收到的那条消息
      * @throws RuntimeException 入队写入失败时原样抛出，交给平台重推
      */
     public void accept(InboundEvent event) {
@@ -370,10 +353,6 @@ public class InboundDispatcher {
      * 它没反应"。
      *
      * <p>认不出人就不当答复：让正常那一轮去回一句"没有权限"，比在这里静默吞掉好。
-     *
-     * @param event 平台上刚收到的那条消息
-     * @param eventId 事件标识，只用于日志
-     * @param conversationId 这段对话的地址
      * @return 消费掉了这句时为 {@code true}（不再入队、不开新一轮）
      */
     private boolean answersPendingQuestion(InboundEvent event, String eventId, String conversationId) {

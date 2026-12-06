@@ -63,7 +63,6 @@ public final class PendingQuestions implements QuestionGate {
      * 登记表。
      *
      * @param deliveries 各通道的推送实现，为 null 时按空处理
-     * @param defaultTimeout 最多等人多久，必填
      * @param registry 指标注册表，为 null 时不记指标
      */
     public PendingQuestions(List<OutboundDelivery> deliveries, Duration defaultTimeout, MeterRegistry registry) {
@@ -177,8 +176,6 @@ public final class PendingQuestions implements QuestionGate {
 
     /**
      * 问题长什么样。纯文本 + 编号：四个 IM 通道都能收，飞书卡片是另一件事。
-     *
-     * @param ask 这次提问
      * @return 发出去的那段话
      */
     static String render(Ask ask) {
@@ -217,9 +214,6 @@ public final class PendingQuestions implements QuestionGate {
      * <p>单选：整句当一个值；多选：按逗号拆。每题的值再归一化：纯数字按 1 起的序号映射到选项名，
      * 命中选项名（大小写不敏感）用选项原名，其余原样当自由文本——「Other」这一档在库里没有，
      * 用户想说什么就说什么。
-     *
-     * @param text 用户说的话
-     * @param questions 这次的问题
      * @return 拆分结果：成功时带答案，失败时带"期望几题、实收几段"
      */
     static Parsed parse(String text, List<Question> questions) {
@@ -246,8 +240,6 @@ public final class PendingQuestions implements QuestionGate {
      * 拆分结果的两种样子：拆成了，或者拆不成并说清差在哪。
      *
      * @param answers 按问题 {@code id} 分组的答案；拆不成时为 {@code null}
-     * @param expected 这轮有几个问题
-     * @param actual 实际拆出几段
      */
     record Parsed(Map<String, List<String>> answers, int expected, int actual) {
 

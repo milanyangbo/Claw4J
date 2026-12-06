@@ -78,7 +78,6 @@ public final class ToolDescriptionTranslator {
      * 不落表的那一版：译文只活在进程内。
      *
      * @param model  用哪条链翻译；{@code null} 表示不做（{@link #NONE}）
-     * @param config 开关与范围
      */
     public ToolDescriptionTranslator(ChatModel model, ToolSearchProperties.ZhDescription config) {
         this(model, config, null);
@@ -86,7 +85,6 @@ public final class ToolDescriptionTranslator {
 
     /**
      * @param model  用哪条链翻译；{@code null} 表示不做
-     * @param config 开关与范围
      * @param jdbc   译文表；{@code null} = 只缓存在进程内
      */
     public ToolDescriptionTranslator(ChatModel model, ToolSearchProperties.ZhDescription config,
@@ -101,8 +99,6 @@ public final class ToolDescriptionTranslator {
      *
      * <p>并发译：一个工具一次调用、互不依赖，串行的话三十个工具就是几十秒的首轮。
      * 失败各自退原文，一个工具译不出来不影响其它。
-     *
-     * @param references 这一轮的工具
      * @return 换过 summary 的清单；与输入等长、同序。不需要译时**返回原列表**，不做无谓复制。
      */
     public List<ToolReference> translateReferences(List<ToolReference> references) {
@@ -227,7 +223,6 @@ public final class ToolDescriptionTranslator {
      * <p>为什么只在开头：正文里出现「描述：」是正常的（"返回这段描述：…"），
      * 从中间截断会把一句好译文砍成半句。
      *
-     * @param answer 模型的原始输出
      * @param name   工具名，用于剥第二种前缀
      * @return 清理后的译文；清理完是空就按失败处理（上层会退原文）
      */

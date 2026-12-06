@@ -97,8 +97,6 @@ public class SessionController {
      * <p>会话 id 里带冒号（{@code claw4j:user:<owner>:<peer>}），路径段里原样带着就行：
      * 冒号在路径里不是保留字符。
      *
-     * @param id 会话 id
-     * @param user 请求头里的用户标识
      * @param limit 最多回多少轮，1–100
      * @return 200 加这些轮；会话不存在或不属于这个人时 404
      */
@@ -126,8 +124,6 @@ public class SessionController {
      *
      * <p>标题是"给人认的"，改它不动 id、不动事件、不动归属——所以这里只收一个字段。
      *
-     * @param id 会话 id
-     * @param user 请求头里的用户标识
      * @param request 新标题，1–{@link SessionAdmin#TITLE_MAX_LENGTH} 个字
      * @return 204 改好了；400 标题为空或太长；404 没有这条会话或者不是你的
      */
@@ -158,9 +154,6 @@ public class SessionController {
      *
      * <p>删的是真数据，没有回收站（照 OpenClaw 的 {@code sessions.delete}）。
      * 确认由页面负责：这不是"服务端该替人决定"的事，但服务端也不该在删完之后还留着半条。
-     *
-     * @param id 会话 id
-     * @param user 请求头里的用户标识
      * @return 204 删掉了；404 没有这条会话或者不是你的
      */
     @DeleteMapping(path = "/{id}")
@@ -187,7 +180,6 @@ public class SessionController {
     /**
      * 一页会话。
      *
-     * @param sessions 这一页，最近聊过的在前
      * @param nextCursor 下一页游标；没有更多时不存在
      */
     public record SessionListView(List<SessionView> sessions, String nextCursor) {
@@ -211,7 +203,6 @@ public class SessionController {
          * {@code X-Claw4j-Chat-Id} 发。它可为 null——{@code dm-scope: main} 的聚合会话、
          * 非 HTTP 通道、定时任务都没有可续聊的地址，页面据此把输入框关掉，而不是猜一个。
          *
-         * @param summary 查询回来的那一行
          * @param owner 归属键，用来剥会话 id 的前缀
          * @return 视图
          */
@@ -224,7 +215,6 @@ public class SessionController {
     /**
      * 一条会话里的这些轮。
      *
-     * @param id 会话 id
      * @param createdAt 建的时候
      * @param hasMore 更早的还有没有（这一版不给"往前翻"的参数，先让人知道有）
      * @param turns 从早到晚；窗口按轮补齐，所以条数可能比 {@code limit} 多
@@ -240,7 +230,6 @@ public class SessionController {
     /**
      * 一轮。
      *
-     * @param id 事件编号
      * @param at 说的时刻
      * @param role {@code user} / {@code assistant}
      * @param text 正文；带工具调用的那一轮可能只有工具名，正文为空
@@ -262,16 +251,12 @@ public class SessionController {
 
     /**
      * 参数错误。
-     *
-     * @param error 人话说明哪个参数不对
      */
     public record Problem(String error) {
     }
 
     /**
      * 认人失败时的响应体。
-     *
-     * @param error 拒绝原因
      */
     public record ErrorResponse(String error) {
     }

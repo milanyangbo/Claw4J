@@ -77,8 +77,6 @@ public final class McpConnection implements AutoCloseable {
     /**
      * 建一条连接，两个超时都显式给出。
      *
-     * @param endpoint MCP server 端点
-     * @param requestTimeout 一次 MCP 请求的等待上限
      * @param initializationTimeout 握手超时。要给 {@code npx} / {@code uvx} 这类启动器留余量：
      *     SDK 默认的 20 秒会把一个正常的 server 判成连不上
      */
@@ -134,8 +132,6 @@ public final class McpConnection implements AutoCloseable {
      * 调一个工具，会话丢失时换一条连接重放一次。
      *
      * <p>只重放一次。重放后仍然丢会话说明 server 不在了，这时先通知上层，再把异常抛出。
-     *
-     * @param request 工具名与参数
      * @return server 的原样返回，包括 {@code isError} 的情形
      * @throws RuntimeException 非会话丢失的故障原样上抛；重开也失败时抛重开那次的异常
      */

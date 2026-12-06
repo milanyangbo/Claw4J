@@ -105,8 +105,6 @@ public class SubagentAutoConfiguration {
      * <p>抽成静态方法是为了让"装配怎么装"只有一份：用例要验工具形状、后台任务、身份传递，
      * 都得走这条真实的装配路径；另搭一条只会验出一个和线上不一样的形状。
      *
-     * @param directory 定义目录
-     * @param runner 委派的执行器
      * @param taskRepository 后台任务表（{@code Task} 与 {@code TaskOutput} 必须共用同一张）
      * @return 委派工具
      */
@@ -186,11 +184,7 @@ public class SubagentAutoConfiguration {
      * <p>trace 显式传空实现：子链没有自己的根 span，画出来的 {@code tool.*} 会挂在 {@code tool.Task}
      * 下面却没有对应的运行段，而半截的 trace 比没有更费人。
      *
-     * @param toolCallbacks 单回调形态的工具
-     * @param toolCallbackProviders provider 形态的工具
      * @param meterRegistry 指标登记表，可为空
-     * @param toolPolicy 工具画像策略
-     * @param tierRegistries 各来源的档位登记表
      * @return 子 Agent 的可用工具，已去掉委派工具自己
      */
     public static List<ToolCallback> subagentToolCallbacks(ObjectProvider<ToolCallback> toolCallbacks,
@@ -209,11 +203,7 @@ public class SubagentAutoConfiguration {
      * "先派一个子 Agent 再让它调"就是绕过审批的那条路。闸只对 {@code approvals} 里列出的工具生效，
      * 而 exec 自己那一层闸在工具内部，两处不重叠。
      *
-     * @param toolCallbacks 单回调形态的工具
-     * @param toolCallbackProviders provider 形态的工具
      * @param meterRegistry 指标登记表，可为空
-     * @param toolPolicy 工具画像策略
-     * @param tierRegistries 各来源的档位登记表
      * @param approvals 审批，可为 {@code null}（没有就不套闸）
      * @param required 要人批的名单，不可为 {@code null}（没有就是空）
      * @return 子 Agent 的可用工具
@@ -236,11 +226,7 @@ public class SubagentAutoConfiguration {
      * {@code tool_call_id} 恒空（票 06 的坑：NOOP 下当前观测永远是 null）；观测给了、审计为
      * {@code null} 时编号有值却没地方写。线上那一路两个都给。
      *
-     * @param toolCallbacks 单回调形态的工具
-     * @param toolCallbackProviders provider 形态的工具
      * @param meterRegistry 指标登记表，可为空
-     * @param toolPolicy 工具画像策略
-     * @param tierRegistries 各来源的档位登记表
      * @param approvals 审批，可为 {@code null}
      * @param required 要人批的名单，不可为 {@code null}
      * @param audit 审计接缝，可为 {@code null}（不记账）

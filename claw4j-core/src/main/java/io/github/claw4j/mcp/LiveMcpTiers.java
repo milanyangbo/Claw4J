@@ -37,8 +37,6 @@ final class LiveMcpTiers implements ToolTierRegistry {
 
     /**
      * 一个 provider 的活视图。
-     *
-     * @param provider 工具来源，必填
      * @return 画像登记
      */
     static ToolTierRegistry of(McpToolProvider provider) {
@@ -50,7 +48,6 @@ final class LiveMcpTiers implements ToolTierRegistry {
      *
      * <p>单独留出来是为了能被单测钉住：{@code toolNames()} 事后变长时，画像也要跟着答得出来。
      *
-     * @param knows 这个名字现在有没有
      * @param names 现在有哪些名字（{@code group:plugins} 靠它）
      * @return 画像登记
      */

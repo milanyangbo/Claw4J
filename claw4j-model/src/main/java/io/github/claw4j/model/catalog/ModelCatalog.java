@@ -93,8 +93,6 @@ public final class ModelCatalog {
 
     /**
      * 取一行的元数据，缺了就抛。报错里列出目录里有什么——这类错误的成因几乎都是名字写错。
-     *
-     * @param ref 引用
      * @return 元数据
      * @throws IllegalStateException 目录里没有这一行
      */
@@ -109,8 +107,6 @@ public final class ModelCatalog {
 
     /**
      * 找一行，找不到返回空。
-     *
-     * @param ref 引用
      * @return 元数据
      */
     public Optional<ModelRow> find(ModelRef ref) {

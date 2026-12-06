@@ -62,7 +62,6 @@ public final class Citation {
      * 免得某个漏判的分支把闲聊也算进"缺出处"。
      *
      * @param answer   模型返回的正文，可空
-     * @param injected 这一轮注入提示词的段落数
      * @return 判定
      */
     public static Verdict verdict(String answer, int injected) {
@@ -79,8 +78,6 @@ public final class Citation {
 
     /**
      * 回答里出现过的编号，去重后按升序。
-     *
-     * @param answer 正文，可空
      * @return 编号；没有时是空列表
      */
     public static List<Integer> numbers(String answer) {

@@ -64,7 +64,6 @@ public class HybridToolIndex implements ToolIndex {
      * <p>构造器留成包内可见是为了让"分组在融合里面"这件事无法被绕过——直接 new 出来的实例
      * 收窄时会先被别组顶掉名额，而那正是本类最容易写反的地方。
      *
-     * @param keyword 关键字那一路，已分组
      * @param vector   向量那一路，已分组
      * @param keywordWeight 关键字占多少，0–1
      */

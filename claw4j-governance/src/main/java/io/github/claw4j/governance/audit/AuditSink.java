@@ -22,8 +22,6 @@ public interface AuditSink {
      *
      * <p>写不进去由实现自己记账（计数 + 一次 WARN），不抛、也不返回成败：记账不是回答的前置条件，
      * 调用方没有「根据写没写成功改变行为」的余地。
-     *
-     * @param event 要落库的事件
      */
     void record(AuditEvent event);
 }

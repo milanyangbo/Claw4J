@@ -162,7 +162,6 @@ public class KnowledgeIndexer {
      * 一次同步的结果。
      *
      * @param indexed 重新索引的文档数（新增或内容变了）
-     * @param skipped 内容没变、跳过的文档数
      * @param removed 目录里已经没有、从库里删掉的文档数
      * @param chunks  同步之后库里一共多少块
      */

@@ -67,7 +67,6 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
      *
      * @param properties      {@code claw4j.tools.exec} 的配置
      * @param host            宿主上的执行后端
-     * @param environmentKeys 继承环境的键名，只给复核器看
      * @param accountName     当前执行账号
      */
     public SandboxedExecBackend(ExecProperties properties, ExecBackend host, Set<String> environmentKeys,
@@ -81,7 +80,6 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
      *
      * @param properties      {@code claw4j.tools.exec} 的配置
      * @param host            宿主上的执行后端
-     * @param environmentKeys 继承环境的键名，只给复核器看
      * @param accountName     当前执行账号
      * @param approvals       审批端口；{@code null} 按"没有设施"处理，需要批的命令直接拒
      */
@@ -95,7 +93,6 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
      *
      * @param properties      {@code claw4j.tools.exec} 的配置
      * @param host            宿主上的执行后端
-     * @param environmentKeys 继承环境的键名，只给复核器看
      * @param accountName     当前执行账号
      * @param approvals       审批端口；{@code null} 按"没有设施"处理
      * @param reviewer        复核器；{@code null} 按"恒回落"处理
@@ -110,7 +107,6 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
      *
      * @param properties      {@code claw4j.tools.exec} 的配置
      * @param host            宿主上的执行后端
-     * @param environmentKeys 继承环境的键名，只给复核器看
      * @param accountName     当前执行账号
      * @param approvals       审批端口；{@code null} 按"没有设施"处理
      * @param reviewer        复核器；{@code null} 按"恒回落"处理
@@ -149,8 +145,6 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
      * 起一个后台 shell，由本类记账：{@code KillShell} 是模型的礼貌，不能当回收机制。
      *
      * <p>顺带清掉已经结束的句柄：它们不会自己从表里消失，留着只占一个位置。
-     *
-     * @param spec 库给出的命令与本次覆盖的环境
      * @return 后台句柄，由库转交给 {@code BashOutput} / {@code KillShell}
      * @throws ExecViolationException 身份是 root、命令没通过白名单，或环境覆盖不合法
      */
@@ -277,8 +271,6 @@ public final class SandboxedExecBackend implements ExecBackend, DisposableBean {
      * 意图，那正是这条机制要挡的。
      *
      * @param spec     要跑的命令
-     * @param segments 拆好的段
-     * @param settings 生效策略，兜底档从它取
      * @throws ExecViolationException 明确拒绝、冻结件不一致，或兜底档不放行
      */
     private void settle(ExecSpec spec, List<String> segments, ExecPolicy.Settings settings) {

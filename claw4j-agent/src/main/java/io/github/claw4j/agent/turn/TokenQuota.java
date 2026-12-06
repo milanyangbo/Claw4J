@@ -65,8 +65,6 @@ public final class TokenQuota {
      * 这一轮还开不开得起来。
      *
      * <p>额度没开时一次存储都不碰：没配上限的部署不该为此每轮多一次查询。
-     *
-     * @param principal 提问的人
      * @return 撞线时是那句固定话术；还能用是 empty
      */
     public Optional<String> refuse(Principal principal) {
@@ -81,7 +79,6 @@ public final class TokenQuota {
     /**
      * 把这一轮真实用掉的 token 记上。
      *
-     * @param principal 用掉额度的人
      * @param response 这一轮的最终响应，可为 null（命令类回执、失败）
      */
     public void charge(Principal principal, ChatResponse response) {

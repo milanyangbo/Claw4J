@@ -18,8 +18,6 @@ public interface AuditQuery {
 
     /**
      * 查一页。
-     *
-     * @param filter 过滤与游标
      * @return 这一页与下一页游标
      */
     Page query(Filter filter);
@@ -32,13 +30,9 @@ public interface AuditQuery {
      * 它**报错**而不是返回空页——空页在客户端看来是"这段时间没有审计"，而真相是"这两个参数不该一起用"。
      * 判据在 {@link #conflict()}。
      *
-     * @param executionId 这一轮的编号
-     * @param sessionKey 会话键
-     * @param agentId 哪个 agent 干的
      * @param kind {@code agent_run} / {@code tool_action} / {@code message}
      * @param direction {@code inbound} / {@code outbound}；只有消息行有方向
      *     （照 OpenClaw 的 {@code audit.activity.list}，{@code docs/gateway/protocol/ledgers.md:120-131}）
-     * @param status 结局
      * @param channel 通道名；只有消息行有（OpenClaw 按 kind 强制 null，{@code audit-event-store.ts:103}）
      * @param after 起始时刻（Unix 毫秒，含）；与 OpenClaw 的 {@code after} 同义（{@code ledgers.md:25-26}）
      * @param before 截止时刻（Unix 毫秒，含）
@@ -61,9 +55,6 @@ public interface AuditQuery {
 
         /**
          * 只要游标与每页条数。
-         *
-         * @param beforeSeq 游标
-         * @param limit 每页条数
          * @return 不带过滤条件的一页请求
          */
         public static Filter page(Long beforeSeq, int limit) {
@@ -134,23 +125,14 @@ public interface AuditQuery {
      * 列。留在这一层而不是交给每个读的人自己拼，是因为"进还是出"与"是运行还是工具"这两格一旦各拼一
      * 次，两边迟早对不上，而那种不一致不会报错，只会让客户端少认出一个变体。
      *
-     * @param seq 账本序号，翻页游标就是它
      * @param schemaVersion 记录格式版本，恒为 1（与 OpenClaw 的 {@code schemaVersion} 同义）
-     * @param eventId 事件编号
      * @param sourceSequence 来源内序号：1 = started，2 = finished
      * @param eventType 读侧变体判别，由 {@code kind} + 消息方向推出
      * @param kind {@code agent_run} / {@code tool_action} / {@code message}
-     * @param action 四个动作之一
-     * @param status 结局
      * @param errorCode 归一化错误码，成功时为 null
      * @param redaction 恒为 {@code metadata_only}：让读的人一眼看见"这行没有内容"
-     * @param executionId 这一轮的编号
-     * @param sessionKey 会话键（不含段）
-     * @param sessionId 那一段（含段的 id）
-     * @param agentId 哪个 agent 干的
      * @param actorType 执行者的种类：{@code agent} / {@code system} / {@code channel_sender}
      * @param actor 执行者的 id；通道来的人是假名（与 {@code accountRef} 同值）
-     * @param channel 通道名；只有消息行有
      * @param toolCallId 这次调用的编号；只有工具行有值（{@code audit-activity.ts:219}）
      * @param toolName 工具名，运行类事件为 null
      * @param argsDigest 参数指纹，运行类事件为 null。扩展字段，不进读接口
@@ -187,16 +169,10 @@ public interface AuditQuery {
      *
      * @param direction inbound / outbound
      * @param outcome completed / skipped / sent / suppressed / failed / unknown
-     * @param reasonCode 原因码
      * @param conversationKind direct / group / channel / unknown
      * @param deliveryKind text / media / other
      * @param failureStage queue / platform_send / unknown
      * @param durationMs 从到达（或开始投递）到收尾的毫秒数
-     * @param resultCount 一条入站产出几条回复
-     * @param accountRef 发送者账号的假名
-     * @param conversationRef 会话地址的假名
-     * @param messageRef 消息编号的假名
-     * @param targetRef 投递目标的假名
      */
     record MessageRow(String direction, String outcome, String reasonCode, String conversationKind,
                       String deliveryKind, String failureStage, Integer durationMs,
@@ -207,7 +183,6 @@ public interface AuditQuery {
     /**
      * 一页结果。
      *
-     * @param rows 这一页，按 seq 倒序
      * @param nextCursor 下一页游标；没有更多时为 null
      */
     record Page(List<Row> rows, Long nextCursor) {

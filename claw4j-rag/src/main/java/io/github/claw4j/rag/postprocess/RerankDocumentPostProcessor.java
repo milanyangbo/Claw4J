@@ -117,7 +117,6 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
      * 因为此刻手上的分数还是融合分，拿它判重排阈值没有意义。
      *
      * @param what    出事的环节
-     * @param failure 原因
      * @param pool    候选池，失败时原样返回它
      * @return {@code fallback} 下的候选池
      */
@@ -170,7 +169,6 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
      * <p>被点到的候选分数<b>一定</b>排在前面（见 {@link Ranked#scored()}），因为补在后面的那些
      * 拿的是融合分，两个量纲不能混在一起判阈值。
      *
-     * @param documents 候选池
      * @param results   服务返回的下标与分数
      * @return 重排后的列表（前 {@code scored} 条有重排分）
      */
@@ -241,7 +239,6 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
     /**
      * 重排后的候选池。
      *
-     * @param documents 按重排名次排好的段落
      * @param scored    前多少条带重排分；其余是服务没点到的，分数仍是融合分
      */
     private record Ranked(List<Document> documents, int scored) {
@@ -293,8 +290,6 @@ public class RerankDocumentPostProcessor implements DocumentPostProcessor {
      * 只声明 {@code results} 的 record 一旦不容忍多余字段，一次成功的重排会被当成解析失败、
      * 静静退回原顺序——<b>功能从来没见过效果，而日志里只有一行 WARN</b>。
      * 容忍的是"我们不关心的字段"，不是"格式错"：缺 {@code results}、类型不对仍然走失败路径。
-     *
-     * @param results 每条候选的下标与相关性分
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     record Response(List<Result> results) {

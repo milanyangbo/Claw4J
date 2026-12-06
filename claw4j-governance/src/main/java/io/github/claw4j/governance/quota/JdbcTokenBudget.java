@@ -70,7 +70,6 @@ public final class JdbcTokenBudget implements TokenBudget {
     private final Clock clock;
 
     /**
-     * @param jdbc 主连接池，必填
      * @param properties 上限、时区与换窗口的小时，必填
      */
     public JdbcTokenBudget(JdbcTemplate jdbc, QuotaProperties properties) {
@@ -78,7 +77,6 @@ public final class JdbcTokenBudget implements TokenBudget {
     }
 
     /**
-     * @param jdbc 主连接池，必填
      * @param properties 上限、时区与换窗口的小时，必填
      * @param clock 时间来源；测试用它把"现在"钉住
      */

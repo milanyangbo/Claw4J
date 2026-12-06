@@ -28,8 +28,6 @@ public interface Approvals {
 
     /**
      * 登记一条待批请求，并把它推到那段对话里。
-     *
-     * @param ask 待批请求
      * @return 审批编号。空表示没记下来——调用方仍然要拦下这次调用，只是没有编号可以回给用户
      */
     Optional<String> ask(Ask ask);
@@ -37,9 +35,7 @@ public interface Approvals {
     /**
      * 落一个人的决定：先判他有没有资格，再落终态，最后回那段对话开新一轮。
      *
-     * @param approvalId 审批编号
      * @param approver 点按钮的人的 {@code userId}
-     * @param choice 结论档位
      * @param reason 拒绝理由，可为 {@code null}
      * @return 结论与回给操作者的那句话
      */
@@ -47,8 +43,6 @@ public interface Approvals {
 
     /**
      * 读一条请求现在的样子，给卡片与接口渲染。
-     *
-     * @param approvalId 审批编号
      * @return 待批视图；编号为空或读不出来时为 empty
      */
     Optional<Pending> find(String approvalId);
@@ -72,10 +66,7 @@ public interface Approvals {
      * {@link ApprovalChoice#ALLOW_ALWAYS}。写成默认方法而不是要求每个入口都传三档：
      * 入口越简单，越不该逼它认识它用不到的档位。
      *
-     * @param approvalId 审批编号
-     * @param approver 谁批的
      * @param approved true 批准（只这一次），false 拒绝
-     * @param reason 拒绝的理由
      * @return 结论与给人看的补充说明
      */
     default Result decide(String approvalId, String approver, boolean approved, String reason) {
@@ -97,8 +88,6 @@ public interface Approvals {
      * 一条待批请求。
      *
      * @param executionId 哪一轮发起的，可以为 {@code null}
-     * @param owner 发起人
-     * @param toolName 工具名
      * @param argsDigest 参数指纹（exec 是冻结件的摘要，其他工具是规范化参数的摘要）
      * @param argsText 给人看的原文；落库前由实现脱敏并截断
      * @param origin 来处，可以为 {@code null}
@@ -112,10 +101,6 @@ public interface Approvals {
          * 不接受"以后都放行"的那一档：没有持久放行落点的审批都走它。
          *
          * @param executionId 哪一轮发起的，可以为 {@code null}
-         * @param owner 发起人
-         * @param toolName 工具名
-         * @param argsDigest 参数指纹
-         * @param argsText 给人看的原文
          * @param origin 来处，可以为 {@code null}
          * @param frozenPlan 冻结件，可以为 {@code null}
          */
@@ -128,10 +113,6 @@ public interface Approvals {
          * 既没有冻结件、也不接受长期放行的那一档。
          *
          * @param executionId 哪一轮发起的，可以为 {@code null}
-         * @param owner 发起人
-         * @param toolName 工具名
-         * @param argsDigest 参数指纹
-         * @param argsText 给人看的原文
          * @param origin 来处，可以为 {@code null}
          */
         public Ask(String executionId, String owner, String toolName, String argsDigest, String argsText,
@@ -186,8 +167,6 @@ public interface Approvals {
 
         /**
          * 只按通道内的地址收窄：HTTP 里就是"这一段对话"。
-         *
-         * @param chatRef 通道内的地址
          * @return 查询
          */
         public static PendingQuery inChat(String chatRef) {
@@ -202,14 +181,7 @@ public interface Approvals {
     /**
      * 一条请求现在的样子（给接口与卡片渲染用）。
      *
-     * @param id 审批编号
-     * @param executionId 哪一轮发起的，可空
-     * @param owner 发起人
-     * @param toolName 工具名
-     * @param argsSummary 参数摘要（已脱敏、已截断）
-     * @param status 库里的状态
      * @param expired 是否已过期（按库的时钟判）
-     * @param expiresAt 有效期
      * @param allowAlways 这条请求接不接受"以后都放行"
      */
     record Pending(String id, String executionId, String owner, String toolName, String argsSummary,
@@ -217,15 +189,6 @@ public interface Approvals {
 
         /**
          * 不接受"以后都放行"的那一档：除 exec 之外的审批都没有持久放行的落点。
-         *
-         * @param id 审批编号
-         * @param executionId 哪一轮发起的，可空
-         * @param owner 发起人
-         * @param toolName 工具名
-         * @param argsSummary 参数摘要
-         * @param status 库里的状态
-         * @param expired 是否已过期
-         * @param expiresAt 有效期
          */
         public Pending(String id, String executionId, String owner, String toolName, String argsSummary,
                        String status, boolean expired, Instant expiresAt) {

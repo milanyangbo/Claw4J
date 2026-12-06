@@ -47,12 +47,8 @@ public class AuditController {
      * @param executionId 这一轮的编号。**参数名沿线格式是 {@code executionId}**（票 16）：它的参数表里
      *     只有"跨轮共享的关联"那个名字（{@code audit-activity.ts:410-420}），我们只有执行（ADR-0038）
      *     ——所以参数跟着我们的名字走
-     * @param sessionKey 会话键
-     * @param agentId 哪个 agent 干的
      * @param kind {@code agent_run} / {@code tool_action} / {@code message}
      * @param direction {@code inbound} / {@code outbound}（只有消息行有）
-     * @param status 结局
-     * @param channel 通道名（只有消息行有）
      * @param after 起始时刻，Unix 毫秒，含
      * @param before 截止时刻，Unix 毫秒，含
      * @param cursor 游标：上一页的 {@code nextCursor}（不透明字符串，与 OpenClaw 同形）

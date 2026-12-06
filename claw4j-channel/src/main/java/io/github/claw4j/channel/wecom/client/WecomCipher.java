@@ -93,8 +93,6 @@ public class WecomCipher {
      *
      * @param signature 平台带来的 {@code msg_signature}
      * @param timestamp 平台带来的时间戳
-     * @param nonce 平台带来的随机串
-     * @param encrypted 密文，签名覆盖的是它
      * @return 四个值齐全且签名一致时为 {@code true}
      */
     public boolean verify(String signature, String timestamp, String nonce, String encrypted) {

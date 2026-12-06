@@ -152,8 +152,6 @@ public class ModelProperties {
     /**
      * 按 id 取一家。<b>找不到不返回 null</b>，而是给一个只带 id 的空壳——与"这一家没配"在语义上
      * 是一回事，读的一方不必处处判空。装配层不要用它，那边用 {@link #require(String)}。
-     *
-     * @param id 供应商 id
      * @return 这一家的配置，或一个空壳
      */
     public Provider provider(String id) {
@@ -164,8 +162,6 @@ public class ModelProperties {
     /**
      * 按 id 取一家，缺了就抛。报错里带上"现在配了哪几家"，因为这类错误的成因几乎都是
      * "改了 id 没改引用"。
-     *
-     * @param id 供应商 id
      * @return 这一家的配置
      * @throws IllegalStateException 表里没有这一条
      */
@@ -268,8 +264,6 @@ public class ModelProperties {
 
         /**
          * "这一家没配"的空壳：只有 id，凭据与端点都是空。
-         *
-         * @param id 供应商 id
          * @return 空壳
          */
         static Provider absent(String id) {
@@ -280,8 +274,6 @@ public class ModelProperties {
 
         /**
          * 把 map 的键认成这一家的 id。报错信息、环境变量前缀都靠它。
-         *
-         * @param id 供应商 id
          */
         void attach(String id) {
             this.id = id;

@@ -37,7 +37,6 @@ public record ToolPolicyLayer(String label, Set<String> allow, Set<String> deny,
     /**
      * 只有黑名单的一层。
      *
-     * @param label 层标签
      * @param deny  要排除的工具名
      * @return 这一层
      */
@@ -47,9 +46,6 @@ public record ToolPolicyLayer(String label, Set<String> allow, Set<String> deny,
 
     /**
      * 只有白名单的一层。
-     *
-     * @param label 层标签
-     * @param allow 要放行的工具名
      * @return 这一层
      */
     public static ToolPolicyLayer allowing(String label, Set<String> allow) {
@@ -63,8 +59,6 @@ public record ToolPolicyLayer(String label, Set<String> allow, Set<String> deny,
 
     /**
      * 这一层放不放这个工具。
-     *
-     * @param toolName 工具名
      * @return 放行为 {@code true}
      */
     public boolean permits(String toolName) {
@@ -82,8 +76,6 @@ public record ToolPolicyLayer(String label, Set<String> allow, Set<String> deny,
 
     /**
      * 不生效的原因：给审计用的一句话。
-     *
-     * @param toolName 被挡的工具名
      * @return {@code "deny"} / {@code "not-in-allow"}，没挡时为 {@code null}
      */
     public String reasonFor(String toolName) {

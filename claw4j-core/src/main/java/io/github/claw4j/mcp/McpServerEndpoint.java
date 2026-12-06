@@ -48,9 +48,7 @@ public final class McpServerEndpoint {
      * <p>过滤在这里而不是在 {@link McpToolProvider} 里配置，是因为它属于"这个 server 提供什么"，
      * 与传输同一层：两个都来自同一段 yml，也都要在拿到工具清单之后才生效。
      *
-     * @param name 配置里的 server 名
      * @param toolFilter 哪些工具存在；{@link ToolFilter#none()} 表示不筛
-     * @param transport 传输工厂
      * @return 端点
      */
     public static McpServerEndpoint of(String name, ToolFilter toolFilter,

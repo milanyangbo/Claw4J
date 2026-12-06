@@ -63,8 +63,6 @@ public final class PiiRedactor {
      * <p>扣的是原文的尾巴（不是打码后的），扣下来的部分原样留着继续攒。PII 模式只由数字与 X 组成，
      * 尾巴只要还在「数字或 X」这一段里，就说明它有可能是一个号码的前半截；一旦出现别的字符，前面那些
      * 就已经定了。
-     *
-     * @param pending 还没吐出去的那段文本
      * @return 可以安全发出的前缀
      */
     public static String safePrefix(String pending) {

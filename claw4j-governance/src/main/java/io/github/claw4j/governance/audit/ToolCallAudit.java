@@ -69,8 +69,6 @@ public class ToolCallAudit {
 
     /**
      * 一轮开始。
-     *
-     * @param scope 这一轮的身份与位置
      */
     public void runStarted(AuditEvent.Scope scope) {
         write(AuditEvent.runStarted(scope));
@@ -79,8 +77,6 @@ public class ToolCallAudit {
     /**
      * 一轮结束。
      *
-     * @param scope 这一轮的身份与位置
-     * @param status 这一轮的结局
      * @param errorCode 归一化错误码，成功时为 null
      */
     public void runFinished(AuditEvent.Scope scope, AuditStatus status, AuditErrorCode errorCode) {
@@ -93,9 +89,7 @@ public class ToolCallAudit {
      * <p>被策略挡住的调用不该调它：那种调用根本没有开始，只有一条 {@code finished / blocked}。
      * 两条都写的话，配额统计会把「想调但没调成」算成「调过」。
      *
-     * @param scope 这一轮的身份与位置
      * @param toolName 工具名，空白时不写
-     * @param argsJson 工具参数原文，只用来算指纹
      * @param toolCallId 这次调用的编号（票 06），可为 null——没开观测或 provider 不给 id 时就是没有，
      *     不编一个来顶
      */
@@ -110,9 +104,7 @@ public class ToolCallAudit {
     /**
      * 一次工具调用结束（成功或抛异常）。
      *
-     * @param scope 这一轮的身份与位置
      * @param toolName 工具名，空白时不写
-     * @param argsJson 工具参数原文，只用来算指纹
      * @param failure 工具抛出的异常类型名；null 表示正常返回。只用来判「成没成」，类型名本身不落库
      *     ——那一列是归一化错误码，而类型名是开放的。要查是哪个异常，trace 的 span 上有
      * @param toolCallId 这次调用的编号，可为 null
@@ -136,9 +128,7 @@ public class ToolCallAudit {
      * （「缺 tools 权限」）不进来——审计记的是归一化错误码，那句话的语气会随文案改动而变，把它写进
      * 「为什么没成」那一格，三个月后按它做统计就废了。
      *
-     * @param scope 这一轮的身份与位置
      * @param toolName 工具名，空白时不写
-     * @param argsJson 工具参数原文，只用来算指纹
      * @param toolCallId 这次调用的编号，可为 null。审批闸在计量层之外，拦下时 {@code ToolContext}
      *     里通常还没有这个键——那是顺序决定的，不是漏传
      */
@@ -155,11 +145,6 @@ public class ToolCallAudit {
      * 记下「这一条批准刚刚被兑现了」，等执行那一下把它写进结束事件。
      *
      * <p>没有 executionId 时不记：不在一个 run 里的调用本来也不会落审计，记下来只占一个永远不会被取走的槽。
-     *
-     * @param executionId 这一轮的编号
-     * @param toolName 工具名
-     * @param argsDigest 参数指纹
-     * @param approvalId 审批编号
      */
     public void granted(String executionId, String toolName, String argsDigest, String approvalId) {
         if (facts == null) {
@@ -203,9 +188,6 @@ public class ToolCallAudit {
      *
      * <p>不含 {@code executionId}、不含序号：批准要跨执行复用（与幂等键口径相反）。把 {@code executionId}
      * 混进来，跨任务复用批准就悄悄没了。
-     *
-     * @param toolName 工具名
-     * @param argsJson 模型给的参数原文
      * @return 空表示参数还不成一个 JSON 对象（流式下参数分片到达，半截指纹不能用来比对）
      */
     public static Optional<String> digest(String toolName, String argsJson) {

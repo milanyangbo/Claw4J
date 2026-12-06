@@ -25,9 +25,6 @@ final class MemoryDirectories {
 
     /**
      * 这个人在这套记忆根目录下的那一层。
-     *
-     * @param root 记忆根目录
-     * @param userId 通道侧的用户标识
      * @return 根目录下的一个子目录（不保证已存在，第一次写入时由库创建）
      */
     static Path under(Path root, String userId) {
@@ -39,8 +36,6 @@ final class MemoryDirectories {
      *
      * <p>撞一条要试十亿量级的两两组合，而这里的全集是"这套部署里的用户数"。留成可读前缀是为了
      * 运维能一眼看出这是谁的目录——纯哈希的目录名在磁盘上等于匿名。
-     *
-     * @param userId 原始标识
      * @return 形如 {@code user_1-a1b2c3d4e5f6}
      */
     static String name(String userId) {

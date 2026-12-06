@@ -50,7 +50,6 @@ public final class ProgressCardCallback implements ToolCallback {
     /**
      * 给这一轮的工具清单包上进度卡。
      *
-     * @param tools 这一轮要交给模型的清单
      * @param cards 进度卡存储；为 null 表示这段部署没有会话存储，原样返回
      * @return 包过的清单，只动 {@code TodoWrite}
      */
@@ -80,8 +79,6 @@ public final class ProgressCardCallback implements ToolCallback {
 
     /**
      * 单参重载：拿不到会话，于是记不了卡，原样转给被包装的工具。
-     *
-     * @param toolInput 模型给出的参数
      * @return 工具结果
      */
     @Override
@@ -126,8 +123,6 @@ public final class ProgressCardCallback implements ToolCallback {
      * 把工具参数解析成计划。
      *
      * <p>解析失败也按"拒收"处理：宁可让模型重交一次，也不要静默记下一份残缺的计划。
-     *
-     * @param toolInput 工具参数的 JSON
      * @return 计划
      */
     private List<ProgressCards.Step> parse(String toolInput) {

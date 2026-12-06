@@ -62,8 +62,6 @@ public record RetrievalGold(String id, String question, String reference, List<S
      *
      * <p>{@code gold_spans} 必须是列表，只有一处证据也写成列表：允许"单对象或列表"两种形状，
      * 下一个人就会两种都用，而读代码的人每次都得判断两者有没有区别。
-     *
-     * @param raw YAML 解析出来的一个条目
      * @return 校验过的 gold
      * @throws IllegalArgumentException 缺字段、键写错、spans 不是列表、span 太短
      */
@@ -96,8 +94,6 @@ public record RetrievalGold(String id, String question, String reference, List<S
      *
      * <p>任何一片落不到都抛，不返回部分结果：少一处证据会让 recall 悄悄从 1.0 变成 0.5，
      * 看起来像"检索没召回到"，实际是"gold 抄错了"。两种错要分开，否则评估集会带着错的锚点跑下去。
-     *
-     * @param chunks 索引全集的段
      * @return 命中的段 id，按证据与片的顺序去重
      * @throws IllegalStateException 有片段一段都没命中
      */
@@ -126,7 +122,6 @@ public record RetrievalGold(String id, String question, String reference, List<S
      *
      * @param piece  一个分片
      * @param doc    这片应当落在哪份文档
-     * @param chunks 索引全集的段
      * @return 命中的段 id
      */
     private List<String> hitsOf(String piece, String doc, List<Chunk> chunks) {
@@ -148,7 +143,6 @@ public record RetrievalGold(String id, String question, String reference, List<S
      * 语料里一段 800 字、一片 20 来字，这点开销比"读不懂为什么落不到"便宜得多。
      *
      * @param left  一个串
-     * @param right 另一个串
      * @return 最长连续重合的字数
      */
     static int longestCommonRun(String left, String right) {
@@ -175,8 +169,6 @@ public record RetrievalGold(String id, String question, String reference, List<S
      * 把 span 按中文句读切成若干片。
      *
      * <p>没有标点、或者切出来的片都太短时退回整句：单句 gold 走的就是这条路。
-     *
-     * @param span 原句片段
      * @return 至少一片
      */
     static List<String> pieces(String span) {
@@ -304,7 +296,6 @@ public record RetrievalGold(String id, String question, String reference, List<S
          * 按文档与原句造一处证据。
          *
          * @param doc  文档相对路径
-         * @param span 原句片段
          * @return 校验过非空的一处证据
          */
         public static Span of(String doc, String span) {

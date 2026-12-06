@@ -16,8 +16,6 @@ import java.util.Objects;
  *
  * <p>它是内置在进程里的极简身份，不是登录系统的产物：本项目不做认证体系，Principal 由通道
  * 解析入站消息后交给上层（ADR-0009 的边界）。
- *
- * @param userId 通道侧的用户标识
  */
 public record Principal(String userId) {
 

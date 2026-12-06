@@ -17,34 +17,16 @@ import io.github.claw4j.domain.port.AuditQuery;
  * @param eventType 变体判别：{@code agent_run} / {@code tool_action} / {@code inbound_message} /
  *     {@code outbound_message}
  * @param schemaVersion 恒为 1
- * @param eventId 事件编号
- * @param sequence 账本序号（倒序翻页用）
  * @param sourceSequence 来源内序号：1 = started，2 = finished
  * @param occurredAt 发生时刻，Unix 毫秒
  * @param kind {@code agent_run} / {@code tool_action} / {@code message}
- * @param action 动作
- * @param status 结局
  * @param errorCode 归一化错误码，成功时没有这一格
- * @param actor 执行者
- * @param agentId 哪个 agent
- * @param sessionKey 会话键（不含段）
- * @param sessionId 那一段
  * @param executionId 执行编号。这一格沿线格式就叫 {@code executionId}，不跟它的关联层命名
- * @param toolCallId 调用编号（已哈希）
- * @param toolName 工具名
- * @param channel 通道名；只有消息行
  * @param direction inbound / outbound；只有消息行
  * @param conversationKind direct / group / channel / unknown
- * @param outcome 消息的具体结果
- * @param reasonCode 原因码
  * @param deliveryKind text / media / other
  * @param failureStage queue / platform_send / unknown
  * @param durationMs 处理耗时
- * @param resultCount 一条入站产出几条回复
- * @param accountRef 发送者假名
- * @param conversationRef 会话地址假名
- * @param messageRef 消息编号假名
- * @param targetRef 投递目标假名
  * @param redaction 恒为 {@code metadata_only}
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -69,8 +51,6 @@ record AuditEventView(String eventType, int schemaVersion, String eventId, long 
 
     /**
      * 把一行库记录翻成报文。
-     *
-     * @param row 读出来的一行
      * @return 报文形状
      */
     static AuditEventView of(AuditQuery.Row row) {
@@ -112,8 +92,6 @@ record AuditEventView(String eventType, int schemaVersion, String eventId, long 
     /**
      * 归属两格。老行（这次对齐之前写的）没有 {@code actor_type}，按 OpenClaw 的同一条规则补：
      * 有 agentId 就是 {@code agent}，否则 {@code system}——补出来的形状与它读自己历史行时一样。
-     *
-     * @param row 读出来的一行
      * @return 报文里的 actor
      */
     private static ActorView actorOf(AuditQuery.Row row) {

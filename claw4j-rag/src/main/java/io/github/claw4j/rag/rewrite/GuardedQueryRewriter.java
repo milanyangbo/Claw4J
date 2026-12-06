@@ -68,8 +68,6 @@ public class GuardedQueryRewriter implements QueryTransformer {
 
     /**
      * 改写一次。任何一条保护触发都返回原 query，不改写时也返回同一个对象（调用方按"没变"处理）。
-     *
-     * @param query 本次查询
      * @return 改写后的查询，或原查询
      */
     @Override

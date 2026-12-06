@@ -170,7 +170,6 @@ public final class SessionKeys {
     /**
      * 便捷入口：一轮请求里 owner 与 sessionId 都要算，指纹只算一次。
      *
-     * @param principal 当前身份
      * @param channel   通道，可以为 null
      * @param chatId    通道里的地址，可以为 null
      * @return 不带段的对话键

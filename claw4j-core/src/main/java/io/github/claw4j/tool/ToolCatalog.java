@@ -54,9 +54,7 @@ public final class ToolCatalog implements ToolCallbackProvider {
      * 固定清单，用于工具来源在装配期就定死的场合（例子、用例、以及把自己暴露成 MCP server
      * 那条只采样一次的路径）。
      *
-     * @param agent 人设名
      * @param profile 筛出这份清单用的档位与 allow / deny
-     * @param tools 清单本体
      */
     public ToolCatalog(String agent, ToolProfile profile, List<ToolCallback> tools) {
         this(agent, profile, context -> tools);
@@ -65,7 +63,6 @@ public final class ToolCatalog implements ToolCallbackProvider {
     /**
      * 活清单，每次 {@link #tools()} 都问一次来源。
      *
-     * @param agent 人设名
      * @param profile 筛出这份清单用的档位与 allow / deny
      * @param source 每次解析时调用。它必须只读状态、不发起连接：清单解析发生在每一轮请求里，
      *               在这里握手等于把对端的延迟灌进对话
@@ -172,8 +169,6 @@ public final class ToolCatalog implements ToolCallbackProvider {
     /**
      * 按名字取工具。重名不在这里处理：两个来源导出同名工具是配置错误，该在清单断言上红，
      * 而不是在这里悄悄取第一个。
-     *
-     * @param name 工具名
      * @return 第一个同名的工具；没有则为空
      */
     public Optional<ToolCallback> byName(String name) {

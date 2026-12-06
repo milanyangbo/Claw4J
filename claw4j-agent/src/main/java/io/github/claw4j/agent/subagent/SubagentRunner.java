@@ -104,13 +104,7 @@ public final class SubagentRunner implements SubagentExecutor {
     /**
      * 单工具上限取默认值时的那一版（测试与只关心整轮上限的调用方用）。
      *
-     * @param model 模型
-     * @param observations 观测注册表
      * @param audit 审计接缝，可为 null
-     * @param availableTools 子 Agent 能用的工具
-     * @param toolIndex 检索索引
-     * @param toolSearch 检索配置
-     * @param toolCallLimit 整轮上限
      */
     public SubagentRunner(ChatModel model,
                           ObservationRegistry observations,
@@ -218,9 +212,7 @@ public final class SubagentRunner implements SubagentExecutor {
      * <p>单独一个方法是为了让 {@link #delegate} 里只剩「这一轮从哪开始、到哪里结束」——
      * 运行的两条审计事件必须成对，而它们不该被中间那十几行建窗口的代码隔开。
      *
-     * @param definition 派哪一个
      * @param task 交给子 Agent 的任务描述
-     * @param principal 父这一轮的身份
      * @param scope 子这一轮的作用域（executionId / 会话 / 归属）
      * @return 子的结论
      */
@@ -262,8 +254,6 @@ public final class SubagentRunner implements SubagentExecutor {
      * 顺序与父链一致（正文在前、声明在后）：同一份东西在两处用两种顺序，改的时候一定会漏一处。
      *
      * <p>子链不挂记忆与脱敏，这条声明也就不占谁的位置——它是子窗口里唯一的来源线索。
-     *
-     * @param definition 这一趟派的是哪一份定义
      * @return 拼好的系统提示词
      */
     private static String systemPromptOf(SubagentDefinition definition) {
@@ -283,9 +273,6 @@ public final class SubagentRunner implements SubagentExecutor {
      *
      * <p>会话键与 Advisor 那一侧同一个值：两处各算一遍的话，审批行上的来处与工具读到的会话
      * 迟早会差一段，而差的那一段表现是"批准之后回到的是一段空对话"。
-     *
-     * @param scope 子这一轮的作用域
-     * @param principal 父这一轮的身份
      * @return 工具上下文
      */
     private static java.util.Map<String, Object> subagentToolContext(AuditEvent.Scope scope,

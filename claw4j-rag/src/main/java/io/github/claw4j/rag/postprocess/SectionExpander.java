@@ -68,7 +68,6 @@ public class SectionExpander implements DocumentPostProcessor {
 
     /**
      * @param jdbc       JDBC 句柄
-     * @param sourceKind 只聚合这个来源的块
      * @param maxChars   父块字符上限，超过就不聚合
      */
     public SectionExpander(JdbcTemplate jdbc, String sourceKind, int maxChars) {

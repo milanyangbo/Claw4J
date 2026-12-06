@@ -137,9 +137,6 @@ public class JdbcInboundStore implements InboundStore {
      */
     private final ObjectMapper mapper = JsonMapper.builder().build();
 
-    /**
-     * @param jdbc JDBC 句柄
-     */
     public JdbcInboundStore(JdbcTemplate jdbc) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
     }
@@ -160,7 +157,6 @@ public class JdbcInboundStore implements InboundStore {
      * 入队；重复投递时回报"它是哪一种重复"。
      *
      * @param event   入站事件
-     * @param laneKey 车道键，同一车道串行
      * @return 入队结果，重复时是四种 DUPLICATE_* 之一
      */
     @Override

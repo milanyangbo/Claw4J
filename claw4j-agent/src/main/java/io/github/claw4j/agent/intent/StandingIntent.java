@@ -9,7 +9,6 @@ import java.util.Locale;
  * @param id              对外标识，模型报编号用它
  * @param owner           归属人；它每个 agent 一个库，我们一个库多租户，只能显式写
  * @param description     命中时提醒什么
- * @param triggerKeywords 逗号或分号分段的触发词
  * @param channelScope    作用频道；null 表示任意
  * @param senderScope     作用发送者；null 表示任意
  * @param creatorSender   谁建的
@@ -17,7 +16,6 @@ import java.util.Locale;
  * @param expiresAt       到期时刻
  * @param maxFires        最多触发几次
  * @param fireCount       已经触发几次
- * @param cooldownSeconds 两次触发之间至少隔多久
  * @param lastFiredAt     上一次触发的时刻
  * @param createdAt       创建时刻
  * @param sourceSessionId 出处；只是记录，不参与作用域判定
@@ -52,7 +50,6 @@ public record StandingIntent(String id, String owner, String description, String
         }
 
         /**
-         * @param raw 库里的值
          * @return 对应状态
          */
         public static Status of(String raw) {
@@ -61,7 +58,6 @@ public record StandingIntent(String id, String owner, String description, String
     }
 
     /**
-     * @param now 现在
      * @return 是否已过期
      */
     public boolean expiredAt(Instant now) {
@@ -69,7 +65,6 @@ public record StandingIntent(String id, String owner, String description, String
     }
 
     /**
-     * @param now 现在
      * @return 是否还在冷却里
      */
     public boolean coolingDown(Instant now) {

@@ -35,8 +35,6 @@ public final class SubagentCatalog {
      *
      * <p>{@code TaskTool.Builder#subagentReferences(...)} 收的是它，{@code build()} 时用
      * {@link SubagentReferenceResolver} 逐条解析——校验因此发生在启动期，与换库之前一样。
-     *
-     * @param directory 定义所在目录
      * @return 引用列表，至少一项
      * @throws IllegalStateException 目录不存在、不是目录，或里面没有 {@code *.md}
      */
@@ -62,8 +60,6 @@ public final class SubagentCatalog {
 
     /**
      * 读一个目录下的全部定义，按文件名排序。
-     *
-     * @param directory 定义所在目录
      * @return 定义列表，至少一项
      * @throws IllegalStateException 目录不存在、不是目录，或里面没有 {@code *.md}
      */

@@ -43,7 +43,6 @@ public final class PluginContract {
      *
      * @param name   插件名；没写 {@code name} 时是占位符，消息里仍然有来源
      * @param source 契约文件的来源（jar 里是 {@code jar:file:/...!/META-INF/...}）
-     * @param reason 为什么不行，一句完整的话
      */
     public record Violation(String name, String source, String reason) {
 

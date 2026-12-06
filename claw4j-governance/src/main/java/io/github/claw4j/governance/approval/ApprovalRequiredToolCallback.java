@@ -52,9 +52,6 @@ public class ApprovalRequiredToolCallback implements ToolCallback {
 
     /**
      * 包一层。
-     *
-     * @param delegate 被包的工具，必填
-     * @param approvals 审批（兑现 + 登记），必填
      */
     public ApprovalRequiredToolCallback(ToolCallback delegate, Approvals approvals) {
         this(delegate, approvals, null);
@@ -68,8 +65,6 @@ public class ApprovalRequiredToolCallback implements ToolCallback {
      * 里下线时这一段跟着不见了，结果是审计里那些行再也没带过 {@code approval_id}
      * （"这次执行是哪次批准的"整条链断在中间，且不报错）。
      *
-     * @param delegate 被包的工具，必填
-     * @param approvals 审批（兑现 + 登记），必填
      * @param audit 审计落点，可以为 {@code null}（不带审计的测试链路）
      */
     public ApprovalRequiredToolCallback(ToolCallback delegate, Approvals approvals, ToolCallAudit audit) {
@@ -99,7 +94,6 @@ public class ApprovalRequiredToolCallback implements ToolCallback {
      * <p>没有身份时直接回一条拒绝结果，而不是抛异常：抛出去在框架那一侧会被包成工具错误，
      * 模型看到的只是一句"出错了"，而真正的原因是"这次调用不知道是谁发的"。
      *
-     * @param toolInput 模型给的参数，必填
      * @param toolContext 工具上下文，身份与会话从这里取，可以为 {@code null}
      * @return 工具结果；没批准时是一条带理由的拒绝结果
      */
@@ -153,8 +147,6 @@ public class ApprovalRequiredToolCallback implements ToolCallback {
      * <p>没装审计（测试链路、裁剪部署）时什么都不写——记账不该成为拒绝的前置条件。
      *
      * @param toolContext 工具上下文，可为 null
-     * @param toolName 工具名
-     * @param toolInput 参数原文，只用来算指纹
      */
     private void blocked(ToolContext toolContext, String toolName, String toolInput) {
         if (audit != null) {

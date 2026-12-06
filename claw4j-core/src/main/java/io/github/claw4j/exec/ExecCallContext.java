@@ -16,7 +16,6 @@ import io.github.claw4j.domain.principal.Principal;
  * <p>取不到时不退回任何默认身份：没有身份的调用一律由端口拒绝。给一个默认值在这里是最危险的写法——
  * 它让"上下文没接上"表现成"某个人批过"，而那个人根本不存在。
  *
- * @param principal 发起人，必填
  * @param sessionKey 这一轮属于哪段对话，可以为 null
  * @param channel 卡片往哪个通道发，可以为 null
  * @param chatRef 通道内的会话地址，可以为 null

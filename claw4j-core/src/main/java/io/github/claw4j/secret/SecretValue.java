@@ -153,8 +153,6 @@ public final class SecretValue {
      * <p>只在出口调：发模型请求（{@code ModelConfiguration}、{@code EmbeddingAutoConfiguration}、
      * {@code RagAutoConfiguration}）、起 MCP 子进程（{@code ProcessStdioMcpEndpoint}）、写 MCP
      * 的 http header（{@code HttpMcpEndpoint}）。别处的调用都在把真值往"能活很久的地方"搬。
-     *
-     * @param resolver 真值来源
      * @return 换好真值的字符串；没配时是空串
      * @throws MissingSecretException 句柄取不到真值。出口才发现缺失比启动期更糟，所以启动期会先
      *                                用 {@link #requireResolvable} 探一次
@@ -180,8 +178,6 @@ public final class SecretValue {
      * 启动期探一次：句柄都在，就什么都不做；缺一个就失败。
      *
      * <p>只问"在不在"，不留值——真值仍然每次出口现取。
-     *
-     * @param resolver 真值来源
      * @throws MissingSecretException 有一个句柄取不到真值
      */
     public void requireResolvable(SecretResolver resolver) {

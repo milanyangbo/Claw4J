@@ -40,7 +40,6 @@ class SlackMessageTranslator {
     /**
      * 解析结果：去向，加随路数据（{@code challenge} / {@code reason} / {@code event} 三者按去向取其一）。
      *
-     * @param kind 该往哪儿走
      * @param challenge 只有 {@link Kind#HANDSHAKE} 时非空
      * @param reason 只有 {@link Kind#IGNORED} 时非空，直接进日志
      * @param event 只有 {@link Kind#TEXT} 与 {@link Kind#EMPTY_QUESTION} 时非空

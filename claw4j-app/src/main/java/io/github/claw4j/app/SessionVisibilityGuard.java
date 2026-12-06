@@ -22,7 +22,6 @@ final class SessionVisibilityGuard {
     /**
      * 判定本身。抽成静态方法是为了不靠容器也能验。
      *
-     * @param visibility 会话可见性生效值
      * @param admitted   所有已启用通道准入名单的并集
      * @throws IllegalStateException 可见性是 {@code all} 而多人可及
      */

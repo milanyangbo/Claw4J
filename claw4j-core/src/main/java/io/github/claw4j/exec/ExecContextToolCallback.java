@@ -35,8 +35,6 @@ public final class ExecContextToolCallback implements ToolCallback {
 
     /**
      * 包一层。
-     *
-     * @param delegate 被包的工具，必填
      */
     public ExecContextToolCallback(ToolCallback delegate) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
@@ -74,8 +72,6 @@ public final class ExecContextToolCallback implements ToolCallback {
      *
      * <p>所以判定要在这里做，而不是在抛出点：抛出点在里面（{@code SandboxedExecBackend}），
      * 它无权决定外层怎么包装；这一层是生产链路里第一处"我们自己的、又在包装之外"的代码。
-     *
-     * @param body 真正的那次调用
      * @return 工具结果
      */
     private static String unwrapped(Supplier<String> body) {

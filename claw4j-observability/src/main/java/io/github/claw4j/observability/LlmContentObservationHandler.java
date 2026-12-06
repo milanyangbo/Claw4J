@@ -277,8 +277,6 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
     /**
      * 记下这一轮的根 span：{@code onStart} 时 scope 还没开，{@code currentSpan()} 是父（根），到
      * {@code onScopeOpened} 就换成自己了。不看 Langfuse 开关，会话与用户是标准属性，Jaeger 也要。
-     *
-     * @param context 刚要开始的观察上下文
      */
     @Override
     public void onStart(Observation.Context context) {
@@ -426,8 +424,6 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
 
     /**
      * 这一段结束时还原 baggage。不在 {@code onStop} 里关：那时 scope 还开着，提前还原会让随后结束的父层读不到。
-     *
-     * @param context 观察上下文
      */
     @Override
     public void onScopeClosed(Observation.Context context) {
@@ -452,7 +448,6 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      * 按 span 名补 Langfuse 类型：RAG 检索是 {@code retriever}，MCP 调用是 {@code tool}。这两类不走 Spring AI
      * 的 observation，只能按名字前缀认；不认的话在 Langfuse 里都是普通 span。
      *
-     * @param context 观察上下文
      * @param span    当前 span
      */
     private static void tagTypeByName(Observation.Context context, Span span) {
@@ -764,7 +759,6 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      * 采样率一调低、或者只想看 Grafana，成本就整片消失——而同一份 token 走的是 Counter，
      * 那种场景下还在。
      *
-     * @param model 模型调用上下文
      * @param span  这一段 span
      */
     private void recordCost(ChatModelObservationContext model, Span span) {
@@ -889,8 +883,6 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
      *
      * <p>一个工具都没有时写 {@code none}，不写空串的摘要：那个固定值读的人认不出来，
      * 而"这一轮没有任何工具"本身就是一条信息。
-     *
-     * @param prompt 这一轮的提示词
      * @return 摘要，或 {@code none}
      */
     static String toolsDigestOf(Prompt prompt) {
@@ -956,8 +948,6 @@ public final class LlmContentObservationHandler implements ObservationHandler<Ob
 
     /**
      * 提示词里的消息条数。
-     *
-     * @param prompt 这一轮的提示词
      * @return 条数；没有提示词时为 0
      */
     private static int messageCountOf(Prompt prompt) {

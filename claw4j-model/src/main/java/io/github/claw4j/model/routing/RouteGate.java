@@ -85,8 +85,6 @@ public final class RouteGate {
 
     /**
      * 这个键现在饱和到什么时候。过期的记录当场清掉。
-     *
-     * @param key 闸的键
      * @return 还在饱和中时返回最早可用时刻
      */
     public Optional<Instant> retryAt(Key key) {
@@ -106,7 +104,6 @@ public final class RouteGate {
      *
      * <p>稳定排序：同组内保持原顺序，所以配置顺序仍然是可用组里的偏好顺序。
      *
-     * @param candidates 候选
      * @param keyOf      每个候选对应的闸键
      * @param <T>        候选类型
      * @return 重排后的新列表，长度与入参相同
@@ -124,8 +121,6 @@ public final class RouteGate {
 
     /**
      * 成功一次不延长闸：只有新的失败底线才更新到期时间。
-     *
-     * @param key 闸的键
      */
     public void recordSuccess(Key key) {
         // 刻意什么都不做。写在这里是为了让"成功不续期"成为一条读得到的规则，
@@ -134,8 +129,6 @@ public final class RouteGate {
 
     /**
      * 全部饱和时，最早恢复的是哪个时刻；没有任何记录时为空。
-     *
-     * @param keys 闸的键
      * @return 最早恢复时刻
      */
     public Optional<Instant> soonestRecovery(List<Key> keys) {
@@ -148,7 +141,6 @@ public final class RouteGate {
     /**
      * 给一个模型引用造闸键。
      *
-     * @param endpoint 端点
      * @param account  账号（供应商 id）
      * @param ref      模型引用
      * @return 闸的键

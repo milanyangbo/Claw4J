@@ -37,8 +37,6 @@ public class ChatEventBus implements TurnEventSink {
      *
      * <p>一个会话同一时刻只跑一轮。理由不是性能，是"看得懂"：两条并行的流在同一个会话里，
      * 事件交错着来，人分不清哪句是哪一轮的，而 transcript 那边本来就是按顺序一前一后写的。
-     *
-     * @param chatId 会话标识
      * @return 这一轮的把手；已经有活动的一轮时为 {@code null}
      */
     public Run begin(String chatId) {
@@ -55,8 +53,6 @@ public class ChatEventBus implements TurnEventSink {
 
     /**
      * 收工。幂等：一轮结束会走两次（收到结束帧一次，future 收尾一次）。
-     *
-     * @param chatId 会话标识
      */
     public void end(String chatId) {
         Session session = sessions.get(chatId);
@@ -72,8 +68,6 @@ public class ChatEventBus implements TurnEventSink {
      * 停掉这个会话正在跑的那一轮。
      *
      * <p>对应 OpenClaw 的 {@code chat.abort {sessionKey}}：按会话停，不需要客户端记住 run 的编号。
-     *
-     * @param chatId 会话标识
      * @return 真的发出了取消为真；没有活动的一轮为假（调用方据此回 404，不静默成功）
      */
     public boolean abort(String chatId) {
@@ -85,7 +79,6 @@ public class ChatEventBus implements TurnEventSink {
     /**
      * 订阅。返回的把手负责退订，连接断了必须调，否则这个会话的每条事件都会往一条死连接上写。
      *
-     * @param chatId 会话标识
      * @param listener 收到事件时调；抛异常只会断掉它自己，别人照收
      * @return 退订把手
      */
@@ -99,8 +92,6 @@ public class ChatEventBus implements TurnEventSink {
      * 订阅建立时先给对方的那一条。
      *
      * <p>{@code seq} 是 0：它不属于事件序列，只是"此刻的状态"。客户端不该拿它去和增量比先后。
-     *
-     * @param chatId 会话标识
      * @return 状态快照
      */
     public TurnEvent snapshot(String chatId) {

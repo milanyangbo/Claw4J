@@ -50,11 +50,6 @@ public interface QuestionGate {
      * <p>三种结果必须分得开（ADR-0074）：「当答案用了」「有人答了但格式不对」「没人在等」。
      * 前两种都算把这句消费掉，但它们对模型说的话完全不同——把"格式不对"说成"没人回答"，
      * 模型会带着一个没人做过的选择往下走。
-     *
-     * @param channel 通道标识
-     * @param chatRef 通道内的会话地址
-     * @param who 说话的人
-     * @param text 说的那句话
      * @return 那句的结果，永不返回 {@code null}
      */
     AnswerResult answer(String channel, String chatRef, Principal who, String text);
@@ -63,9 +58,6 @@ public interface QuestionGate {
      * 这段对话里正在等答案的问题。没有推送面的通道（HTTP）靠它轮询。
      *
      * <p>默认实现返回空表：没有提问设施时它一条都没有，这比让每个实现都写一遍 {@code List.of()} 省事。
-     *
-     * @param channel 通道标识
-     * @param chatRef 通道内的会话地址
      * @return 正在等的那条；没有时为空表
      */
     default List<Ask> pending(String channel, String chatRef) {
@@ -95,7 +87,6 @@ public interface QuestionGate {
     /**
      * 一句话被当成答复处理的结果。
      *
-     * @param verdict 三种结果之一
      * @param note 给人看的一句话：只有 {@link Verdict#MALFORMED} 时非空，
      *             内容是"这轮有几题、实际拆出几段"（通道用它回执，HTTP 用它填 {@code ProblemDetail}）
      */
@@ -116,8 +107,6 @@ public interface QuestionGate {
 
         /**
          * 有人答了，但拆不成每题一个答案。
-         *
-         * @param note 期望几题、实收几段、该怎么答
          * @return 结果
          */
         public static AnswerResult malformed(String note) {
@@ -162,8 +151,6 @@ public interface QuestionGate {
      * @param channel 通道标识，与 {@code OutboundDelivery#channel()} 同口径
      * @param chatRef 通道内的会话地址；HTTP 是请求头里那个 chatId
      * @param creator 提问人。答复的人要与它权限一致
-     * @param executionId 这一轮的编号，进日志
-     * @param questions 一到四个问题
      * @param timeout 最多等人多久；{@code null} 表示用部署的默认值（{@code claw4j.tools.ask.timeout-seconds}）
      */
     record Ask(String channel, String chatRef, Principal creator, String executionId,
@@ -183,7 +170,6 @@ public interface QuestionGate {
      *
      * @param id 答案键，同一批问题里唯一（照 OpenClaw 的 {@code ask_user}，如 {@code deploy_target}）
      * @param header 短标签（界面上当芯片用，比如"部署目标"）
-     * @param text 完整问句
      * @param options 可选项；可以为空——空表示这是一句自由问答
      * @param multiSelect 能不能多选
      */
@@ -199,7 +185,6 @@ public interface QuestionGate {
     /**
      * 一个选项。
      *
-     * @param label 选项名，用户可以直接回它
      * @param description 一句解释，可以为 {@code null}
      */
     record Option(String label, String description) {
@@ -212,7 +197,6 @@ public interface QuestionGate {
     /**
      * 一次提问的结局。
      *
-     * @param status 四种结局之一
      * @param answers 按<b>问题 {@code id}</b> 分组的答案；非 {@link Status#ANSWERED} 时为空表
      * @param note 给人看的一句话；只有 {@link Status#INVALID} 时非空
      */
@@ -247,8 +231,6 @@ public interface QuestionGate {
          *
          * <p>与 {@link #noAnswer()} 分开：那是"没人答"，这是"答了但不对"。混成一个，
          * 模型会以为人什么都没说（ADR-0074）。
-         *
-         * @param note 期望几题、实收几段、该怎么答
          * @return 结局
          */
         public static Outcome invalid(String note) {

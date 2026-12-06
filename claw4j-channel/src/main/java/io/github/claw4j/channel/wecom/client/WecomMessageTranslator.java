@@ -34,7 +34,6 @@ class WecomMessageTranslator {
     /**
      * 一条解密后报文的去向。
      *
-     * @param kind 这条回调该往哪儿走
      * @param userId 发消息的成员，事件与不支持的类型也可能有；没有就是 null
      * @param event 只有 {@link Kind#TEXT} 时非空
      */

@@ -51,7 +51,6 @@ public class MeteredToolIndex implements ToolIndex {
     private final MeterRegistry registry;
 
     /**
-     * @param delegate 真正检索的那一档，必填
      * @param registry 指标注册表；为 {@code null} 表示没装 actuator，照常转发只是不记
      */
     public MeteredToolIndex(ToolIndex delegate, MeterRegistry registry) {

@@ -22,8 +22,6 @@ public interface AgentPort {
 
     /**
      * 一次性回答，拿到完整结果才返回。
-     *
-     * @param message 入站消息
      * @return 完整回答；实现不应返回 {@code null}
      */
     OutboundMessage reply(InboundMessage message);
@@ -42,7 +40,6 @@ public interface AgentPort {
      * {@code blockLast()} 天然满足，裸 HTTP 客户端这类实现要显式处理
      * {@code InterruptedException}。
      *
-     * @param message 入站消息
      * @param onChunk 逐块消费，保证最后一次调用带 finalChunk
      */
     void stream(InboundMessage message, Consumer<OutboundMessage> onChunk);

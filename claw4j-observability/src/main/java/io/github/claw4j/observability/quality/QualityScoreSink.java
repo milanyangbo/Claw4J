@@ -13,8 +13,6 @@ public interface QualityScoreSink {
 
     /**
      * 送出一条分数。
-     *
-     * @param score 分数与它要挂的位置
      */
     void accept(Score score);
 

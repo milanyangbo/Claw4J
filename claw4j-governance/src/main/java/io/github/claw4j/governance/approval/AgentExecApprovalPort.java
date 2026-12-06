@@ -52,7 +52,6 @@ public class AgentExecApprovalPort implements ExecApprovalPort {
     private final ToolCallAudit audit;
 
     /**
-     * @param approvals 审批（登记 + 兑现），必填
      * @param allowlist allow-always 的落点，必填
      * @param properties exec 配置，可为 null
      * @param audit 审计落点，可为 null
@@ -98,8 +97,6 @@ public class AgentExecApprovalPort implements ExecApprovalPort {
      * <p>为什么这里不再是「先兑现一条已有的批准」：批准那一刻就已经消费掉了（ADR-0053 裁决 2），
      * 兑现查的是「已批准且未消费」，必然落空，接着又登记一条没人看的 pending。
      * 现在认的是<b>调用上下文里的批准编号</b>——框架执行时带上，模型发起的调用里没有。
-     *
-     * @param request 待批的这条命令
      * @return 结论；拿不到结论时是 {@link Decision.Kind#UNDECIDED}
      */
     @Override
@@ -135,10 +132,6 @@ public class AgentExecApprovalPort implements ExecApprovalPort {
      * 分开写就会有人只改一边，而结果是一行没有 {@code approval_id} 的审计——查的时候才发现。
      *
      * <p>缺任何一样就跳过：审计那一行退化成没有审批编号，比写一个配不上的编号好。
-     *
-     * @param context 这次调用的上下文
-     * @param toolName 工具名
-     * @param approvalId 放行这次执行的批准编号
      */
     private void handoff(ExecCallContext context, String toolName, String approvalId) {
         if (audit == null || context.argsJson() == null || context.executionId() == null) {

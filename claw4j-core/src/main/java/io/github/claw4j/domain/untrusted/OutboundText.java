@@ -33,8 +33,6 @@ public final class OutboundText {
 
     /**
      * 整段剥离。
-     *
-     * @param text 要发出去的文本
      * @return 剥干净的文本；没有可剥的东西时<b>逐字节不变</b>（不 trim、不改换行）
      */
     public static String clean(String text) {
@@ -106,8 +104,6 @@ public final class OutboundText {
          * <p><b>只在"可能是标记"时才暂存。</b>一开始的写法是无条件暂存到下一个换行，结果是
          * 一句没有换行的回答被攒成一整块、到结束时才吐出来——流式等于没了。所以这里多一道判断：
          * 当前行既不是任何标记的前缀、也不以标记开头，就立刻发出去。
-         *
-         * @param chunk 模型刚吐出的片段
          * @return 现在就可以发出去的内容；{@code ""} 表示这一片被暂存了
          */
         public String feed(String chunk) {

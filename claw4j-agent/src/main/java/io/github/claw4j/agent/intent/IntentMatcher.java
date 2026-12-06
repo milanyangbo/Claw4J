@@ -42,8 +42,6 @@ public final class IntentMatcher {
      *
      * <p>与它同一个理由：无空格文字在 {@code simple} 配置下整段折成一个 token，拿它去查召回不到，
      * 字面匹配反而准。
-     *
-     * @param text 用户这一句
      * @return 含 CJK 即 true
      */
     public static boolean needsFullScan(String text) {
@@ -55,8 +53,6 @@ public final class IntentMatcher {
      *
      * <p>用 {@code |} 而不是 {@code &}：这里要的是"原话里任一个词出现在触发词里"，
      * 每个词都得在会把绝大多数句子召回到零条。
-     *
-     * @param text 用户这一句
      * @return 形如 {@code customer | count}；没有可用的词时为 null
      */
     public static String ftsQuery(String text) {
@@ -74,7 +70,6 @@ public final class IntentMatcher {
     /**
      * 这一条意图是否被这句话命中。
      *
-     * @param intent 候选
      * @param text   用户这一句
      * @return 命中即 true
      */
@@ -93,7 +88,6 @@ public final class IntentMatcher {
     /**
      * 从候选里挑出命中的。
      *
-     * @param candidates 候选（已按作用域筛过）
      * @param text       用户这一句
      * @return 命中的，保持候选顺序
      */
@@ -117,7 +111,6 @@ public final class IntentMatcher {
     /**
      * 一条触发词是否命中。
      *
-     * @param keyword 触发词（已 trim）
      * @param text    文本
      * @return 命中即 true
      */
@@ -136,8 +129,6 @@ public final class IntentMatcher {
 
     /**
      * 把 {@code trigger_keywords} 拆成一条条，去掉空白项。
-     *
-     * @param keywords 原始串
      * @return 触发词
      */
     static List<String> split(String keywords) {

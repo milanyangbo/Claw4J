@@ -30,8 +30,6 @@ public class ModelFallbackExhaustedException extends RuntimeException {
 
     /**
      * 只有一句话的形态（错误面映射、测试用）。
-     *
-     * @param message 可读摘要
      */
     public ModelFallbackExhaustedException(String message) {
         this(message, List.of(), null, null);

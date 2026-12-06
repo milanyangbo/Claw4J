@@ -30,7 +30,6 @@ public final class Elevations {
     /**
      * 用配置与时钟建。
      *
-     * @param properties 提权配置
      * @param clock      时钟；用例用它把"过期"变成可断言的
      */
     public Elevations(ElevatedProperties properties, Clock clock) {
@@ -62,7 +61,6 @@ public final class Elevations {
     /**
      * 改这一段的档。
      *
-     * @param conversationKey 会话目标键
      * @param level           新档位
      * @return 生效到什么时候；{@link Elevation#OFF} 时为 {@code null}（没有"有效期"这回事）
      */

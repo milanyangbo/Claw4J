@@ -167,7 +167,6 @@ public final class ChunkPlanner {
      * <p>不做最小块合并：LangChain 的 {@code min_chunk_size} 缺省就是 {@code None}。加一个"多短算短"
      * 的字符阈值，正好是这一层想去掉的东西；代价是连续转折会切出很短的块，那是规则的结果。
      *
-     * @param sentences 句子列表
      * @param breaks 断点，可以为 {@code null}；越界或非递增的项被忽略
      * @return 首尾相接、覆盖全部句子的区间
      */

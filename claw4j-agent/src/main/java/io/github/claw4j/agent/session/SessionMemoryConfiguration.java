@@ -276,7 +276,6 @@ public class SessionMemoryConfiguration implements DisposableBean {
      * <p>包内可见，是为了让测试直接问它"会话指到哪个 schema 去了"——这件事在容器里看不见
      * （池是内部的），而拼错的表现是表落到 public，不报错。
      *
-     * @param dataSource 主连接池的配置
      * @param properties 会话存储配置，取 schema 与池大小
      * @return 指到会话 schema 的连接池
      */

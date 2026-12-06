@@ -47,8 +47,6 @@ public enum NotifyPolicy {
 
     /**
      * 回读时把列值翻回枚举。
-     *
-     * @param column 库里存的列值
      * @return 对应的策略
      * @throws IllegalArgumentException 库里出现了枚举不认识的值。宁可抛也不返回默认值：
      *                                  把"不吵人"读成"吵人"只是烦一次，反过来会把一件说好了

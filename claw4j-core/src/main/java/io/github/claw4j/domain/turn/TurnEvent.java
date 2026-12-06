@@ -12,7 +12,6 @@ import java.time.Instant;
  *
  * @param chatId 会话标识（通道解析出来的那个，就是 {@code InboundMessage#chatId()}）
  * @param seq 会话内自增，从 1 开始
- * @param type 见本类的常量
  * @param text 正文：文本增量是那一块字，其它类型是给人看的一句话
  * @param executionId 这一轮的编号（ADR-0027）；通道给得出来就带上，收尾那条一定有
  * @param at 事件发生时刻；快照那条是这一轮**开始**的时刻，前端拿它算计时

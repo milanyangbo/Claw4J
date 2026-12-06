@@ -80,8 +80,6 @@ public final class CoreVersionRange {
 
     /**
      * 判断版本是否落在区间内。
-     *
-     * @param version 待判断的版本
      * @return 所有条件都成立时为 {@code true}
      */
     public boolean matches(CoreVersion version) {

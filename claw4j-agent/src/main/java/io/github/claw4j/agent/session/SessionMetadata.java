@@ -34,8 +34,6 @@ public final class SessionMetadata {
      * 这条会话属于谁。
      *
      * <p>取不到就是空串：那种行不属于任何人，列表与逐轮都不该认。
-     *
-     * @param session 框架那一行
      * @return 归属键；没有这一格时是空串
      */
     public static String ownerOf(Session session) {
@@ -46,8 +44,6 @@ public final class SessionMetadata {
 
     /**
      * 用户起的名字。
-     *
-     * @param session 框架那一行
      * @return 名字；没改过名或者存在空白时是 null（调用方回落到派生标题）
      */
     public static String titleOf(Session session) {
@@ -63,9 +59,6 @@ public final class SessionMetadata {
      * 同一份 metadata 换一个标题。
      *
      * <p>整份带上，不是只放标题：{@code save} 会替换掉其余字段（见类注释）。
-     *
-     * @param session 原来那一行
-     * @param title 新标题
      * @return 新的一份，可以直接交给 {@code save}
      */
     public static Map<String, Object> withTitle(Session session, String title) {

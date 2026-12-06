@@ -77,8 +77,6 @@ public record Persona(String name,
 
     /**
      * 从一个 markdown 文件读出人设。文件读不出来、front matter 缺字段都是配置错误，一律失败。
-     *
-     * @param file 人设文件
      * @return 解析出的人设
      * @throws IllegalStateException 文件读不出来、缺 name 或 description、tier 写错
      */

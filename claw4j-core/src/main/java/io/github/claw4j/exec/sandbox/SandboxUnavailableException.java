@@ -24,7 +24,6 @@ public class SandboxUnavailableException extends IllegalStateException {
      * 建一个"沙箱不可用"的失败，带上底层原因。
      *
      * @param message 说明哪一项探测失败、以及怎么修
-     * @param cause 底层原因
      */
     public SandboxUnavailableException(String message, Throwable cause) {
         super(message, cause);
