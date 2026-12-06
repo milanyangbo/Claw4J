@@ -33,9 +33,8 @@ public interface MessageAudit {
     /**
      * 什么都不做。没有审计设施时用它，调用方不必判空。
      *
-     * <p>做成嵌套 record 而不是匿名类：{@code domain.port} 这个包有架构规则——只放接口与 record
-     * （{@code CoreBoundariesTest}）。匿名类会在编译后多出一个 {@code MessageAudit$1}，
-     * 而那个类名在这个包里是不合法的。
+     * <p>做成嵌套 record 而不是匿名类：{@code domain.port} 只放接口与 record（{@code CoreBoundariesTest}），
+     * 匿名类编译后多出的 {@code MessageAudit$1} 在这个包里不合法。
      */
     MessageAudit NONE = new None();
 

@@ -86,10 +86,11 @@ public interface ToolTierRegistry {
     }
 
     /**
-     * 一组工具属于<b>全部</b>画像：地基工具走这个。
+     * 一组工具属于全部画像：地基工具走这个。
      *
-     * <p>它等价于 {@code sameFor(names, ToolTier.all())}，单列一个名字是因为"这一组在哪个画像里
-     * 都不该少"是登记时最常见的一句话，写成变长参数要点四次反而看不出意图。
+     * <p>等价于 {@code sameFor(names, ToolTier.all())}，单列一个名字是因为「这一组在哪个画像里都不该少」是
+     * 登记时最常见的一句话。
+     *
      * @return 只读的登记表
      */
     static ToolTierRegistry allProfilesFor(Collection<String> toolNames) {

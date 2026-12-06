@@ -67,8 +67,7 @@ public final class McpConnection implements AutoCloseable {
      * 建一条连接，只覆盖请求超时。
      *
      * @param endpoint MCP server 端点，建连接与重开都向它要传输
-     * @param requestTimeout 一次 MCP 请求的等待上限。可注入是为了让连不上这类故障在测试里
-     *     也能早点红：生产用 {@link #REQUEST_TIMEOUT}，测试给 2 秒
+     * @param requestTimeout 一次请求的等待上限；测试给 2 秒，让连不上这类故障早点红
      */
     public McpConnection(McpServerEndpoint endpoint, Duration requestTimeout) {
         this(endpoint, requestTimeout, DEFAULT_INITIALIZATION_TIMEOUT);
@@ -94,8 +93,8 @@ public final class McpConnection implements AutoCloseable {
     /**
      * 这个 server 的哪些工具存在（{@code tool-filter}）。
      *
-     * <p>过滤在 {@link McpToolProvider} 装上工具清单那一刻做，所以<b>每次重连都会重新筛一遍</b>：
-     * server 升级后多导出的工具，只有配置允许的才进得来，而不是"第一次列出来的那份快照"。
+     * <p>过滤在 {@link McpToolProvider} 装清单那一刻做，每次重连都重新筛一遍：server 升级后多导出的工具，
+     * 只有配置允许的才进得来。
      */
     public ToolFilter toolFilter() {
         return endpoint.toolFilter();
@@ -104,8 +103,7 @@ public final class McpConnection implements AutoCloseable {
     /**
      * 这条连接被初始化过几次。
      *
-     * <p>重连发生在连接内部，从外部看得见的只有这个计数，它是"会话丢失后重新初始化"
-     * 唯一的观测点。
+     * <p>重连在连接内部发生，这是「会话丢失后重新初始化」唯一的外部观测点。
      */
     public int initializations() {
         return initializations.get();
@@ -114,9 +112,8 @@ public final class McpConnection implements AutoCloseable {
     /**
      * 这个 server 导出了哪些工具。空清单由 {@link McpToolProvider} 判成启动失败。
      *
-     * <p>"没有声明 tools 能力"归一成空清单，而不是让 SDK 的
-     * {@code Server does not provide tools capability} 抛出来：那是同一件事实的两种表示，
-     * 两处各判一次就有两条报错路径，而 fail-fast 的判据只有一条——清单是空的。
+     * <p>「没有声明 tools 能力」归一成空清单，不让 SDK 的 {@code Server does not provide tools capability}
+     * 抛出来：fail-fast 只认「清单是空的」这一条判据。
      */
     public List<Tool> listTools() {
         McpSyncClient connected = current();
@@ -215,10 +212,8 @@ public final class McpConnection implements AutoCloseable {
     /**
      * 是不是会话丢了。
      *
-     * <p>沿 cause 链找一层：异常到达时可能已被 Reactor 或 SDK 包过
-     * （{@code McpSyncClient.callTool} 在 {@code Mono.block()} 之后抛出）。
-     * 只认这一种类型，别的故障原样上抛——把超时、协议错误也当成"重开一次"，
-     * 会把一次真故障变成一串无意义的重连。
+     * <p>沿 cause 链找一层：异常到达时可能已被 Reactor 或 SDK 包过。只认这一种类型：把超时、协议错误也
+     * 当成「重开一次」，会让一次真故障变成一串无意义的重连。
      */
     private static boolean isLostSession(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {

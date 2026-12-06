@@ -193,8 +193,7 @@ public record ExecProperties(Mode mode,
     /**
      * 生效策略：{@code mode} 展开成三段，显式配的字段逐字段盖上去。
      *
-     * <p>"逐字段"而不是"整体替换"：想从 {@code full} 收到"每条都问"，写一个
-     * {@code ask: always} 就够，不必把 {@code security} 也写一遍。
+     * <p>逐字段而不是整体替换：想从 {@code full} 收到「每条都问」，写一个 {@code ask: always} 就够。
      *
      * @return 这次生效的三段式
      */

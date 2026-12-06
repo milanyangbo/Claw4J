@@ -53,9 +53,7 @@ public record TurnEvent(String chatId, long seq, String type, String text, Strin
     /**
      * 一次工具执行开始了。{@code text} 是工具名。
      *
-     * <p>不带参数、不带输出：参数里有路径、有 SQL、有要执行的那条命令，输出里有业务数据，
-     * 而这条流是写在 HTTP 上给页面看的（与 OpenClaw 的 Control UI 同一条规矩——它只显示
-     * 网关明确公开的进度文本，不用参数推导）。
+     * <p>不带参数与输出：参数里有路径、SQL、命令，输出里有业务数据，而这条流写在 HTTP 上给页面看。
      */
     public static final String TOOL_STARTED = "tool.started";
 

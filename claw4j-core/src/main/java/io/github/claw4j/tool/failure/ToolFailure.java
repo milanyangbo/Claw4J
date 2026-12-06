@@ -56,8 +56,8 @@ public record ToolFailure(ToolFailureCode code, String message) {
     /**
      * 要不要建议模型再试一次。
      *
-     * <p>来源只有 {@link ToolFailureCode} 一处：同一个种类在两条路上说两套话，
-     * 事后对不上，而这里正是模型据以决定下一步的那个字段。
+     * <p>来源只有 {@link ToolFailureCode} 一处：同一个种类在两条路上说两套话，事后对不上，而模型正是按
+     * 这个字段决定下一步。
      *
      * @return 建议重试时为 true
      */
@@ -80,8 +80,8 @@ public record ToolFailure(ToolFailureCode code, String message) {
     /**
      * 异常消息先脱敏再截断。
      *
-     * <p>顺序与审批摘要那边同一条理由：反过来会把手机号截成两半，两半都不再匹配规则，
-     * 于是掩码失效、前半截原样进了上下文。
+     * <p>顺序反了会把手机号截成两半，两半都不再匹配规则，于是掩码失效、前半截原样进了上下文。
+     *
      * @return 能给人看的一句话
      */
     private static String summarize(Throwable failure) {

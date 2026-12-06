@@ -117,8 +117,9 @@ public final class ExecPolicy {
     }
 
     /**
-     * 拒绝以 root 跑。判据取 {@code user.name} 而不是 uid：uid 没有跨平台的纯 Java 读法。
-     * 真正的保证是容器镜像的 {@code USER}，这一条只挡"应用被跑成 root"。
+     * 拒绝以 root 跑。判据取 {@code user.name}：uid 没有跨平台的纯 Java 读法。真正的保证是容器镜像的
+     * {@code USER}，这一条只挡「应用被跑成 root」。
+     *
      * @throws ExecViolationException 账号取不到，或账号就是 root
      */
     public static void requireNonRoot(String accountName) {
@@ -232,11 +233,11 @@ public final class ExecPolicy {
     }
 
     /**
-     * 把一档预设展开成三个字段。照 OpenClaw 的 {@code resolveExecPolicyForMode}，逐行对应。
+     * 把一档预设展开成三个字段，与 OpenClaw 的 {@code resolveExecPolicyForMode} 逐行对应。
      *
-     * <p>预设不管兜底档：{@code askFallback} 是部署级的一个独立决定（"等不到人怎么办"），
-     * 与"哪一档"没有对应关系。这里给 {@link ExecProperties.AskFallback#DENY}，
-     * 与外层的默认值一致；真正生效的那个由 {@code ExecProperties#settings()} 盖上来。
+     * <p>预设不管兜底档：{@code askFallback} 是部署级的独立决定。这里给
+     * {@link ExecProperties.AskFallback#DENY}，真正生效的那个由 {@code ExecProperties#settings()} 盖上来。
+     *
      * @return 展开后的三段式
      */
     public static Settings expand(ExecProperties.Mode mode) {
@@ -405,11 +406,11 @@ public final class ExecPolicy {
     }
 
     /**
-     * 这一段是不是"解释器 + 内联求值"的形态。
+     * 这一段是不是「解释器 + 内联求值」的形态。
      *
-     * <p>清单照 ADR-0030 裁决四那张表抄全，不只抄七个解释器：漏一个就等于给那个解释器留了一条
-     * "白名单直通任意代码"的路。按<b>可执行文件名的 basename</b> 认（{@code /usr/bin/python3} 与
-     * {@code python3} 是同一个东西），参数里出现对应旗标即算命中。
+     * <p>清单见 ADR-0030 裁决四那张表，漏一个就等于给那个解释器留了直通任意代码的路。按可执行文件名
+     * 的 basename 认（{@code /usr/bin/python3} 与 {@code python3} 是同一个），参数里出现对应旗标即算命中。
+     *
      * @return 命中时为 {@code true}
      */
     public static boolean inlineEval(String segment) {
@@ -438,9 +439,8 @@ public final class ExecPolicy {
     /**
      * 一次调用的三个结局。
      *
-     * <p>单独一个枚举而不是两个 boolean：{@code RUN} 与 {@code DENY} 之间差的不是"批不批"，而是
-     * "这条路径根本不该被问到人"。合成 {@code (needsApproval, allowed)} 两个布尔，迟早有一处写成
-     * {@code !needsApproval} 就放行。
+     * <p>合成 {@code (needsApproval, allowed)} 两个布尔，迟早有一处写成 {@code !needsApproval} 就放行。
+     * {@code DENY} 与 {@code RUN} 差的不是「批不批」，是「这条路径根本不该被问到人」。
      */
     public enum Verdict {
         /** 直接跑。 */

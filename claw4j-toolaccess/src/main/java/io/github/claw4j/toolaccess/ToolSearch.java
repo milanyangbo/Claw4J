@@ -144,24 +144,6 @@ public final class ToolSearch {
     private ToolSearch() {
     }
 
-    /**
-     * 这一通对话唯一的工具循环，尚未 build。
-     *
-     * <p>预算只有一个落点：从这里过一遍 {@link ToolCallBudget}。分开写的话，
-     * 「检索时预算是 40/150」这种差异不会有任何提示，它看起来只是另一个 builder。
-     *
-     * @param properties 检索配置，取 {@code maxResults}
-     * @param toolIndex 检索索引，必填。没有索引时 {@code build()} 直接报错，而不悄悄退化成全塞
-     * @param observations 观测注册表，透传给工具调用 manager
-     * @param toolCallLimit 整轮工具调用上限，见 {@link ToolCallBudget#toolCallingManager}
-     * @param toolCallLimitPerTool 单工具调用上限；{@code <= 0} 用
-     *     {@link ToolCallBudget#MAX_CALLS_PER_TOOL}
-     * @return 配好索引、候选数、提示词与熔断的 builder
-     */
-    /**
-     * 单工具上限取默认值时的那一版，给只关心整轮上限的调用方（测试、脚本）。
-     * @return 配好的 builder
-     */
     public static DisclosureToolCallingAdvisor.Builder toolLoop(ToolSearchProperties properties,
                                                                     ToolIndex toolIndex,
                                                                     ObservationRegistry observations,

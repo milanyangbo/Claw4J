@@ -26,10 +26,9 @@ import java.util.List;
 public final class ApprovalPendingStop extends ToolCallConfirmationRequiredException {
 
     /**
-     * 编号在 tool call id 位置上的前缀。
+     * 编号在 tool call id 位置上的前缀，形如 {@code approval:<uuid>}。
      *
-     * <p>形如 {@code approval:<uuid>}。前缀存在是为了让外层能一眼认出"这条暂停是我们发的"，
-     * 而不用去猜 id 的形状。
+     * <p>外层靠前缀认出「这条暂停是我们发的」，不用去猜 id 的形状。
      */
     public static final String KEY_PREFIX = "approval:";
 
@@ -82,8 +81,7 @@ public final class ApprovalPendingStop extends ToolCallConfirmationRequiredExcep
     /**
      * 异常消息就是用户看到的那句话。
      *
-     * <p>父类的 message 是 null（它只有 id 列表），日志里会打成一行空。覆写之后，
-     * 任何一个接住它的人都能直接拿到完整文案——这也是"编号没有丢"的另一处证据。
+     * <p>父类的 message 是 {@code null}（它只有 id 列表），日志会打成一行空。
      *
      * @return 面向用户的文本
      */

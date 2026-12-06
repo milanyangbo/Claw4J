@@ -229,8 +229,8 @@ public interface QuestionGate {
         /**
          * 有人答了，但格式拆不开。
          *
-         * <p>与 {@link #noAnswer()} 分开：那是"没人答"，这是"答了但不对"。混成一个，
-         * 模型会以为人什么都没说（ADR-0074）。
+         * <p>与 {@link #noAnswer()} 分开：那是「没人答」，这是「答了但不对」，混成一个模型会以为人什么都没说（ADR-0074）。
+         *
          * @return 结局
          */
         public static Outcome invalid(String note) {

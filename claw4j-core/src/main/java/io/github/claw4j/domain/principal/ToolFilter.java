@@ -41,8 +41,8 @@ public record ToolFilter(List<String> include, List<String> exclude) {
     /**
      * 什么都不排的那一份。
      *
-     * <p>没配 {@code tool-filter} 时用它，而不是到处写 {@code null}：调用点一条
-     * {@code filter.matches(name)} 就够，不必每处先判空——判空漏一处，那一处的过滤就静默失效。
+     * <p>没配 {@code tool-filter} 时用它，不到处写 {@code null}：调用点只写 {@code filter.matches(name)}，
+     * 不必先判空，判空漏一处的过滤就静默失效。
      *
      * @return 空过滤
      */
@@ -69,8 +69,7 @@ public record ToolFilter(List<String> include, List<String> exclude) {
     /**
      * 这一份过滤是不是什么都没做。
      *
-     * <p>启动日志与"过滤后一个都不剩"的判断要分开这两种情况：空 {@code tool-filter} 是常态，
-     * 而排空了是配置写错，报同一句话会让人去查一个不存在的问题。
+     * <p>空 {@code tool-filter} 是常态，排空了是配置写错，两种情况的报错不能是同一句。
      *
      * @return true 表示两个清单都空
      */

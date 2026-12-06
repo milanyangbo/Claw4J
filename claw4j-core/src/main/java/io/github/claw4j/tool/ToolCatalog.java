@@ -44,9 +44,8 @@ public final class ToolCatalog implements ToolCallbackProvider {
     /**
      * 按本轮上下文解析清单。
      *
-     * <p>为什么是函数而不是 {@link Supplier}：清单不只是"来源变了要重算"，还随"谁在问、用哪个
-     * 模型"变（ADR-0030 裁决二的各层）。让 catalog 自己认那些维度的话，它就要认识配置、认识身份，
-     * 而它住在 capability，那边不该知道 agent 的配置形状。这里只把上下文透传出去。
+     * <p>是函数而不是 {@link Supplier}：清单随「谁在问、用哪个模型」变。让 catalog 自己认这些维度，它就要
+     * 认识配置与身份，而它住在 capability。
      */
     private final Function<ToolPolicyContext, List<ToolCallback>> source;
 
@@ -136,8 +135,8 @@ public final class ToolCatalog implements ToolCallbackProvider {
     /**
      * 给 {@code ChatClient} 的 provider 机制用。
      *
-     * <p>它拿不到上下文，所以按"只有全局层"解析——这是安全的默认（不会因为漏传就放宽）。
-     * 要按身份或模型收窄的路径走 {@link #toolsFor(ToolPolicyContext)}，由调用方每轮显式传。
+     * <p>它拿不到上下文，所以按「只有全局层」解析：漏传不会放宽。要按身份或模型收窄的路径走
+     * {@link #toolsFor(ToolPolicyContext)}。
      *
      * @return 清单
      */
@@ -153,8 +152,7 @@ public final class ToolCatalog implements ToolCallbackProvider {
     }
 
     /**
-     * 工具名集合。用 {@link LinkedHashSet} 保留顺序：清单的顺序就是启动日志里那一行的顺序，
-     * 排查时能直接与 yml 对上。
+     * 工具名集合，用 {@link LinkedHashSet} 保留顺序：清单的顺序就是启动日志里那一行的顺序。
      *
      * @return 按清单顺序排列的名字集合
      */
@@ -167,8 +165,8 @@ public final class ToolCatalog implements ToolCallbackProvider {
     }
 
     /**
-     * 按名字取工具。重名不在这里处理：两个来源导出同名工具是配置错误，该在清单断言上红，
-     * 而不是在这里悄悄取第一个。
+     * 按名字取工具。重名不在这里处理：两个来源导出同名工具是配置错误，该在清单断言上红。
+     *
      * @return 第一个同名的工具；没有则为空
      */
     public Optional<ToolCallback> byName(String name) {

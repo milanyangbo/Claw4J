@@ -86,7 +86,7 @@ public final class HttpMcpEndpoint {
     }
 
     /**
-     * 端点本身：带存在性过滤，不带权限声明（ADR-0030 裁决二、票 04）。
+     * 端点：带存在性过滤，不带权限声明。
      *
      * @param toolFilter 哪些工具存在；被排掉的不会变成工具
      * @return 可交给 {@code McpConnection} 的端点

@@ -31,10 +31,10 @@ public final class PromptData {
     }
 
     /**
-     * 剥掉控制字符、格式字符与行/段分隔符。
+     * 剥掉控制字符、格式字符与行 / 段分隔符。
      *
-     * <p>逐行处理：{@code \p{Cc}} 本身包含换行，整体替换会把多行文本压成一行。这里先按行切开，
-     * 每行内部剥，再拼回去——换行是结构，不是"控制字符"。
+     * <p>逐行处理：{@code \p{Cc}} 本身包含换行，整体替换会把多行文本压成一行。换行是结构，不是控制字符。
+     *
      * @return 净化后的单行安全文本；{@code null} 当作空串
      */
     public static String sanitizeLiteral(String value) {

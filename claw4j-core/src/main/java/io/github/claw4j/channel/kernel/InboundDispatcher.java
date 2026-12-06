@@ -67,17 +67,15 @@ public class InboundDispatcher {
     /**
      * 一条事件最多跑几次。到了就进死信并回一句失败说明。
      *
-     * <p>不做成配置项：先固定一个数并写进日志，等真的有人需要调再说。多一个配置键就多一个
-     * "这个部署到底跑的是哪套"的来源。
+     * <p>不做成配置项：固定一个数并写进日志，多一个键就多一个「这个部署跑的是哪套」的来源。
      */
     static final int MAX_ATTEMPTS = 5;
 
     /**
      * 认领多久没结算算超时。
      *
-     * <p>取 5 分钟，与 OpenClaw 的 five-minute per-chat queue limit 同量级
-     * （docs/channels/feishu/setup.md:47）：比一次最慢的一轮长，又不至于让一条卡住的消息
-     * 等到天荒地老。
+     * <p>5 分钟，与 OpenClaw 的 five-minute per-chat queue limit 同量级
+     * （{@code docs/channels/feishu/setup.md:47}）：比一次最慢的一轮长，又不至于让卡住的消息等太久。
      */
     static final Duration LEASE = Duration.ofMinutes(5);
 
@@ -110,11 +108,10 @@ public class InboundDispatcher {
     private final QuestionGate questions;
 
     /**
-     * 队列名：一个通道一份。它就是 {@code channel}（{@code feishu} / {@code slack} …），
-     * 没给通道名的调用方（老的、测试）落在 {@code default} 上。
+     * 队列名：一个通道一份，就是 {@code channel}（{@code feishu} / {@code slack} …），没给通道名的调用方
+     * 落在 {@code default} 上。
      *
-     * <p>它同时是主键的一半：同一个平台的两个 bot 会收到同一个 {@code eventId}，
-     * 它们该各跑一次。
+     * <p>它同时是主键的一半：同一个平台的两个 bot 会收到同一个 {@code eventId}，它们该各跑一次。
      */
     private final String queueName;
 
@@ -147,11 +144,9 @@ public class InboundDispatcher {
     private volatile ScheduledExecutorService sweeper;
 
     /**
-     * 建一个不登记收件地址、不发回执、不落库的调度器。
-     *
-     * <p>各参数的含义见八参那个构造器（{@link #InboundDispatcher(AgentPort, java.util.concurrent.Executor,
-     * java.util.function.Function, ReplySender, String, String, String, InboundStore)}），重载只差"少带了
-     * 哪几样"，逐条重复一遍没有增量。
+     * 建一个不登记收件地址、不发回执、不落库的调度器。各参数含义见
+     * {@link #InboundDispatcher(AgentPort, java.util.concurrent.Executor, java.util.function.Function,
+     * ReplySender, String, String, String, InboundStore)}。
      */
     public InboundDispatcher(AgentPort agentPort,
                              Executor executor,
@@ -272,12 +267,10 @@ public class InboundDispatcher {
     }
 
     /**
-     * 启动：把重启前没结算的认领收回，然后开始定时扫描。
+     * 启动：把重启前没结算的认领收回，然后开始定时扫描。重复调用直接返回。
      *
-     * <p>只该被调一次（通道装配里调用），重复调用直接返回。用 {@link Duration#ZERO} 回收：
-     * 这一刻只有一个进程，所有 {@code claimed} 都是孤儿，它们的主人不在了。
-     * 不这么做的话，"重启之后那条回答自己补发"要等到第一次定时扫描，
-     * 而那时的 cutoff 是"五分钟前"，一条十分钟前的孤儿要再等五分钟才轮到。
+     * <p>用 {@link Duration#ZERO} 回收：这一刻只有一个进程，所有 {@code claimed} 都是孤儿。不这么做的话，
+     * 一条十分钟前的孤儿要等下一次扫描、再按「五分钟前」的 cutoff 才轮到。
      */
     public void start() {
         if (!started.compareAndSet(false, true)) {
@@ -391,8 +384,8 @@ public class InboundDispatcher {
     }
 
     /**
-     * 答复拆不开时回的一句。直接用登记表给的那句（"这轮有 4 个问题，答复只拆出 3 段…"）：只说"格式
-     * 不对"等于让人再猜一次该怎么改。
+     * 答复拆不开时回的一句。直接用登记表给的那句（「这轮有 4 个问题，答复只拆出 3 段…」）：只说「格式
+     * 不对」，人还得再猜一次该怎么改。
      *
      * @param note 登记表给的说明，可能为 {@code null}
      * @return 回给用户的那句话
@@ -442,11 +435,9 @@ public class InboundDispatcher {
     }
 
     /**
-     * 定时扫描：把超时的认领收回，再推一轮。
+     * 定时扫描：把超时的认领收回，再推一轮。放回去的车道也在这里解封。
      *
-     * <p>放回去的那些车道也在这里解封，它们是"这一轮失败了、等下一轮再试"，而"下一轮"就是这里。
-     * 重试的节奏因此是 30 秒一次，不是立刻重试：立刻重试的话，一个必然失败的调用会在几秒里
-     * 烧掉 5 次额度，而人还在等。
+     * <p>重试 30 秒一次，不立刻重试：一个必然失败的调用会在几秒里烧掉 5 次额度，而人还在等。
      */
     void sweep() {
         releasedLanes.clear();

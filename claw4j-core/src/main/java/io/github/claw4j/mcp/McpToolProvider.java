@@ -152,10 +152,9 @@ public final class McpToolProvider implements ToolCallbackProvider, AutoCloseabl
     }
 
     /**
-     * 这个名字是不是这一层导出的工具。档位登记表靠它回答"该不该出现在这个部署里"。
+     * 这个名字是不是这一层导出的工具。
      *
-     * <p>判据是"装上的回调里有它"，不是某种权限声明：权限声明那一层在票 04 整块下线，
-     * 而"这个 provider 提供哪些工具"必须留着一个能问的地方——没有它，画像对每个名字都答不出。
+     * <p>判据是「装上的回调里有它」，不是权限声明。画像要靠这个问答出每个名字，缺了它就答不出。
      */
     public synchronized boolean knowsTool(String toolName) {
         for (Server server : servers) {

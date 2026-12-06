@@ -139,8 +139,8 @@ public record SandboxProperties(Mode mode,
     /**
      * 这一段配置能不能真的生效。启动期调一次，不通过就别起来。
      *
-     * <p>两条都按"配了却做不到 → 起不来"处理：{@code backend=ssh} 没有实现，{@code mode=non-main}
-     * 还没有接上"这一段算不算主对话"。把它们当默认值忽略掉，正是这批票一直在删的那种失效。
+     * <p>{@code backend=ssh} 没有实现，{@code mode=non-main} 还没接上「这一段算不算主对话」。把它们当默认
+     * 值忽略掉，就是让配置看起来生效、实际没做到。
      *
      * @throws SandboxUnavailableException 配了做不到的组合
      */

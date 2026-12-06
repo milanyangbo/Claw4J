@@ -36,9 +36,8 @@ import java.util.Objects;
 public final class McpToolCallback implements ToolCallback {
 
     /**
-     * 参数解析用 MCP 自己那一套 JSON 栈（{@code McpJsonMapper}），不再引一份 Jackson：
-     * 参数从 MCP 链路进来，用它的栈解析，两边对同一段文本的看法才一致。Jackson 2 与 3 共存时，
-     * 最容易出的就是同一段 JSON 被两套类型系统各读一遍。
+     * 参数用 MCP 自己的 {@code McpJsonMapper} 解析，不另引一份 Jackson：参数从 MCP 链路进来，用它的栈读，
+     * 两边对同一段文本的看法才一致。
      */
     private static final TypeRef<Map<String, Object>> ARGUMENTS = new TypeRef<>() {
     };

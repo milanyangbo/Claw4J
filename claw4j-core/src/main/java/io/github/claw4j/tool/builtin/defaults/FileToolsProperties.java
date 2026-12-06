@@ -27,8 +27,8 @@ public record FileToolsProperties(Path directory, boolean writeEnabled) {
     /**
      * 边界目录的绝对路径。
      *
-     * <p>不在这里校验存在性：目录不存在时工具会照常启动，只是每次读都报"文件不存在"。
-     * 那不是配置错误该有的样子，但把校验放在这块配置上会让「只想用 WebFetch」的部署也起不来。
+     * <p>不在这里校验存在性：目录不存在时工具照常启动，每次读报「文件不存在」。把校验放在这块配置上，
+     * 会让「只想用 WebFetch」的部署也起不来。
      *
      * @return 规范化后的绝对路径
      */

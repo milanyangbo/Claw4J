@@ -23,9 +23,9 @@ import java.util.List;
 public class McpToolAutoConfiguration {
 
     /**
-     * 每个端点一条连接。连接在构造期内试一次：连不上不再让应用起不来（票 03）——
-     * 记 DOWN、后台按 30 秒起翻倍退避重试，工具在该 server 恢复之后的下一次解析里出现；
-     * 配置错误（点名了没导出的工具、重名）照样启动失败，见 {@link McpToolProvider} 的类注释。
+     * 每个端点一条连接。连接在构造期内试一次，连不上记 DOWN、后台按 30 秒起翻倍退避重试，工具在该
+     * server 恢复之后的下一次解析里出现；点名了没导出的工具、重名的，启动失败（见 {@link McpToolProvider}
+     * 的类注释）。
      */
     @Bean
     @ConditionalOnBean(McpServerEndpoint.class)

@@ -48,9 +48,8 @@ public final class ToolGroups {
     /**
      * 静态组的成员。
      *
-     * <p>名字用字面量而不是引用工具类上的常量：这些字符串是**清单里的名字**，配置里、日志里、审计里都是它；
-     * 绑到 {@code @Tool(name = …)} 上会让"改一个名字"变成跨包改两处，漏改一处的后果只是启动日志里
-     * 一句"清单里没有这个名字"。漂移由 {@code ToolProfile#select} 兜。
+     * <p>用字面量而不是引用工具类上的常量：这些字符串是清单里的名字，配置、日志、审计里都是它。绑到
+     * {@code @Tool(name = …)} 上会让改一个名字变成跨包改两处。漂移由 {@code ToolProfile#select} 兜。
      */
     private static final Map<String, List<String>> STATIC = Map.of(
             FS, List.of("Read", "Grep", "Glob", "Write", "Edit"),

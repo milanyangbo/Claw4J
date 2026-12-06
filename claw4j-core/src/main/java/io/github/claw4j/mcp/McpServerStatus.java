@@ -3,9 +3,8 @@ package io.github.claw4j.mcp;
 /**
  * 一个 MCP server 在这一刻的状态。
  *
- * <p>三档而不是两档：{@link #MISCONFIGURED} 与 {@link #DOWN} 的处理完全不同——
- * 前者重试一万次也不会变（yml 写错了），所以停手并报 ERROR；后者等一会儿会好，按退避继续试。
- * 把两者合成一个"不可用"，运维就只能从日志措辞里猜该不该改配置。
+ * <p>三档：{@link #MISCONFIGURED} 重试一万次也不会变（yml 写错了），停手并报 ERROR；{@link #DOWN}
+ * 等一会儿会好，按退避继续试。合成一个「不可用」，运维只能从日志措辞里猜该不该改配置。
  */
 public enum McpServerStatus {
 

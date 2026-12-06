@@ -276,10 +276,6 @@ public class ChatClientAgentPort implements AgentPort, TaskLauncher {
         }
 
         /**
-         * @param value 工具清单，可以为 null（按"只有全局层"解析）
-         * @return this
-         */
-        /**
          * @param value 观测注册表，可以为 null（按 {@link ObservationRegistry#NOOP} 处理）
          * @return this
          */

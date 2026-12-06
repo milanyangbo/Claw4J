@@ -23,9 +23,8 @@ public final class SessionKeyFormat {
     /**
      * 会话键的用户命名空间前缀：{@code claw4j:user:<owner>:<peer>}。
      *
-     * <p>与 {@link #CRON_PREFIX} 同一个理由（ADR-0057）：认键形的读者不止会话那一层。HTTP 通道
-     * 要从会话 id 里把"这段话该发到哪"还原出来给页面用，它不认识 agent 模块的 {@code SessionKeys}。
-     * 两边引用同一份字面量，改前缀时不会出现"页面照旧发到旧形状的键上、聊出一段新会话"。
+     * <p>认键形的读者不止会话那一层：HTTP 通道要从会话 id 里把「这段话该发到哪」还原出来，它不认识
+     * agent 模块的 {@code SessionKeys}。两边引同一份字面量，改前缀时不会出现「页面照旧发到旧形状的键上」。
      */
     public static final String USER_PREFIX = "claw4j:user:";
 

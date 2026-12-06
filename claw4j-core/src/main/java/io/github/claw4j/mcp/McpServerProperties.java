@@ -105,12 +105,10 @@ public class McpServerProperties {
     }
 
     /**
-     * 支持的传输。<b>这是一个封闭集合，不是插件点</b>：加一种传输＝在
-     * {@link McpEndpoints} 与 {@code http} 包里加一个实现，不是加一段配置。
+     * 支持的传输。封闭集合：加一种传输要在 {@link McpEndpoints} 与 {@code http} 包里加实现，不是加配置。
      *
-     * <p>{@code SSE} 是 MCP 早期那版 HTTP 传输（长连接推、另一个端点发），
-     * 2025 版协议用 {@code HTTP}（Streamable HTTP）取代了它。留着 {@code SSE} 是因为
-     * 现网的第三方 server 还有不少只给 {@code /sse}，接得上比"协议先进"更实用。
+     * <p>{@code SSE} 是早期那版的 HTTP 传输，2025 版协议用 {@code HTTP}（Streamable HTTP）取代了它。
+     * 现网仍有不少第三方 server 只给 {@code /sse}，所以两个都留。
      */
     public enum Transport {
         STDIO,

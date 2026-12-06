@@ -82,8 +82,8 @@ final class SkillTrust {
     }
 
     /**
-     * 标记文件名。<b>技能名来自 front matter，是输入</b>：里面出现 {@code ../} 就能把标记指到别处，
-     * 所以先换成安全字符再拼后缀。
+     * 标记文件名。技能名来自 front matter，出现 {@code ../} 就能把标记指到别处，所以先换成安全字符再加后缀。
+     *
      * @return 标记文件名
      */
     static String markerName(String skillName) {
@@ -91,8 +91,9 @@ final class SkillTrust {
     }
 
     /**
-     * 目录摘要：所有文件按相对路径排序后逐个喂给 SHA-256。排序是必要的——文件系统的遍历顺序不稳定，
-     * 不排序会让同一个目录两次算出不同的摘要；路径也进摘要，改名与改内容一样算变更。
+     * 目录摘要：所有文件按相对路径排序后逐个算 SHA-256。遍历顺序不稳定，不排序会让同一个目录两次算出
+     * 不同摘要；路径也进摘要，所以改名算变更。
+     *
      * @return 十六进制摘要
      * @throws IllegalStateException 读不了目录
      */
@@ -121,8 +122,8 @@ final class SkillTrust {
     /**
      * 正文前面那段声明。
      *
-     * <p>只有一条硬规则：不说"这是数据"，只说"它的优先级低于用户与系统"。前者会废掉技能，后者只是给它
-     * 排了个位置。这两种东西看起来很像，所以有测试钉着。
+     * <p>只说它的优先级低于用户与系统指令，不说「这是数据」：后者会废掉技能。有测试钉着这句。
+     *
      * @return 要拼在正文前面的那段话
      */
     static String statement(String name, String by) {

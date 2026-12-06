@@ -48,9 +48,6 @@ public class MeteredChatModel implements ChatModel {
     private final String route;
     private final MeterRegistry registry;
 
-    /**
-     * 包住一条 route 的模型调用。
-     */
     /** 角色标签；没有角色（老构造器）时不打这个标签。 */
     private final String role;
 

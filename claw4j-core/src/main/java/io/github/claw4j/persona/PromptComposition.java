@@ -185,7 +185,7 @@ public final class PromptComposition {
     /**
      * 把时间写成 {@code 2026-11-09（星期一，Asia/Shanghai）}。
      *
-     * <p>单独拿出来是为了用例能直接钉格式。
+     * <p>单独拿出来，用例能直接钉格式。
      *
      * @param now 要格式化的时间
      * @return 带星期与时区的时间串

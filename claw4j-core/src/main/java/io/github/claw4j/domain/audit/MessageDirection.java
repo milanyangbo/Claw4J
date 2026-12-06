@@ -1,10 +1,9 @@
 package io.github.claw4j.domain.audit;
 
 /**
- * 一条消息往哪个方向走（ADR-0037 票 04）。
+ * 一条消息往哪个方向走。
  *
- * <p>照 OpenClaw 的 {@code AuditMessageDirection}（{@code src/audit/audit-event-types.ts:16}）。
- * 两个值就够：进来的与出去的。中间那条"转给子代理"不是第三个方向，它是入站处理的一个结果。
+ * <p>两个值就够：进来的与出去的。中间那条「转给子代理」不是第三个方向，它是入站处理的一个结果。
  */
 public enum MessageDirection {
 

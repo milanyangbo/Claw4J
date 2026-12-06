@@ -51,8 +51,8 @@ public interface SecretResolver {
     /**
      * 句柄名 → 环境变量名：转大写，{@code .} 与 {@code -} 换成 {@code _}。
      *
-     * <p>写成静态方法而不是各自约一遍：这条规则被报错消息、文档与测试同时引用，两处各写一份必然
-     * 改一处漏一处。
+     * <p>报错消息、文档与测试都引这条规则，两处各写一份必然改一处漏一处。
+     *
      * @return 对应的环境变量名
      */
     static String environmentName(String name) {

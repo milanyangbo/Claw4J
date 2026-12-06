@@ -298,14 +298,6 @@ public record ObservabilityProperties(Boolean enabled,
     }
 
     /**
-     * 一个模型的单价，单位 {@code $/1M tokens}（与各家定价页一致）。
-     *
-     * <p>不设默认价：不同供应商、不同时间的价都不一样，写死一个会被当成真的。部署方按自己的合同填。
-     *
-     * @param input  输入（prompt）每百万 token 的价格
-     * @param output 输出（completion）每百万 token 的价格
-     */
-    /**
      * 一个模型的三档单价（{@code $/1M tokens}）：未命中、输出、命中缓存。
      *
      * <p>{@code cacheRead} 可以为空——那时命中部分按 {@code input} 算，也就是「不分档」，

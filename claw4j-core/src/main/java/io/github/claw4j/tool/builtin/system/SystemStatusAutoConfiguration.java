@@ -37,8 +37,7 @@ public class SystemStatusAutoConfiguration {
     /**
      * 画像：全部（{@link ToolTier#all()}）。
      *
-     * <p>的是本进程自己的指标，不碰业务数据、不出网、没有副作用，
-     * 所以任何一个画像都该有它—— "这个服务现在什么样"是连只做聊天的部署也会被问到的问题。
+     * <p>读数来自本进程自己的指标，不碰业务数据、不出网、没有副作用，所以任何一个画像都该有它。
      */
     @Bean
     public ToolTierRegistry systemStatusTierRegistry() {

@@ -22,8 +22,8 @@ public interface ExecApprovalPort {
     /**
      * 这条命令是不是已经被 {@code allow-always} 放行过。
      *
-     * <p>按段查：复合命令要每一段都有条目才算批过。少一段就回落到"要问"——这正是
-     * "批一次 {@code rg}，不等于批了 {@code rg && curl}"的落法。
+     * <p>按段查：复合命令要每一段都有条目才算批过，少一段回落到「要问」。
+     *
      * @return 每一段都有条目时为 {@code true}
      */
     boolean alreadyApproved(List<String> segments);

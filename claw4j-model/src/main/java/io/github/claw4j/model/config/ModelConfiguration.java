@@ -100,10 +100,6 @@ public class ModelConfiguration {
     }
 
     /**
-     * 目录：每一行的元数据摊平成 {@code provider/model → 行}，主模型那一行也从这里定。
-     * @return 目录
-     */
-    /**
      * 重试预算：一个 bean，两家供应商都从它取模板。
      *
      * @return 默认那一组数（限流 16 次总尝试、其它瞬时 8 次 / 90s、1s 起 ×2）
@@ -143,6 +139,11 @@ public class ModelConfiguration {
         return new io.github.claw4j.model.routing.RouteGate();
     }
 
+    /**
+     * 目录：每一行的元数据摊平成 {@code provider/model → 行}，主模型那一行也从这里定。
+     *
+     * @return 目录
+     */
     @Bean
     public io.github.claw4j.model.catalog.ModelCatalog modelCatalog(ModelProperties properties) {
         return io.github.claw4j.model.catalog.ModelCatalog.of(properties);

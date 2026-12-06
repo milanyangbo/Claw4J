@@ -74,9 +74,8 @@ public final class ExternalContent {
         /**
          * 第三方 MCP server 返回的内容。
          *
-         * <p>它与 {@code Read} / {@code Bash} 不是一类：那些读的是自己的工作区，MCP 接的是别人的服务，
-         * 正文不在控制之内。所以这里包边界，与 {@code WebFetch} 同级（ADR-0069 推翻了 ADR-0049 里
-         * "MCP 不包装"那一半）。
+         * <p>与 {@code Read} / {@code Bash} 不是一类：那些读的是自己的工作区，MCP 接的是别人的服务，正文不在控制之内。
+         * 所以这里包边界，与 {@code WebFetch} 同级。
          */
         MCP("MCP");
 
@@ -328,9 +327,9 @@ public final class ExternalContent {
     /**
      * 这段文本里有没有我们包的边界。
      *
-     * <p>只有一个调用方：{@code UntrustedToolCallback.Sanitizing}——它见到已包的内容就原样放行，
-     * 否则会把人家自己的边界当伪造标记清掉。<b>它不是一个信任判据</b>：形状可以由内容伪造，
-     * 所以别拿它决定"这段能不能信"（见票 06 的缺口）。
+     * <p>单给 {@code UntrustedToolCallback.Sanitizing} 用：它见到已包的内容就原样放行，否则会把人家自己的
+     * 边界当伪造标记清掉。它不是一个信任判据——形状可以由内容伪造。
+     *
      * @return 有就是 true
      */
     public static boolean isWrapped(String content) {

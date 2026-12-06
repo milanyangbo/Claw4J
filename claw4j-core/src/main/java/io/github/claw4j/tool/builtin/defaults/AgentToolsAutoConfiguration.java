@@ -83,12 +83,11 @@ public class AgentToolsAutoConfiguration {
     public static final String SEARCH_TOOL_NAME = "WebSearch";
 
     /**
-     * 文件/搜索工具看到的那份工作区。
+     * 文件 / 搜索工具看到的那份工作区。
      *
-     * <p>的原话是 {@code file/search tools operate host-side through the mount}：文件工具不进容器，
-     * 它读宿主目录，而那个目录正是挂进容器工作目录的同一份文件。把 {@code DockerCliExecBackend#workspa
-     * ce()} 交给它们，两边的根才是同一个——不接的时候 {@code Glob} 打出来的绝对路径与 {@code Bash} 要
-     * 的容器路径之间差着一段前缀，模型只能靠猜。
+     * <p>文件工具不进容器，它读宿主目录，而那个目录就是挂进容器工作目录的同一份文件。把
+     * {@link DockerCliExecBackend#workspace()} 交给它们，两边的根才是同一个：不接的时候 {@code Glob}
+     * 打出来的绝对路径与 {@code Bash} 要的容器路径差一段前缀，模型只能靠猜。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -118,8 +117,8 @@ public class AgentToolsAutoConfiguration {
     /**
      * 按正则搜文件内容。
      *
-     * <p>作目录与允许目录都给同一个根：前者让模型可以写相对路径，
-     * 后者负责把 {@code ..} 与软链接跳出去的路径拒掉。
+     * <p>工作目录与允许目录都给同一个根：前者让模型可以写相对路径，后者把 {@code ..} 与软链接跳出去的
+     * 路径拒掉。
      */
     @Bean
     @ConditionalOnMissingBean
@@ -169,8 +168,7 @@ public class AgentToolsAutoConfiguration {
     /**
      * 计划工具。
      *
-     * <p>挂开关：库的默认 {@code TodoEventHandler} 只打一行 debug，不落盘、不出网、
-     * 不共享状态 （每次调用都是"模型把整份计划交上来"，工具自己不记）。没有可收紧的东西。
+     * <p>不挂开关：库的默认 {@code TodoEventHandler} 只打一行 debug，不落盘、不出网、不共享状态。
      */
     @Bean
     public ToolCallbackProvider todoWriteTools() {
@@ -198,10 +196,8 @@ public class AgentToolsAutoConfiguration {
     /**
      * 画像：文件与联网只有 {@code coding}，计划与检索这类地基是全部画像。
      *
-     * <p>件与联网<b>只进 {@code coding}</b>（含 {@code full} 不筛）：
-     * {@code messaging} 的承诺是 "能问能查、碰不到机器"，而读服务器磁盘、
-     * 往互联网 GET 一个 URL 都是碰机器。放错画像的表现是 "只想让它答消息的部署"忽然能读到部署目录里的
-     * {@code .env}——这是这套划分里最贵的一条。
+     * <p>{@code messaging} 的承诺是「能问能查、碰不到机器」，而读服务器磁盘、往互联网 GET 一个 URL 都是
+     * 碰机器。放错画像的表现是「只想让它答消息的部署」忽然能读到部署目录里的 {@code .env}。
      */
     @Bean
     public ToolTierRegistry agentToolsTierRegistry(FileToolsProperties files, WebToolsProperties web) {
@@ -235,9 +231,9 @@ public class AgentToolsAutoConfiguration {
     /**
      * 有没有搜索凭据。
      *
-     * <p>不用 {@code @ConditionalOnProperty}：那个注解把"键存在且不等于 false"当满足条件，而
-     * {@code ${BRAVE_API_KEY:}} 展开成空串仍然"存在"，于是在没配 key 的部署里会走到
-     * {@code builder("")} 的断言上，启动直接失败。
+     * <p>不用 {@code @ConditionalOnProperty}：那个注解把「键存在且不等于 false」当满足条件，而
+     * {@code ${BRAVE_API_KEY:}} 展开成空串仍然「存在」，于是在没配 key 的部署里会走到 {@code builder("")}
+     * 的断言上，启动直接失败。
      */
     static final class SearchKeyPresent implements Condition {
 
