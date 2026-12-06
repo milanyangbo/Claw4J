@@ -85,7 +85,20 @@ Java `@Tool`、MCP server（stdio 或 HTTP）、Skill、子 Agent——对模型
 
 一轮是一棵 span 树：`http post /api/chat` → `spring_ai chat_client` → 每个 advisor 一条 → 每调一次模型一组 `chat <模型>` → 每次工具一条 `execute_tool <工具>`。纯问答 13 条，带工具 25–32 条，判据是"那串 advisor 都在、模型与工具在对应位置"。
 
-trace 与日志走 OTLP 的 HTTP 口（4318）。trace 里那份提示词只有头尾、中间省略；要看全文去提示词存档。指标不走 OTLP，走 `/actuator/prometheus`（9090，只绑本机）——"链路能看到、指标看不到"多半是查错了端口。
+trace 与日志走 OTLP 的 HTTP 口（4318）。trace 里那份提示词只有头尾、中间省略；要看全文去提示词存档。指标不走 OTLP，走 `/actuator/prometheus`（9090）——"链路能看到、指标看不到"多半是查错了端口。
+
+起来之后看这几个地址：
+
+| 地址 | 是什么 | 什么时候打开 |
+| --- | --- | --- |
+| `http://localhost:16686` | jaeger 界面（compose 里的 `claw4j-jaeger`，all-in-one） | 把日志里那个 `traceId` 粘进搜索框，看这一轮的 span 树 |
+| `http://localhost:4318` | OTLP 的 HTTP 入口，应用往这儿发，不是给人看的 | 只有换成真 collector 时才要改 |
+| `http://localhost:9090/actuator/health` | 健康检查 | 探活 |
+| `http://localhost:9090/actuator/prometheus` | 指标，Prometheus 抓这个口 | 接 Prometheus / Grafana |
+| `http://localhost:9090/actuator/metrics` | 指标清单，不带时间序列 | 不确定指标叫什么名字时，先在这儿找 |
+| `http://localhost:3000` | Langfuse（自托管，或 `npx -y langfuse-lite serve`） | 看模型视角的提示词与回答对照 |
+
+9090 那三个只绑 `127.0.0.1`，同一台机器以外打不开；16686 和 4318 是 compose 映射出来的，默认对所有网卡开放。
 
 **启动后一直刷导出失败，八成是 Langfuse。** 两个远端出口默认都开着：通用 OTLP 指 `localhost:4318`（compose 里的 jaeger，带 `local` profile 会一起拉起，通常起得来），Langfuse 指 `localhost:3000`。只要 `.env` 里填了 `LANGFUSE_PUBLIC_KEY` 与 `LANGFUSE_SECRET_KEY`，这条出口就会建——而很少有人本地跑着 Langfuse，于是每导一批就少一个连接，日志一路刷。请求不受影响，只是吵。
 
