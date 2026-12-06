@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -174,7 +175,10 @@ public class HttpChatController {
      *
      * <p>它是 HTTP 这一侧的"提问面板"：{@code /ask} 那一轮正挂在模型调用里等答案，客户端在另一个
      * 连接上问「有没有要我问的」，拿到之后再 {@code POST /answer}。
-     * @return 正在等的问题；一条都没有时是空表
+     *
+     * <p>带上的 {@code deadline} 是给人看的：没人处理时那一轮不会永远挂着（默认 900 秒后按「没人答」
+     * 往下走），所以面板上得写出还剩多久——不然人走开一会儿回来，会以为点一下就还能答。
+     * @return 正在等的问题与它的截止时刻；一条都没有时是空表加 null
      */
     @GetMapping(path = "/questions", produces = MediaType.APPLICATION_JSON_VALUE)
     public PendingQuestionsResponse pendingQuestions(
@@ -187,7 +191,8 @@ public class HttpChatController {
                 .map(question -> new PendingQuestion(question.header(), question.text(),
                         question.options(), question.multiSelect()))
                 .toList();
-        return new PendingQuestionsResponse(pending);
+        Instant deadline = gate().deadline(CHANNEL, chatRef).orElse(null);
+        return new PendingQuestionsResponse(pending, deadline);
     }
 
     /**
@@ -378,8 +383,10 @@ public class HttpChatController {
      * 待答问题清单。
      *
      * @param questions 正在等的问题，可能为空
+     * @param deadline 最晚等到什么时候；没有人在等时为 null。客户端按它倒计时，
+     *                 刷新回来也能算出已经等过去多久
      */
-    public record PendingQuestionsResponse(List<PendingQuestion> questions) {
+    public record PendingQuestionsResponse(List<PendingQuestion> questions, Instant deadline) {
     }
 
     /**

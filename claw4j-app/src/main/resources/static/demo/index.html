@@ -132,6 +132,11 @@
   #ask .q .h, #approve .q .h { font-weight: 600; }
   #approve .q .h { color: var(--warn); }
   #ask .q .t, #approve .q .t { color: var(--muted); margin: 2px 0 6px; word-break: break-all; }
+  /* 卡片上的剩余时间：它回答"我还能不能点"。只写一句"等你批"，人走开十分钟回来
+     会以为还能批，点下去才从 409 知道过期了 */
+  .left { color: var(--muted); font-size: 12px; margin: 2px 0 6px;
+          font-variant-numeric: tabular-nums; }
+  .left.hot { color: var(--warn); }
   #ask .opts, #approve .opts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
   #ask .opts button { font-size: 13px; padding: 4px 10px; }
   #ask .opts button.sel { border-color: var(--accent); color: var(--accent); }
@@ -233,6 +238,15 @@ function setStatus(kind, text, since) {
 function seconds(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
   return s < 60 ? s + ' 秒' : Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒';
+}
+
+// 卡片全收起来之后，状态条不能还写着"等你批"：屏幕上已经没有那张卡了，
+// 人看到这四个字只会以为页面坏了。只在真的还在跑的时候改回去。
+function clearWaitingStatus() {
+  const phase = $('phase').textContent;
+  if (state.running && (phase === '等你批' || phase === '等你答')) {
+    setStatus('running', '继续跑', state.runStart || Date.now());
+  }
 }
 
 function clock(at) {
@@ -465,6 +479,91 @@ function addElapsed(took, retryText) {
   afterAppend(was);
 }
 
+// 一句留在对话区的灰字：卡片自己收起来之后，人得知道刚才发生了什么。
+// 它不进历史（刷新就没了），因为它是"此刻发生的事"，不是那一轮的记录。
+function addHint(text) {
+  const was = sticky();
+  $('log').appendChild(el('div', 'elapsed', text));
+  afterAppend(was);
+}
+
+// ---------------------------------------------------------------- 等待期限
+
+// 卡片都有期限：问题默认 900 秒、审批 10 分钟。人走开一会儿回来，页面上什么都没变——
+// 他要等到点一下才从 409 知道已经过期，那是"点了没反应"里最容易被当成 bug 的一种。
+// 所以卡片上写出还剩多久，到点自己收起来，并说明后端会怎么处置这一轮。
+// 一个 ticker 服务所有卡片：每张卡各开一个 interval，待批一多就会堆出几十个。
+const ticker = { id: 0 };
+
+function startTicker() {
+  if (!ticker.id) {
+    ticker.id = setInterval(tickCards, 1000);
+  }
+  tickCards();
+}
+
+function tickCards() {
+  const nodes = document.querySelectorAll('.left[data-ends]');
+  if (!nodes.length) {
+    clearInterval(ticker.id);
+    ticker.id = 0;
+    return;
+  }
+  const now = Date.now();
+  nodes.forEach((node) => {
+    const left = Number(node.dataset.ends) - now;
+    if (left > 0) {
+      node.textContent = (node.dataset.label || '还剩 ') + seconds(left);
+      node.classList.toggle('hot', left < 60000);
+      return;
+    }
+    node.textContent = node.dataset.overdue || '已经超时';
+    node.classList.remove('hot');
+    if (!node.dataset.fired) {
+      // 一批卡片可能同时到点：打上标记，到点动作只跑一次
+      node.dataset.fired = '1';
+      if (node.dataset.onend === 'question') {
+        questionExpired();
+      } else {
+        approvalsExpired();
+      }
+    }
+  });
+}
+
+// 同一条只提示一次：SSE 重连时后端可能把"还在等"的状态再推一遍，
+// 不挡的话同一件事会在对话区喊七八遍，看起来像出了七次事。
+const announced = new Set();
+
+function firstTime(kind, id) {
+  const sig = kind + ':' + (id || '');
+  if (announced.has(sig)) return false;
+  announced.add(sig);
+  return true;
+}
+
+// 超时不是失败：那一轮按「没人答」继续往下走（AskProperties 的语义）。
+// 卡片收起来的同时要留一句话，否则人只会看到"题目消失了"。
+function questionExpired() {
+  const box = $('ask');
+  if (!box.classList.contains('on')) return;
+  const left = box.querySelector('.left[data-ends]');
+  const sig = left ? left.dataset.sig : '';
+  closeAsk();
+  if (!firstTime('q', sig)) return;
+  addHint('这道题等到期限也没人答，这一轮按「没人答」继续往下走了。');
+  if (state.running) setStatus('running', '继续跑', state.runStart || Date.now());
+}
+
+function approvalsExpired() {
+  const lefts = document.querySelectorAll('#approve .left[data-ends]');
+  const ids = Array.from(lefts).map((n) => n.dataset.sig).filter(Boolean);
+  openApprovals();      // 过期行不再算"待批"，重拉一次它自然就收了
+  if (!ids.some((id) => firstTime('a', id))) return;
+  addHint('审批超时，这一条按拒绝处理，那一轮不会停在这儿等你。');
+  if (state.running) setStatus('running', '继续跑', state.runStart || Date.now());
+}
+
 // ---------------------------------------------------------------- 提问卡
 
 // 有题了由服务端推 question.pending，这时才拉一次名单；不再定时轮询
@@ -475,10 +574,19 @@ function markSelected(group, picked) {
   group.querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b === picked));
 }
 
-function renderAsk(list) {
+function renderAsk(list, deadline) {
   const box = $('ask');
   box.innerHTML = '';
   const card = el('div', 'card');
+  if (deadline) {
+    const left = el('div', 'left');
+    left.dataset.ends = String(Date.parse(deadline));
+    left.dataset.onend = 'question';
+    left.dataset.label = '还剩 ';
+    left.dataset.overdue = '已经超时：这一轮按「没人答」继续';
+    left.dataset.sig = ask.key;
+    card.appendChild(left);
+  }
   ask.areas = list.map((q, i) => {
     const item = el('div', 'q');
     item.appendChild(el('div', 'h', (q.header || '问题') + (list.length > 1 ? `（${i + 1}/${list.length}）` : '')));
@@ -508,6 +616,8 @@ function renderAsk(list) {
   card.appendChild(bar);
   box.appendChild(card);
   box.classList.add('on');
+  // 进文档之后才能查到那张卡：先 tick 会拿到空表，倒计时就永远不显示
+  if (deadline) startTicker();
 }
 
 function closeAsk() {
@@ -516,6 +626,7 @@ function closeAsk() {
   box.innerHTML = '';
   ask.key = '';
   ask.areas = [];
+  clearWaitingStatus();
 }
 
 function askError(text) {
@@ -547,12 +658,15 @@ async function checkQuestions() {
   try {
     const res = await fetch('/api/chat/questions', { headers: headers() });
     if (res.ok) {
-      const list = (await res.json()).questions || [];
+      const body = await res.json();
+      const list = body.questions || [];
+      const deadline = body.deadline || null;
       if (!list.length) {
         if (ask.key) closeAsk();
       } else {
-        const key = JSON.stringify(list);
-        if (key !== ask.key) { ask.key = key; renderAsk(list); }
+        // deadline 也算进 key：行比事件晚写，第一次拉可能还没有截止时刻
+        const key = JSON.stringify(list) + '|' + (deadline || '');
+        if (key !== ask.key) { ask.key = key; renderAsk(list, deadline); }
       }
     }
   } catch (ignored) {
@@ -583,12 +697,22 @@ function renderApprovals(list) {
   const box = $('approve');
   box.innerHTML = '';
   approve.count = list.length;
-  if (!list.length) { box.classList.remove('on'); return; }
+  if (!list.length) { box.classList.remove('on'); clearWaitingStatus(); return; }
   const card = el('div', 'card');
   list.forEach((view) => {
     const item = el('div', 'q');
     item.appendChild(el('div', 'h', (view.toolName || '工具') + (view.expired ? ' · 已过期' : ' · 等你批')));
     item.appendChild(el('div', 't', (view.argsSummary || '') + (view.owner ? '　发起人 ' + view.owner : '')));
+    if (view.expiresAt && !view.expired) {
+      const left = el('div', 'left');
+      left.dataset.ends = String(Date.parse(view.expiresAt));
+      left.dataset.onend = 'approval';
+      left.dataset.label = '还剩 ';
+      left.dataset.overdue = '已经过期，按拒绝处理';
+      left.dataset.sig = view.id;
+      item.appendChild(left);
+      startTicker();
+    }
 
     const who = document.createElement('input');
     who.type = 'text';
@@ -615,6 +739,11 @@ function renderApprovals(list) {
     opts.appendChild(no);
 
     item.appendChild(opts);
+    // 过期就把按钮关掉，别留一排"能点但点了 409"的按钮：那是在让人白点一次
+    if (view.expired) {
+      opts.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      item.appendChild(el('div', 'left', '已过期：这一条按拒绝处理'));
+    }
     item.appendChild(who);
     item.appendChild(why);
     item.appendChild(el('div', 'err', ''));
@@ -622,6 +751,8 @@ function renderApprovals(list) {
   });
   box.appendChild(card);
   box.classList.add('on');
+  // 同上：卡片进文档之后再开始倒计时
+  startTicker();
 }
 
 function closeApprove() {
@@ -776,9 +907,17 @@ function handle(event) {
       break;
     case 'approval.pending': {
       const box = toolsBox();
-      const row = el('div', 'row');
-      row.appendChild(el('span', 'name', event.text || '等你批'));
-      box.appendChild(row);
+      const name = event.text || '等你批';
+      // 重连会把"还在等"的状态再推一遍：同一行已经在就不再添一行，
+      // 否则看起来像同一个工具被调了好几次
+      const seen = Array.from(box.querySelectorAll('.row'))
+        .some((row) => row.dataset.pending === '1' && row.textContent === name);
+      if (!seen) {
+        const row = el('div', 'row');
+        row.dataset.pending = '1';
+        row.appendChild(el('span', 'name', name));
+        box.appendChild(row);
+      }
       setStatus('running', '等你批', state.runStart || Date.now());
       openApprovals();
       break;

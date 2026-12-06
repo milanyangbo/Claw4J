@@ -3,9 +3,11 @@ package io.github.claw4j.domain.question;
 import io.github.claw4j.domain.principal.Principal;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * 交互提问：模型在<b>同一轮里</b>问人一句，等人答，拿到答案再往下走（照 OpenClaw 的 {@code ask_user}）。
@@ -62,6 +64,20 @@ public interface QuestionGate {
      */
     default List<Ask> pending(String channel, String chatRef) {
         return List.of();
+    }
+
+    /**
+     * 这段对话里那条待答问题最晚等到什么时候。
+     *
+     * <p>客户端要拿它显示「还剩多久」。只靠「收到提问事件那一刻」起算是不够的：刷新页面、换一台
+     * 设备、或者从别的窗口切回来时，那一刻已经不存在了，按「刚问的」算会把已经等过去的时间抹掉
+     * ——而人正要看的恰恰是那部分。
+     *
+     * <p>默认空：没有提问设施、或者实现不记截止时刻时，调用方按「不确定」处理，不显示倒计时。
+     * @return 截止时刻；没有人在等时为空
+     */
+    default Optional<Instant> deadline(String channel, String chatRef) {
+        return Optional.empty();
     }
 
     /**

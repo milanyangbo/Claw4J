@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -81,7 +82,8 @@ public final class PendingQuestions implements QuestionGate {
             log.info("通道 {} 没有提问面，这个问题不等人：{}", ask.channel(), ask.chatRef());
             return Outcome.unsupported();
         }
-        Pending pending = new Pending(ask, ask.creator().userId());
+        Duration wait = ask.timeout() == null ? defaultTimeout : ask.timeout();
+        Pending pending = new Pending(ask, ask.creator().userId(), Instant.now().plus(wait));
         if (byChat.putIfAbsent(key(ask.channel(), ask.chatRef()), pending) != null) {
             count("busy", ask.channel());
             log.warn("这段对话已经有一个待答问题，这次不再开第二个：channel={} chat={}",
@@ -89,13 +91,12 @@ public final class PendingQuestions implements QuestionGate {
             return Outcome.noAnswer();
         }
         log.info("已登记一个待答问题：channel={} chat={} 问题 {} 个，最多等 {} 秒",
-                ask.channel(), ask.chatRef(), ask.questions().size(),
-                (ask.timeout() == null ? defaultTimeout : ask.timeout()).toSeconds());
+                ask.channel(), ask.chatRef(), ask.questions().size(), wait.toSeconds());
         try {
             if (delivery != null) {
                 announce(delivery, ask);
             }
-            Outcome outcome = await(pending, ask.timeout() == null ? defaultTimeout : ask.timeout());
+            Outcome outcome = await(pending, wait);
             count(outcome.status().name().toLowerCase(java.util.Locale.ROOT), ask.channel());
             return outcome;
         }
@@ -140,6 +141,18 @@ public final class PendingQuestions implements QuestionGate {
     public List<Ask> pending(String channel, String chatRef) {
         Pending pending = byChat.get(key(channel, chatRef));
         return pending == null ? List.of() : List.of(pending.ask);
+    }
+
+    /**
+     * 这条问题最晚等到什么时候。
+     *
+     * <p>它与 {@link #await} 用的是同一个等待时长：显示给客户的期限与真正放开的时刻必须是同一个数，
+     * 否则卡片上的倒计时走完、那一轮却还在等。
+     */
+    @Override
+    public Optional<Instant> deadline(String channel, String chatRef) {
+        Pending pending = byChat.get(key(channel, chatRef));
+        return pending == null ? Optional.empty() : Optional.of(pending.deadline);
     }
 
     /** 等人。超时与被中断都按"没人答"收场：那一轮该继续，不该一直挂着。 */
@@ -341,11 +354,15 @@ public final class PendingQuestions implements QuestionGate {
         /** 提问人的 {@code userId}：答复的必须是同一个人（OpenClaw 同一条）。 */
         private final String creator;
 
+        /** 最晚等到这一刻。到点按「没人答」收场，同时它是卡片上那个倒计时的来源。 */
+        private final Instant deadline;
+
         private final CompletableFuture<Outcome> outcome = new CompletableFuture<>();
 
-        private Pending(Ask ask, String creator) {
+        private Pending(Ask ask, String creator, Instant deadline) {
             this.ask = ask;
             this.creator = creator;
+            this.deadline = deadline;
         }
 
         private void settle(Outcome settled) {
