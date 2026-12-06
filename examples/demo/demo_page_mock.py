@@ -29,7 +29,9 @@ STATIC = os.path.join(REPO, "claw4j-app", "src", "main", "resources", "static")
 PORT = int(os.environ.get("PORT", "8099"))
 DELAY = int(os.environ.get("DELAY", "300"))     # 问题还剩多久
 PAST = os.environ.get("PAST") == "1"            # 把两个期限都设到过去
+FAIL = os.environ.get("FAIL", "")             # 5xx：接口回 503；drop：直接把连接掐掉
 CHAT = "web-1"
+SLOW = float(os.environ.get("SLOW", "0"))      # s1 的历史响应延迟，用来制造切会话竞态
 
 # 期限只算一次：真实后端在登记那一刻算好 deadline，之后每次读都一样。
 # 每次请求重算会让"同一道题"看起来是新的（前端按内容判重，期限变了就不算同一条）。
@@ -72,17 +74,27 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        if FAIL and path.startswith("/api"):
+            if FAIL == "drop":
+                self.close_connection = True
+                return
+            return self.json({"error": "down"}, 503)
         if path in ("/", "/demo", "/demo/"):
             return self.static("demo/index.html")
         if path.startswith("/demo/"):
             return self.static(path.lstrip("/"))
         if path == "/api/sessions":
-            return self.json({"sessions": [{"id": "s1", "chat": CHAT, "title": "押金口径",
-                                           "lastActivityAt": iso(-60)}], "nextCursor": None})
+            return self.json({"sessions": [
+                {"id": "s1", "chat": CHAT, "title": "押金口径", "lastActivityAt": iso(-60)},
+                {"id": "s2", "chat": "web-2", "title": "折扣口径", "lastActivityAt": iso(-120)}],
+                "nextCursor": None})
         if path == "/api/sessions/s1/messages":
+            time.sleep(SLOW)
             return self.json({"turns": [
-                {"role": "user", "text": "押金逾期怎么算？", "at": iso(-120)},
-                {"role": "assistant", "text": "按日万分之五，从到期次日算。", "at": iso(-110)}]})
+                {"role": "user", "text": "A 会话：押金逾期怎么算？", "at": iso(-120)}]})
+        if path == "/api/sessions/s2/messages":
+            return self.json({"turns": [
+                {"role": "user", "text": "B 会话：折扣怎么批？", "at": iso(-90)}]})
         if path == "/api/chat/questions":
             return self.json({"questions": [
                 {"header": "确认口径", "question": "按含税还是不含税算？",
@@ -121,9 +133,11 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         try:
-            send({"type": "run.snapshot", "text": "running", "at": iso(0)})
-            send({"type": "question.pending", "text": "确认口径"})
-            send({"type": "approval.pending", "text": "run_sql"})
+            # seq 与会话内事件一致：快照给的是"当前最大"，其余按 1、2 递增。
+            # 前端按 seq 挡重复，重连再推一遍时不会把同一件事画两遍。
+            send({"type": "run.snapshot", "text": "running", "at": iso(0), "seq": 3})
+            send({"type": "question.pending", "text": "确认口径", "seq": 1})
+            send({"type": "approval.pending", "text": "run_sql", "seq": 2})
             time.sleep(1)
         except Exception:
             pass          # 页面提前关掉是正常情况

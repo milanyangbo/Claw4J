@@ -63,6 +63,7 @@
   .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center;
                  height: 100%; color: var(--muted); gap: 6px; text-align: center; }
   .empty-state strong { color: var(--text); font-weight: 500; }
+  .empty-state button { margin-top: 6px; font-size: 13px; padding: 4px 14px; }
 
   .turn { margin: 16px 0; }
   .turn .who { color: var(--muted); font-size: 12px; margin-bottom: 4px; display: flex; gap: 8px; }
@@ -203,6 +204,7 @@ const state = {
   myRun: false,        // 这一轮是本页发起的
   foreign: false,      // 这一轮是别处发起的：不画过程块，结束时整段重拉
   lastUserText: '',
+  lastSeq: 0,          // 会话内已处理到的最大 seq：重连后收到的旧事件按它挡掉
 };
 
 // ---------------------------------------------------------------- 基础设施
@@ -214,6 +216,53 @@ function headers() {
     head['X-Claw4j-Chat-Id'] = state.chat;
   }
   return head;
+}
+
+// 请求统一入口。两件事：给每个请求一个上限（卡住的请求比失败的请求难查得多），
+// 以及把「连不上」与「后端回了错码」分开——这两件事该给人看的话不一样。
+const REQUEST_TIMEOUT = 15000;
+
+async function api(path, options = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeout || REQUEST_TIMEOUT);
+  try {
+    return await fetch(path, {
+      method: options.method || 'GET',
+      headers: options.headers || headers(),
+      body: options.body,
+      signal: controller.signal,
+    });
+  } catch (error) {
+    // AbortError 是我们自己掐的（超时）；其余一律按「没连上」：DNS、连接被拒、被中间层掐断
+    const trouble = new Error(error.name === 'AbortError' ? '请求超时' : '连不上后端');
+    trouble.offline = true;
+    throw trouble;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// 连不上时页面要说人话：不白屏、也不刷一屏报错——「哪一块读不到，点这儿再试一次」。
+function showOffline(title, hint) {
+  const log = $('log');
+  log.innerHTML = '';
+  const box = el('div', 'empty-state');
+  box.appendChild(el('strong', '', title));
+  if (hint) box.appendChild(el('span', '', hint));
+  const again = el('button', 'primary', '重试');
+  again.onclick = () => { box.remove(); boot(); };
+  box.appendChild(again);
+  log.appendChild(box);
+}
+
+function sessionsOffline(message) {
+  const box = $('sessions');
+  box.innerHTML = '';
+  box.appendChild(el('div', 'sess empty', message));
+  const again = el('button', 'ghost', '重试');
+  again.onclick = () => { loadSessions(); };
+  box.appendChild(again);
+  $('more').hidden = true;
 }
 
 function setStatus(kind, text, since) {
@@ -637,9 +686,15 @@ function askError(text) {
 async function submitAnswers() {
   const lines = ask.areas.map((a) => a.value.trim());
   if (lines.some((l) => !l)) { askError('每题都要填一句，按题目顺序逐条回。'); return; }
-  const res = await fetch('/api/chat/answer', {
-    method: 'POST', headers: headers(), body: JSON.stringify({ text: lines.join('\n') }),
-  });
+  let res;
+  try {
+    res = await api('/api/chat/answer', {
+      method: 'POST', body: JSON.stringify({ text: lines.join('\n') }),
+    });
+  } catch (error) {
+    askError('提交失败：' + error.message);
+    return;
+  }
   if (res.status === 204) {
     addTurn('user', lines.join('\n'), Date.now());
     closeAsk();
@@ -654,9 +709,14 @@ async function submitAnswers() {
   askError('提交失败：HTTP ' + res.status);
 }
 
+// 票号：这个请求回来时如果已经换了会话或换了人，它拿到的就是别人的题，不能画。
+let questionsTicket = 0;
+
 async function checkQuestions() {
+  const mine = ++questionsTicket;
   try {
-    const res = await fetch('/api/chat/questions', { headers: headers() });
+    const res = await api('/api/chat/questions');
+    if (mine !== questionsTicket) return;
     if (res.ok) {
       const body = await res.json();
       const list = body.questions || [];
@@ -681,13 +741,24 @@ async function checkQuestions() {
 // 得在页面上看得见，所以它不默认成当前用户。
 const approve = { count: 0 };
 
-async function openApprovals(attempt = 0) {
-  const res = await fetch('/api/approvals?chat=' + encodeURIComponent(state.chat), { headers: headers() });
+// 票号同 checkQuestions：切了会话之后，上一条对话的待批不该画到这一条上。
+let approvalsTicket = 0;
+
+async function openApprovals(attempt = 0, mine = ++approvalsTicket) {
+  let res;
+  try {
+    res = await api('/api/approvals?chat=' + encodeURIComponent(state.chat));
+  } catch (error) {
+    if (mine === approvalsTicket) addHint('读不到待批列表：' + error.message);
+    return;
+  }
+  if (mine !== approvalsTicket) return;
   if (!res.ok) return;                       // 这个部署没装审批（404）就什么都不显示
   const list = (await res.json()) || [];
+  if (mine !== approvalsTicket) return;
   // 事件与库里的那条行不是一次写的：事件偶尔比行先到，空列表就再看一眼（最多三次）。
   if (!list.length && attempt < 3) {
-    setTimeout(() => openApprovals(attempt + 1), 300);
+    setTimeout(() => openApprovals(attempt + 1, mine), 300);
     return;
   }
   renderApprovals(list);
@@ -769,13 +840,19 @@ async function decide(view, item, button, body, approver) {
     return;
   }
   button.disabled = true;
-  const res = await fetch('/api/approvals/' + encodeURIComponent(view.id), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Claw4j-User': approver, 'X-Claw4j-Chat-Id': state.chat },
-    body: JSON.stringify(body),
-  }).catch(() => null);
+  let res = null;
+  let trouble = '';
+  try {
+    res = await api('/api/approvals/' + encodeURIComponent(view.id), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Claw4j-User': approver, 'X-Claw4j-Chat-Id': state.chat },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    trouble = error.message;
+  }
   button.disabled = false;
-  if (!res) { err.textContent = '提交失败：网络不通。'; return; }
+  if (!res) { err.textContent = '提交失败：' + (trouble || '网络不通') + '。'; return; }
   if (res.ok) {
     setStatus('running', body.approved ? '已批准，继续跑' : '已拒绝', state.runStart || Date.now());
     // 结果已落库，卡片就不该再挂在屏幕上：重拉一次，空了收起、还有别的待批就重画。
@@ -804,7 +881,19 @@ async function decide(view, item, button, body, approver) {
 // 重连只重订阅，不重放提交动作——与 OpenClaw 的 Control UI 同一个规矩。
 let subToken = 0;
 
-async function subscribe() {
+// 重连节奏照 OpenClaw 的 Signal SSE 循环（src/signal/sse-reconnect.ts）：
+// 1 秒起、翻倍、封顶 10 秒、±20% 抖动。抖动不是装饰——几个标签页同时断线，
+// 没有抖动会在同一毫秒一起回来，把刚起来的后端再打一遍。收到任何事件就重置。
+const BACKOFF = { initial: 1000, max: 10000, factor: 2, jitter: 0.2 };
+let backoffAttempt = 0;
+
+function reconnectDelay() {
+  const base = Math.min(BACKOFF.max, BACKOFF.initial * Math.pow(BACKOFF.factor, backoffAttempt));
+  backoffAttempt += 1;
+  return Math.round(base * (1 + (Math.random() * 2 - 1) * BACKOFF.jitter));
+}
+
+async function subscribe(reconnect) {
   if (!state.chat) {
     return;
   }
@@ -815,6 +904,13 @@ async function subscribe() {
     const res = await fetch('/api/chat/events', { headers: headers(), signal: controller.signal });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const reader = res.body.getReader();
+    // 连上了：重连时历史是权威的——断线期间流过去的增量按 ADR-0073 永久丢失、不重放，
+    // 所以先用服务端那份重画一遍，再接着收增量。
+    // 但"正在跑的那一轮"不能重画：工具块、思考块不在历史里，重画会把它们抹掉，
+    // 而后续增量只带新内容，补不回来。这一条对应 OpenClaw「有 inFlightRun 就采用它」。
+    if (reconnect && !state.running && mine === subToken) {
+      reloadHistory();
+    }
     const decoder = new TextDecoder();
     let buffer = '';
     for (;;) {
@@ -827,6 +923,8 @@ async function subscribe() {
         buffer = buffer.slice(cut + 2);
         const line = frame.split('\n').find((l) => l.startsWith('data:'));
         if (!line) continue;
+        // 换订阅的瞬间旧连接可能已经读到一批：那批属于上一条对话，不能再画。
+        if (mine !== subToken) return;
         try { handle(JSON.parse(line.slice(5).trim())); } catch (ignored) {}
       }
     }
@@ -838,7 +936,9 @@ async function subscribe() {
   if (mine !== subToken) {
     return;                       // 这条已经被换会话换掉了，不再自己接回来
   }
-  setTimeout(subscribe, 1500);
+  const wait = reconnectDelay();
+  setStatus('error', '重连中 · ' + Math.round(wait / 1000) + ' 秒后');
+  setTimeout(() => subscribe(true), wait);
 }
 
 // 换会话：旧的那条要停掉，否则两个会话的事件会混在同一个页面上。
@@ -847,7 +947,7 @@ function resubscribe() {
   if (state.sub) {
     state.sub.abort();
   }
-  subscribe();
+  subscribe(false);      // 切会话后历史由调用方自己拉，不用再重画一遍
 }
 
 // 只切"发送/停止"这个形状，不碰 disabled：能不能发由 setComposer 判（没选会话时不能发），
@@ -861,6 +961,14 @@ function setRunning(on) {
 }
 
 function handle(event) {
+  // seq 在会话内单调（后端保证）：来过的不再处理，否则重连把同一批事件再推一遍时，
+  // 同一个工具会画成两行、同一段话会长两遍。快照例外——它就是"现在是什么样"，
+  // 每次重连都必须采信，哪怕它的 seq 已经见过。
+  if (event.type !== 'run.snapshot' && typeof event.seq === 'number') {
+    if (event.seq <= state.lastSeq) return;
+    state.lastSeq = event.seq;
+  }
+  backoffAttempt = 0;      // 有事件进来就说明连上了，下次断线从最短的间隔重新算
   switch (event.type) {
     case 'run.snapshot':
       if (event.text === 'idle') {
@@ -975,12 +1083,22 @@ function handle(event) {
 
 // ---------------------------------------------------------------- 会话列表
 
+// 取回列表，顺便告诉调用方成没成：起页时靠这个判断要不要把主区换成"连不上"。
 async function loadSessions(more) {
   const url = '/api/sessions?limit=20' + (more && state.nextCursor
     ? '&cursor=' + encodeURIComponent(state.nextCursor) : '');
-  const res = await fetch(url, { headers: headers() });
-  if (!res.ok) return;
-  const page = await res.json();
+  let res;
+  try {
+    res = await api(url);
+  } catch (error) {
+    sessionsOffline(error.message);
+    return false;
+  }
+  if (!res.ok) {
+    sessionsOffline('读不到会话列表（HTTP ' + res.status + '）');
+    return false;
+  }
+  const page = await res.json().catch(() => ({}));
   const rows = page.sessions || [];
   state.lastList = more ? state.lastList.concat(rows) : rows;
   state.nextCursor = page.nextCursor || null;
@@ -993,6 +1111,7 @@ async function loadSessions(more) {
     }
   }
   renderSessions(state.lastList);
+  return true;
 }
 
 // 左栏：后端已按最后活动倒序。选中的那条与当前会话对齐——换人之后不能还高亮着别人那条。
@@ -1056,9 +1175,14 @@ function startRename(row, session) {
     label.textContent = title;
     input.replaceWith(label);
     session.title = title;
-    const res = await fetch('/api/sessions/' + encodeURIComponent(session.id), {
-      method: 'PATCH', headers: headers(), body: JSON.stringify({ title }),
-    }).catch(() => null);
+    let res = null;
+    try {
+      res = await api('/api/sessions/' + encodeURIComponent(session.id), {
+        method: 'PATCH', body: JSON.stringify({ title }),
+      });
+    } catch (error) {
+      res = null;
+    }
     if (!res || !res.ok) {
       const problem = res ? await res.json().catch(() => ({})) : {};
       session.title = previous || '';
@@ -1080,11 +1204,14 @@ async function removeSession(session) {
     return;
   }
   if (session.chat && session.chat === state.chat && state.running) {
-    await fetch('/api/chat/abort', { method: 'POST', headers: headers() }).catch(() => null);
+    await api('/api/chat/abort', { method: 'POST' }).catch(() => null);
   }
-  const res = await fetch('/api/sessions/' + encodeURIComponent(session.id), {
-    method: 'DELETE', headers: headers(),
-  }).catch(() => null);
+  let res = null;
+  try {
+    res = await api('/api/sessions/' + encodeURIComponent(session.id), { method: 'DELETE' });
+  } catch (error) {
+    res = null;
+  }
   if (!res || (!res.ok && res.status !== 404)) {
     alert('删除失败：' + (res ? 'HTTP ' + res.status : '网络不通'));
     return;
@@ -1139,6 +1266,7 @@ function selectSession(session) {
   state.chat = session.chat || null;
   state.myRun = false;
   state.foreign = false;
+  state.lastSeq = 0;          // seq 只在会话内单调：换了会话就得从头算
   syncUrl();
   renderSessions(state.lastList);
   closeAsk();
@@ -1159,6 +1287,7 @@ function newSession() {
   state.sessionId = null;
   state.myRun = false;
   state.foreign = false;
+  state.lastSeq = 0;          // 新会话的 seq 从 1 开始
   syncUrl();
   renderSessions(state.lastList);
   closeAsk();
@@ -1183,7 +1312,11 @@ function newChatId() {
   return 'web-' + ymd + '-' + rand;
 }
 
+// 票号：切会话时旧请求还没回来，回来后不能把上一条对话的内容画到这一条上。
+let historyTicket = 0;
+
 async function reloadHistory() {
+  const mine = ++historyTicket;
   const log = $('log');
   if (!state.sessionId) {
     log.innerHTML = '';
@@ -1197,12 +1330,26 @@ async function reloadHistory() {
     }
     return;
   }
-  const res = await fetch('/api/sessions/' + encodeURIComponent(state.sessionId) + '/messages?limit=30',
-    { headers: headers() });
-  if (!res.ok) return;
-  const view = await res.json();
+  let res;
+  try {
+    res = await api('/api/sessions/' + encodeURIComponent(state.sessionId) + '/messages?limit=30');
+  } catch (error) {
+    if (mine === historyTicket) showOffline(error.message, '这段对话读不到。');
+    return;
+  }
+  if (mine !== historyTicket) return;      // 已经切到别的会话，这份结果作废
+  if (!res.ok) {
+    showOffline('读不到这段对话（HTTP ' + res.status + '）', '会话还在，是这个请求没成。');
+    return;
+  }
+  const view = await res.json().catch(() => ({ turns: [] }));
+  if (mine !== historyTicket) return;
+  // 正在跑的那一轮，过程块（工具、思考）不在历史里。清空重画时要把它们摘下来再挂回去：
+  // 首次进入时历史请求与事件流是并发的，事件先到、历史后到就把刚画出的过程抹掉了。
+  const kept = state.running ? Array.from(log.querySelectorAll('.tools, .thinking')) : [];
   log.innerHTML = '';
-  view.turns.forEach((turn) => addTurn(turn.role, turn.text, turn.at));
+  (view.turns || []).forEach((turn) => addTurn(turn.role, turn.text, turn.at));
+  kept.forEach((node) => log.appendChild(node));
   toBottom();
 }
 
@@ -1244,9 +1391,13 @@ async function post(text) {
   wrap.classList.add('pending');
   state.lastUserText = text;
 
-  const res = await fetch('/api/chat/send', {
-    method: 'POST', headers: headers(), body: JSON.stringify({ text }),
-  }).catch(() => null);
+  let res = null;
+  let trouble = '';
+  try {
+    res = await api('/api/chat/send', { method: 'POST', body: JSON.stringify({ text }) });
+  } catch (error) {
+    trouble = error.message;
+  }
 
   wrap.classList.remove('pending');
   if (res && res.ok) {
@@ -1258,7 +1409,7 @@ async function post(text) {
   wrap.classList.add('failed');
   const note = el('div', 'note', res && res.status === 409
     ? '没发出去：这个会话还有一轮在跑，等它结束或者先点停止。'
-    : '没发出去：' + (res ? 'HTTP ' + res.status : '网络不通'));
+    : '没发出去：' + (res ? 'HTTP ' + res.status : (trouble || '网络不通')));
   const again = el('button', '', '重试');
   again.onclick = () => { wrap.remove(); resend(text); };
   note.appendChild(again);
@@ -1270,7 +1421,7 @@ async function abort() {
   state.stopping = true;
   $('go').textContent = '停止中…';
   $('go').disabled = true;
-  const res = await fetch('/api/chat/abort', { method: 'POST', headers: headers() }).catch(() => null);
+  const res = await api('/api/chat/abort', { method: 'POST' }).catch(() => null);
   if (res && res.status === 404) {
     addTurn('assistant', '这一轮已经结束了。', Date.now());
     setRunning(false);
@@ -1309,7 +1460,8 @@ $('log').addEventListener('scroll', () => {
 
 growComposer();
 
-(async function start() {
+// 起页与重试都走这里：连不上时页面要能再来一次，而不是让人刷新浏览器。
+async function boot() {
   const params = new URLSearchParams(location.search);
   state.user = params.get('user') || 'demo';
   state.approver = params.get('approver') || '';
@@ -1318,21 +1470,12 @@ growComposer();
   // 进来不建会话：没选就是没选，输入框关着等一个选择。这样"新会话"是一次明确的动作。
   state.chat = params.get('chat') || null;
   state.sessionId = null;
+  state.lastSeq = 0;
   syncUrl();
 
-  $('user').onchange = () => {
-    state.user = $('user').value;
-    state.sessionId = null;
-    state.chat = null;
-    syncUrl();
-    closeAsk();
-    closeApprove();
-    closeThinking();
-    setComposer(false, '先从左边选一条会话，或者点"新建会话"');
-    loadSessions().then(() => reloadHistory());
-  };
-
-  await loadSessions();
+  // 列表读不到不等于这一页没用了：带着 ?chat= 进来时照样能聊。
+  // 所以这里只标状态、不中断下面几步——主区自己会把"读不到"说出来。
+  const listed = await loadSessions();
 
   if (state.chat) {
     // 分享链接带着 chat：能对上列表里那条就选中它，对不上说明这一局还没说过话，当新会话用。
@@ -1342,14 +1485,34 @@ growComposer();
       renderSessions(state.lastList);
     }
     setComposer(true, '');
-    reloadHistory();
-    subscribe();
+    if (listed) {
+      reloadHistory();
+    } else {
+      // 列表读不到就定位不到这段对话：这时候说"新会话"是错的，人以为历史被清空了
+      showOffline('会话列表读不到', '这段对话定位不到。后端起来之后点重试。');
+    }
+    subscribe(false);
     return;
   }
 
   setComposer(false, '先从左边选一条会话，或者点"新建会话"');
   reloadHistory();
-})();
+}
+
+$('user').onchange = () => {
+  state.user = $('user').value;
+  state.sessionId = null;
+  state.chat = null;
+  state.lastSeq = 0;
+  syncUrl();
+  closeAsk();
+  closeApprove();
+  closeThinking();
+  setComposer(false, '先从左边选一条会话，或者点"新建会话"');
+  loadSessions().then(() => reloadHistory());
+};
+
+boot();
 </script>
 </body>
 </html>
