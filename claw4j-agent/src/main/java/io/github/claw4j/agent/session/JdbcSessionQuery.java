@@ -48,6 +48,7 @@ public final class JdbcSessionQuery implements SessionQuery {
      * ——本模块不依赖它，而且判据是"结构"不是"用了哪一版用法"，模板里的「用法」换成什么都一样切。
      */
     private static final String KNOWLEDGE_SHELL_HEAD = "下面是从内部知识库里检索到的资料";
+    private static final String KNOWLEDGE_SHELL_RULE = "---------------------";
     private static final String KNOWLEDGE_SHELL_QUESTION = "\n\n问题：";
     private static final String KNOWLEDGE_SHELL_ANSWER = "\n\n回答：";
 
@@ -172,7 +173,7 @@ public final class JdbcSessionQuery implements SessionQuery {
      * 在消息 metadata 上（键 {@link ContextKeys#USER_TEXT}），这里优先取它。
      *
      * <p>没有这份 metadata 的是本票之前落的那些，按外壳切一次；
-     * 判据三条（开头是外壳第一行、结尾是 {@code 回答：}、中间有 {@code 问题：}）缺一条就原样返回,
+     * 判据三条（开头是外壳第一行、结尾是 {@code 回答：}、资料段有两条分隔线）缺一条就原样返回,
      * 宁可露出外壳，也不切掉用户的话。
      *
      * @param event 一条消息事件
@@ -203,7 +204,17 @@ public final class JdbcSessionQuery implements SessionQuery {
         if (!trimmed.endsWith(KNOWLEDGE_SHELL_ANSWER)) {
             return text;
         }
-        int ask = trimmed.lastIndexOf(KNOWLEDGE_SHELL_QUESTION);
+        // 资料段夹在两条分隔线之间。问题前缀只能取第二条分隔线之后的第一个：
+        // 取最后一个会切到用户原话里的「问题：」（它自己也是合法的正文）。
+        int firstRule = trimmed.indexOf(KNOWLEDGE_SHELL_RULE);
+        if (firstRule < 0) {
+            return text;
+        }
+        int secondRule = trimmed.indexOf(KNOWLEDGE_SHELL_RULE, firstRule + KNOWLEDGE_SHELL_RULE.length());
+        if (secondRule < 0) {
+            return text;
+        }
+        int ask = trimmed.indexOf(KNOWLEDGE_SHELL_QUESTION, secondRule + KNOWLEDGE_SHELL_RULE.length());
         if (ask < 0) {
             return text;
         }

@@ -77,6 +77,15 @@ class SessionMetadataTest {
     }
 
     @Test
+    @DisplayName("正文：旧数据的原话里自带「问题：」分隔符，切出来仍是完整那句")
+    void legacyShellKeepsDelimiterInUserText() {
+        String own = "先看这张表\n\n问题：再看那张表";
+        SessionEvent old = userEvent(shell(own), Map.of());
+
+        assertThat(JdbcSessionQuery.visibleUserText(old)).isEqualTo(own);
+    }
+
+    @Test
     @DisplayName("正文：用户自己写的就是「问题：」那句时，一个字符都不动")
     void plainTextIsLeftAlone() {
         String own = "问题：为什么这张表的外键没建索引？";
