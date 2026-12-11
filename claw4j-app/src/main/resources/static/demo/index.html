@@ -274,6 +274,12 @@ function sessionsOffline(message) {
 // 60 秒是看着模型正常出字的速度定的：真在算的时候，字或工具行的间隔远小于它。
 const STALL_MS = 60000;
 
+// 本地动作（审批、关卡、超时）没有 SSE 事件，但同样说明这一轮还在往前走。
+// 不记这一笔，stalled() 就会拿上一条事件的时间算，点完批准立刻报"没有动静"。
+function noteLocalAction() {
+  state.lastEventAt = Date.now();
+}
+
 function setStatus(kind, text, since) {
   const changed = state.phaseBase !== text || state.phaseKind !== kind;
   state.phaseKind = kind;
@@ -322,6 +328,7 @@ function seconds(ms) {
 function clearWaitingStatus() {
   const phase = $('phase').textContent;
   if (state.running && (phase === '等你批' || phase === '等你答')) {
+    noteLocalAction();
     setStatus('running', '继续跑', state.runStart || Date.now());
   }
 }
@@ -629,7 +636,10 @@ function questionExpired() {
   closeAsk();
   if (!firstTime('q', sig)) return;
   addHint('这道题等到期限也没人答，这一轮按「没人答」继续往下走了。');
-  if (state.running) setStatus('running', '继续跑', state.runStart || Date.now());
+  if (state.running) {
+    noteLocalAction();
+    setStatus('running', '继续跑', state.runStart || Date.now());
+  }
 }
 
 function approvalsExpired() {
@@ -638,7 +648,10 @@ function approvalsExpired() {
   openApprovals();      // 过期行不再算"待批"，重拉一次它自然就收了
   if (!ids.some((id) => firstTime('a', id))) return;
   addHint('审批超时，这一条按拒绝处理，那一轮不会停在这儿等你。');
-  if (state.running) setStatus('running', '继续跑', state.runStart || Date.now());
+  if (state.running) {
+    noteLocalAction();
+    setStatus('running', '继续跑', state.runStart || Date.now());
+  }
 }
 
 // ---------------------------------------------------------------- 提问卡
@@ -882,6 +895,7 @@ async function decide(view, item, button, body, approver) {
   button.disabled = false;
   if (!res) { err.textContent = '提交失败：' + (trouble || '网络不通') + '。'; return; }
   if (res.ok) {
+    noteLocalAction();
     setStatus('running', body.approved ? '已批准，继续跑' : '已拒绝', state.runStart || Date.now());
     // 结果已落库，卡片就不该再挂在屏幕上：重拉一次，空了收起、还有别的待批就重画。
     // 「已批准」那两个字留在没有按钮的卡上没有意义，人要看的是进度条。
