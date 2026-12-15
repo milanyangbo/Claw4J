@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.util.List;
 import java.util.Set;
@@ -37,12 +38,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ToolProfileMatrixTest {
 
+    /** 容器要在 Spring 建上下文之前起好：DynamicPropertySource 要读它的端口。 */
+    private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("pgvector/pgvector:pg16");
+
+    static {
+        POSTGRES.start();
+    }
+
     /**
-     * 起上下文要的那份敏感词表：路径按<b>仓库根</b>解析，不按测试进程的工作目录——后者随
-     * 构建方式变，而它只是一个"必须存在"的启动前提。
+     * 这份装配要看真实清单，工具索引走 hybrid，启动时要在库里建 {@code claw4j_tool.tool_index}。
+     * 库由测试自己带，不用本机装 Postgres；迁移交给 Flyway，与生产同一套建表路径。
      */
     @DynamicPropertySource
-    static void guardWords(DynamicPropertyRegistry registry) {
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.flyway.enabled", () -> "true");
+        // 起上下文要的那份敏感词表：路径按仓库根解析，不按测试进程的工作目录。
         registry.add("claw4j.guard.sensitive-words-file",
                 () -> ExamplesSubagentsTest.repositoryFile("examples/guard/sensitive-words.txt").toString());
         // 这条用例只看工具画像：知识库默认开着会去建向量库，而这里没有 embedding 模型。
@@ -50,6 +63,9 @@ class ToolProfileMatrixTest {
         registry.add("claw4j.rag.enabled", () -> "false");
         // 沙箱默认 all 会去拉 alpine:3；单测不该依赖能连上 Docker Hub。
         registry.add("claw4j.tools.sandbox.mode", () -> "off");
+        // 缓存建索引要连 Redis Stack：它不在"这个画像看得见哪些工具"这个问题里，
+        // 命中行为由 SemanticCacheTest 守。显式关掉，不让本机有没有 Redis 决定这份测试红不红。
+        registry.add("claw4j.advisor.cache.enabled", () -> "false");
         // 这一组要拿"全部工具"当输入再按画像切，所以清单本身必须是全的：
         // 全局默认已改成 messaging（Bash / Write 压根不装配）。
         registry.add("claw4j.tools.profile", () -> "full");

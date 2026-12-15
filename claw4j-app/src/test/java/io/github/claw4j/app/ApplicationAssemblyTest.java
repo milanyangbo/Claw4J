@@ -225,6 +225,9 @@ class ApplicationAssemblyTest {
         // 知识库默认开，但这份装配没有 embedding 模型；工具清单要全的（Bash / Write 在），
         // 所以画像显式给 full。三条都是"测试声明自己要什么"，不是把默认值改回去（ADR-0067）。
         registry.add("claw4j.rag.enabled", () -> "false");
+        // 缓存同样关：它建索引要连 Redis Stack，而这份装配不问「这个问题问过没有」。
+        // 命中与阈值由 SemanticCacheTest 用替身向量守，不该让本机有没有 Redis 决定这里红不红。
+        registry.add("claw4j.advisor.cache.enabled", () -> "false");
         registry.add("claw4j.tools.profile", () -> "full");
     }
 
